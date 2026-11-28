@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import logging
 import sys
 import time
@@ -665,6 +666,46 @@ def collect_stale_reads(conn) -> dict:
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
+def collect_cycle_flags(conn, cycle_id: str | None) -> dict:
+    """FND-0239: the telemetry warnings of the cycle being reported (`cycle_id` = FONDOS_CYCLE_ID; without it, the latest recorded cycle).
+    This report runs BEFORE telemetry closes the cycle, so the stored flags are joined with the same catalogue rules evaluated here, read-only
+    (one implementation, P#11). Read-only; never raises (an unreadable source becomes an `error` key, not a failed report)."""
+    try:
+        sys.path.insert(0, str(ROOT))
+        from shared import cycle_telemetry_flags as ctf
+        if not cycle_id:
+            row = conn.execute("SELECT cycle_id FROM control.cycle_run ORDER BY started_at DESC LIMIT 1").fetchone()
+            cycle_id = row[0] if row else None
+        if not cycle_id:
+            return {"cycle_id": None, "flags": []}
+        rows = conn.execute("SELECT flag_code, severity, scope, detail, ap_id FROM control.cycle_flag WHERE cycle_id = %s", (cycle_id,)).fetchall()
+        keys = ("flag_code", "severity", "scope", "detail", "ap_id")
+        flags = [dict(zip(keys, r)) for r in rows]
+        seen = {(f["flag_code"], f["scope"]) for f in flags}
+        for code, severity, scope, detail, _evidence in ctf.evaluate(ctf.load_facts(conn, cycle_id), "OK"):
+            if (code, scope) not in seen:
+                flags.append({"flag_code": code, "severity": severity, "scope": scope, "detail": detail, "ap_id": None})
+        return {"cycle_id": cycle_id, "flags": flags}
+    except Exception as exc:                                      # noqa: BLE001 -- telemetry never costs the report
+        try:
+            conn.rollback()
+        except Exception:                                         # noqa: BLE001
+            pass
+        return {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+
+
+def cycle_flag_lines(out: dict) -> list:
+    """The [ATENCION] sentences of the telemetry warnings: HIGH first, then WARN; INFO is not an attention item. Pure."""
+    if not out:
+        return []
+    if out.get("error"):
+        return [f"telemetria de ciclo: los avisos no se pudieron leer ({out['error']})"]
+    rank = {"HIGH": 0, "WARN": 1}
+    shown = sorted((f for f in out.get("flags", []) if f["severity"] in rank), key=lambda f: (rank[f["severity"]], f["flag_code"], f["scope"]))
+    return [f"telemetria {f['flag_code']} [{f['severity']}]{' ' + f['scope'] if f['scope'] else ''}: {f['detail']} "
+            f"({'ticket ' + f['ap_id'] if f['ap_id'] else 'sin ticket'})" for f in shown]
+
+
 def collect_governance(conn, today: date | None = None) -> dict:
     """Data-governance facts of the cycle (FND-0251): accepted audit residuals about to lapse (or whose AP is already CLOSED) and the
     reasoned overrides the PRODUCTION scenario was promoted with. Read-only; never raises (an unreadable source becomes an `error` key,
@@ -912,6 +953,7 @@ def attention_items(report: dict, previous: dict | None) -> list:
                              f"({prev_pct[m]:.1f}% -> {cur_pct[m]:.1f}%): metrica que lee P3")
         for m in sorted(set(prev_pct) - set(cur_pct)):
             items.append(f"{m} ya no tiene ningun fondo con valor (antes {prev_pct[m]:.1f}%): metrica que lee P3")
+    items.extend(cycle_flag_lines(report.get("cycle_flags")))
     return items
 
 
@@ -1109,6 +1151,7 @@ def main(argv: list | None = None) -> int:
             report["sovereign_stress"] = collect_sovereign_stress(conn)
             report["period_key_contract"] = collect_period_key_contract(conn)
             report["nav_lag"] = collect_nav_lag(conn)
+            report["cycle_flags"] = collect_cycle_flags(conn, os.environ.get("FONDOS_CYCLE_ID"))
         finally:
             conn.close()
     except Exception as exc:
