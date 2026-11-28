@@ -54,6 +54,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backlog_drift as bd  # noqa: E402
 import migrate_backlog_v2 as mig  # noqa: E402
+from shared.watcher_state import state_path, watcher_alive  # noqa: E402  -- FND-0465: a lock counts only when its process is a watcher
 from shared import owner_vault as ov  # noqa: E402
 
 RC_OK, RC_PENDING, RC_FAILED, RC_USAGE = 0, 1, 2, 3
@@ -119,7 +120,7 @@ def phases_from_drift_output(text: str, order: Optional[tuple] = None) -> list:
 
 # What the running watcher imported: when any of these changes on disk it starts itself again (reload_self), so a changed rule or switch never waits for a person to restart it.
 WATCH_CODE = ("scripts/gov/backlog/owner_deploy.py", "scripts/mig/backlog/migrate_backlog_v2.py", "scripts/mig/backlog/migrate_backlog_links.py", "scripts/gov/backlog/backlog_drift.py", "shared/config.py",
-              "shared/owner_vault.py", "shared/backlog_client.py", "shared/backlog_gate.py")
+              "shared/owner_vault.py", "shared/backlog_client.py", "shared/backlog_gate.py", "shared/watcher_state.py")
 
 
 def code_fingerprint(root: Optional[Path] = None, files: tuple = WATCH_CODE, read: Callable = lambda p: p.read_bytes()) -> str:
@@ -133,13 +134,6 @@ def code_fingerprint(root: Optional[Path] = None, files: tuple = WATCH_CODE, rea
         except OSError:
             h.update(b"<missing>")
     return h.hexdigest()
-
-
-def state_path(environ: Optional[dict] = None) -> Path:
-    env = os.environ if environ is None else environ
-    if env.get("FONDOS_DEPLOY_STATE"):
-        return Path(env["FONDOS_DEPLOY_STATE"])
-    return Path(env.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")) / "fondos" / "deploy_state.json"
 
 
 def read_state(path: Path) -> dict:
@@ -748,17 +742,6 @@ def ask_console(text: str) -> str:
 
 # ── single instance ─────────────────────────────────────────────────────────────
 
-def _pid_alive(pid: int) -> bool:
-    if os.name == "nt":
-        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, creationflags=_NO_WINDOW)
-        return str(pid) in r.stdout
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
-
-
 def reload_self(lock: Path, *, execv: Callable = os.execv, python: Optional[str] = None, argv: Optional[list] = None) -> bool:
     """Start this watcher again with the same command line and stop this process: the lock is released first so the new one can take it. Returns False (and takes the lock back) when the new
     process could not be started; on success the old process does not come back. Not pure: it replaces the process."""
@@ -775,7 +758,7 @@ def reload_self(lock: Path, *, execv: Callable = os.execv, python: Optional[str]
     return True
 
 
-def acquire_lock(path: Path, pid: Optional[int] = None, alive: Callable = _pid_alive) -> bool:
+def acquire_lock(path: Path, pid: Optional[int] = None, alive: Callable = watcher_alive) -> bool:
     """True when this process now holds the watcher lock; False when another live watcher does. A lock of a dead process is taken over."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

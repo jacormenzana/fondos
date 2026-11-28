@@ -666,6 +666,28 @@ def collect_stale_reads(conn) -> dict:
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
+def collect_deploy_watcher() -> dict:
+    """FND-0465: is the deploy watcher (publication of master, pending backlog DDL) running? Read-only; never raises."""
+    try:
+        sys.path.insert(0, str(ROOT))
+        from shared.watcher_state import watcher_status
+        return watcher_status()
+    except Exception as exc:                                      # noqa: BLE001 -- the check never costs the report
+        return {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+
+
+def deploy_watcher_lines(out: dict | None) -> list:
+    """The [ATENCION] sentence of a watcher that is down; nothing when it runs. Pure."""
+    if not out:
+        return []
+    if out.get("error"):
+        return [f"vigilante de despliegue: no se pudo comprobar ({out['error']})"]
+    if out.get("running"):
+        return []
+    return [f"vigilante de despliegue DOWN ({out.get('detail', '')}): master no se publica solo y el DDL pendiente del backlog no se aplica; "
+            "arrancarlo: python scripts/gov/backlog/owner_deploy.py watch (tambien arranca al iniciar sesion)"]
+
+
 def collect_cycle_flags(conn, cycle_id: str | None) -> dict:
     """FND-0239: the telemetry warnings of the cycle being reported (`cycle_id` = FONDOS_CYCLE_ID; without it, the latest recorded cycle).
     This report runs BEFORE telemetry closes the cycle, so the stored flags are joined with the same catalogue rules evaluated here, read-only
@@ -954,6 +976,7 @@ def attention_items(report: dict, previous: dict | None) -> list:
         for m in sorted(set(prev_pct) - set(cur_pct)):
             items.append(f"{m} ya no tiene ningun fondo con valor (antes {prev_pct[m]:.1f}%): metrica que lee P3")
     items.extend(cycle_flag_lines(report.get("cycle_flags")))
+    items.extend(deploy_watcher_lines(report.get("deploy_watcher")))
     return items
 
 
@@ -1152,6 +1175,7 @@ def main(argv: list | None = None) -> int:
             report["period_key_contract"] = collect_period_key_contract(conn)
             report["nav_lag"] = collect_nav_lag(conn)
             report["cycle_flags"] = collect_cycle_flags(conn, os.environ.get("FONDOS_CYCLE_ID"))
+            report["deploy_watcher"] = collect_deploy_watcher()
         finally:
             conn.close()
     except Exception as exc:

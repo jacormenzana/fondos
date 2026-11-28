@@ -167,6 +167,7 @@ def verdict(report: dict, audit_max_age_days: float = 3.0) -> dict:
     CAUTION = something that makes acting on a stored plan unsafe right now (shared files being edited, a long job running, no production
     scenario). NOTES = things to know (commits ahead, mixed metric versions, recent memory, new tickets)."""
     cautions, notes = [], []
+    cautions.extend(watcher_cautions(report.get("watcher")))
     dr = report.get("driver") or {}
     if dr:
         look = dr.get("lookback_hours", CI_LOOKBACK_HOURS)
@@ -561,8 +562,27 @@ def build_report(args) -> dict:
         "calc_version": code_calc_version(src.read_text(encoding="utf-8", errors="replace")) if src.exists() else None,
         "secrets": read_env_secrets(),
     }
+    report["watcher"] = read_watcher()
     report["verdict"] = verdict(report, args.audit_max_age_days)
     return report
+
+
+def read_watcher() -> dict:
+    """FND-0465: the deploy watcher's state; never raises."""
+    try:
+        sys.path.insert(0, str(ROOT))
+        from shared.watcher_state import watcher_status
+        return watcher_status()
+    except Exception as exc:                                   # noqa: BLE001 -- report, do not crash the checker
+        return {"running": True, "detail": f"not checked ({type(exc).__name__})"}
+
+
+def watcher_cautions(watcher: "dict | None") -> list:
+    """The caution of a deploy watcher that is down (FND-0465); nothing when it runs or was not read. Pure."""
+    if not watcher or watcher.get("running"):
+        return []
+    return [f"the deploy watcher is DOWN ({watcher.get('detail', '')}): master is not published by itself and pending backlog DDL is not applied "
+            "(python scripts/gov/backlog/owner_deploy.py watch; it also starts at logon)"]
 
 
 def render(r: dict) -> str:
