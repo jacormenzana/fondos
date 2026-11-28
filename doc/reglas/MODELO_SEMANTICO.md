@@ -457,9 +457,9 @@ de clasificación). Implementado como WARN en INTER-8 (sin auto-corrección).
 
 | Leverage_Used | Profile | Evaluación |
 |---------------|---------|------------|
-| `Yes` | `Conservative` | WARN — inusual (el apalancamiento incrementa el riesgo; contradice el mandato conservador) |
-| `Yes` | `Moderate`, `Aggressive` | OK — esperado para estos perfiles |
-| `No` / `Limited` | `Conservative` | OK — esperado |
+| `Yes` | `Conservador` | WARN — inusual (el apalancamiento incrementa el riesgo; contradice el mandato conservador) |
+| `Yes` | `Moderado`, `Dinámico`, `Agresivo` | OK — esperado para estos perfiles |
+| `No` / `Limited` | `Conservador` | OK — esperado |
 
 WARN-only en INTER-7. Sin auto-corrección — puede que el fondo use apalancamiento exclusivamente
 para cobertura (sin incrementar el riesgo neto).
@@ -713,7 +713,7 @@ Remediación de toda regla SC-H: `FORCE_REFRESH → re-clasificar` (R-2). El val
 | SC-F1 | `Strategy` ∈ `{'Indexado','Pasivo'}` + `Replication_Method='Active'` → corregir a `Physical` | WARN→auto | Sí (default a `Physical`) | INTER-1 |
 | SC-F2 | `Accumulation_Policy='Accumulation'` + `Distribution_Frequency` NO ES NULL → nullificarlo | WARN→auto | Sí | INTER-2 |
 | SC-F3 | `Is_ESG=1` + `SFDR_Article=6` → WARN (falta declaración Art. 8/9) | WARN | No — requiere actualización de divulgación manual | INTER-8 |
-| SC-F4 | `Leverage_Used='Yes'` + `Profile='Conservative'` → WARN (apalancamiento en mandato conservador) | WARN | No — requiere revisión del prospecto | INTER-7 |
+| SC-F4 | `Leverage_Used='Yes'` + `Profile='Conservador'` → WARN (apalancamiento en mandato conservador) | WARN | No — requiere revisión del prospecto | INTER-7 |
 
 ---
 
@@ -750,17 +750,21 @@ deriva. Las adiciones de atributos futuros deben estar fundamentadas en uno de e
 | Atributo | Marco | Referencia |
 |----------|-------|-----------|
 | `SRRI` | Reglamento KIID UCITS (EU 583/2010), Anexo I, Parte 1 | Escala de desviación estándar de 7 niveles; divulgación obligatoria |
-| `Profile` | CNMV / perfilado de idoneidad MiFID II | Mapea `Conservative` → SRRI 1-2, `Moderate` → 3-4, `Growth` → 5-6, `Aggressive` → 7 |
+| `Profile` | CNMV / perfilado de idoneidad MiFID II | Guía: `Conservador` → SRRI 1-2, `Moderado` → 3-4, `Dinámico` → 5-6, `Agresivo` → 7 (co-determinado por `Fund_Nature`; ver abajo) |
 | `SFDR_Article` | Reglamento SFDR UE (EU 2019/2088) | Art. 6 = sin declaración de sostenibilidad, Art. 8 = características ESG, Art. 9 = objetivo de inversión sostenible |
 
-**Mapeo SRRI ↔ Profile** (implementado en INTER-3):
+**Mapeo SRRI ↔ Profile** (guía de referencia; INTER-3 solo avisa, no corrige: `Profile` = f(SRRI, `Fund_Nature`), así que un fondo
+puede quedar fuera de la banda sin ser un error):
 
-| SRRI | Profile mapeado |
-|------|----------------|
-| 1–2 | Conservative |
-| 3–4 | Moderate |
-| 5–6 | Growth |
-| 7 | Aggressive |
+| SRRI | Profile de referencia |
+|------|----------------------|
+| 1–2 | Conservador |
+| 3–4 | Moderado |
+| 5–6 | Dinámico |
+| 7 | Agresivo |
+
+INTER-3 emite WARN solo en las colas: `Conservador` con SRRI ≥ 6, `Moderado` con SRRI 1 o 7, `Dinámico` con SRRI ≤ 2,
+`Agresivo` con SRRI ≤ 4.
 
 ### B. Atributos de clasificación
 
