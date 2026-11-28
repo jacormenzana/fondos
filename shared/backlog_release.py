@@ -52,6 +52,44 @@ def read_incident_facts() -> tuple:
     return present, incidents
 
 
+# --- DOC_ONLY: the closure of a documents-only delivery (owner order 2026-11-28; db/pg_backlog/99a_doc_only.sql holds the database side) -----------------------------------------
+_DOC_DIRS = ("doc/", "docs/")
+_DOC_ASSETS = (".md", ".txt", ".png", ".jpg", ".jpeg", ".svg", ".pdf")
+_NOT_DOC_PREFIXES = (".claude/", ".github/")      # skills and workflows change behaviour, whatever their extension
+
+
+def is_doc_path(path: str) -> bool:
+    """True only for documentation: a Markdown file, or an asset under doc/ or docs/. Everything else (code, SQL, script, config, data) is not. An allow-list on purpose: an unknown
+    kind of file refuses. Pure."""
+    p = str(path or "").replace("\\", "/")
+    p = p[2:] if p.startswith("./") else p
+    low = p.lower()
+    if not low or low.startswith(_NOT_DOC_PREFIXES):
+        return False
+    return low.endswith(".md") or (low.startswith(_DOC_DIRS) and low.endswith(_DOC_ASSETS))
+
+
+def doc_only_gate(tickets: list, commits: dict, signed: set) -> list:
+    """Reasons a DOC_ONLY closure is refused, as `FND-nnnn: reason` (empty = allowed). `commits` = {ticket: [(sha, paths, published)]} of EVERY commit whose Refs: / Closes: cites it;
+    `signed` = the tickets with a log row starting "Owner sign-off". Fail closed: no commit, an unpublished commit, an unreadable file list or one non-documentation file refuses. Pure."""
+    why = []
+    for t in tickets:
+        cited = commits.get(t) or []
+        if not cited:
+            why.append(f"{t}: no commit cites it: DOC_ONLY needs a published documents delivery")
+        for sha, paths, published in cited:
+            if not published:
+                why.append(f"{t}: commit {sha[:12]} is not on origin/master")
+            if not paths:
+                why.append(f"{t}: commit {sha[:12]} shows no file: it cannot be proven documents-only")
+            other = [x for x in paths if not is_doc_path(x)]
+            if other:
+                why.append(f"{t}: commit {sha[:12]} changes non-documentation file(s) {', '.join(other[:3])}: close it as CODE_FIX")
+        if t not in signed:
+            why.append(f"{t}: no log row starting 'Owner sign-off'")
+    return why
+
+
 def closable_by_release(rows: dict, tickets: list, *, closable_statuses: tuple = CLOSABLE_STATUSES) -> list:
     """Reasons a ticket cannot be closed by a release. `rows` = {ap_id: (status, release_version)}. Pure."""
     why = []

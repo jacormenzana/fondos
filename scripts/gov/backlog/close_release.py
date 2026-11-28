@@ -98,7 +98,33 @@ def receipt_scope_gate(tickets: list, facts: dict, receipts: list, tree_of) -> l
     return why
 
 
-def main(argv: "list | None" = None) -> int:
+def citing_commits(log_text: str, tickets: list) -> dict:
+    """{ticket: [sha]} from `git log --format=%H%x1f%B%x1e` text: the commits whose Refs: / Closes: trailers cite the ticket (a mention in the body is not a citation). Pure."""
+    from shared import backlog_gate as gate
+    out: dict = {t: [] for t in tickets}
+    for rec in str(log_text or "").split("\x1e"):
+        sha, _sep, body = rec.strip().partition("\x1f")
+        if not sha:
+            continue
+        m = gate.parse_message(body)
+        for t in tickets:
+            if t in m.refs or t in m.closes:
+                out[t].append(sha)
+    return out
+
+
+def doc_only_commits(tickets: list) -> dict:
+    """{ticket: [(sha, paths, published)]} of every commit of ANY local ref that cites the ticket; published = it is an ancestor of origin/master. Raises if git cannot be read."""
+    import subprocess
+
+    def run(*a, check=True):
+        return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, encoding="utf-8", check=check)
+    cited = citing_commits(run("log", "--all", "--format=%H%x1f%B%x1e").stdout, tickets)
+    return {t: [(sha, [p for p in run("show", "--name-only", "--format=", "-m", "--first-parent", sha).stdout.splitlines() if p],
+                 run("merge-base", "--is-ancestor", sha, "origin/master", check=False).returncode == 0) for sha in shas] for t, shas in cited.items()}
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--release", required=True)
     ap.add_argument("--tickets", required=True, help="comma-separated, e.g. FND-0264,FND-0275")
@@ -106,7 +132,15 @@ def main(argv: "list | None" = None) -> int:
     ap.add_argument("--actor", default=None, help="canonical identity (agent:<model> | human:<login> | system:<name>) used once Phase A is applied; "
                                                   "default FONDOS_ACTOR; never guessed from the OS user")
     ap.add_argument("--apply", action="store_true")
-    args = ap.parse_args(argv)
+    ap.add_argument("--solution", choices=("CODE_FIX", "DOC_ONLY"), default="CODE_FIX",
+                    help="CODE_FIX (default) needs the test receipts; DOC_ONLY closes a documents-only delivery: a human actor, an 'Owner sign-off' log row, every citing commit published and "
+                         "changing documentation only")
+    return ap
+
+
+def main(argv: "list | None" = None) -> int:
+    args = build_parser().parse_args(argv)
+    doc_only = args.solution == "DOC_ONLY"
     tickets = [t.strip().upper() for t in args.tickets.split(",") if t.strip()]
     problems = validate_args(args.release, tickets, args.log)
     if problems:
@@ -134,6 +168,15 @@ def main(argv: "list | None" = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return RC_USAGE
 
+    if doc_only:
+        try:
+            who = bc.resolve_actor(args.actor)
+        except bc.ActorUnknown:
+            who = ""
+        if not who.startswith("human:"):
+            print("REFUSED: DOC_ONLY is closed by a human actor only (set FONDOS_ACTOR=human:<login>)")
+            return RC_REFUSED
+
     rc_live = bc.require_live_write_cli(dsn)          # a dry run writes and rolls back (it burns ids): the same gate applies; exit code 1, nothing touched
     if rc_live:
         return rc_live
@@ -146,7 +189,14 @@ def main(argv: "list | None" = None) -> int:
             print(f"  - {r}")
         return RC_REFUSED
 
-    if not cfg.BACKLOG_GITHUB_EVIDENCE_ENABLED:                  # local delivery mode: the receipts are the evidence (FND-0388, T-RECEIPT-SCOPE)
+    commits: dict = {}
+    if doc_only:                                                  # T-DOC-ONLY: documents only, published; the code receipts and probes do not apply
+        try:
+            commits = doc_only_commits(tickets)
+        except Exception as exc:                                  # noqa: BLE001 -- cannot read git: fail closed
+            print(f"REFUSED: the commits citing the tickets could not be read ({type(exc).__name__}: {str(exc)[:120]})")
+            return RC_REFUSED
+    elif not cfg.BACKLOG_GITHUB_EVIDENCE_ENABLED:                  # local delivery mode: the receipts are the evidence (FND-0388, T-RECEIPT-SCOPE)
         import subprocess
         sys.path.insert(0, str(ROOT / "scripts" / "gov" / "delivery"))
         import delivery_attest as da
@@ -192,7 +242,22 @@ def main(argv: "list | None" = None) -> int:
                 print(f"  - {r}")
             conn.rollback()
             return RC_REFUSED
-        note = f"Release {args.release}: {args.log.strip()} Closed through backlog.sp_close_release."
+        door = "backlog.sp_close_doc_only" if doc_only else "backlog.sp_close_release"
+        if doc_only:
+            if cur.execute("SELECT to_regprocedure('backlog.sp_close_doc_only(text,text,text,text,text)') IS NULL").fetchone()[0]:
+                print("error: phase doc_only is not applied yet (db/pg_backlog/99a_doc_only.sql): the deploy watcher applies it after master is published", file=sys.stderr)
+                conn.rollback()
+                return RC_USAGE
+            signed = {r[0] for r in cur.execute("SELECT action_point_id FROM backlog.backlog_logs WHERE action_point_id = ANY(%s) AND comment ~* '^[[:space:]]*owner sign-off'",
+                                                (tickets,)).fetchall()}
+            why = rel.doc_only_gate(tickets, commits, signed)
+            if why:
+                print("REFUSED by the documents-only control (T-DOC-ONLY):")
+                for r in why:
+                    print(f"  - {r}")
+                conn.rollback()
+                return RC_REFUSED
+        note = f"Release {args.release}: {args.log.strip()} Closed through {door}."
         # Backlog v2 Phase A: the move to READY_FOR_DEPLOY (with the release label) goes through sp_transition, with an explicit canonical actor.
         try:
             for t_ in tickets:
@@ -203,7 +268,11 @@ def main(argv: "list | None" = None) -> int:
             print(f"REFUSED by the backlog routine: {exc}")
             return RC_REFUSED
         try:
-            cur.execute("CALL backlog.sp_close_release(%s, %s)", (args.release, actor))
+            if doc_only:
+                for t_ in tickets:
+                    cur.execute("SELECT backlog.sp_close_doc_only(%s, %s, %s, %s, %s)", (t_, actor, bc.make_session_id("RELEASE", "SYNC"), args.release, note))
+            else:
+                cur.execute("CALL backlog.sp_close_release(%s, %s)", (args.release, actor))
         except psycopg.Error as exc:
             conn.rollback()
             print(f"REFUSED by the backlog routine: {exc}")
@@ -211,7 +280,7 @@ def main(argv: "list | None" = None) -> int:
         closed = cur.execute("SELECT action_point_id, status, solution_type FROM backlog.backlog WHERE release_version = %s ORDER BY 1",
                              (args.release,)).fetchall()
         print("closed by the release:", [tuple(c) for c in closed])
-        if sorted(c[0] for c in closed) != sorted(tickets) or any(c[1] != "CLOSED" for c in closed):
+        if sorted(c[0] for c in closed) != sorted(tickets) or any(c[1] != "CLOSED" or (doc_only and c[2] != "DOC_ONLY") for c in closed):
             print("REFUSED: the release did not close exactly the requested tickets; rolled back")
             conn.rollback()
             return RC_REFUSED

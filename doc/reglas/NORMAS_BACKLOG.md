@@ -31,7 +31,7 @@ Dominios categóricos, **todos con `CHECK` en BD** — nunca inventar un valor f
 | `object_type` | `TAB` `VW` `SP` `UDF` `TVF` `JOB` `SCHEMA` `N/A` |
 | `priority` | `HIGH` `MEDIUM` `LOW` |
 | `status` | `OPEN` `TODO` `IN_PROGRESS` `READY_FOR_DEPLOY` `BLOCKED` `DEFERRED` `CLOSED` |
-| `solution_type` | `CODE_FIX` `DATA_FIX` `WORKAROUND` `REJECTED` `DUPLICATED` `NULL` |
+| `solution_type` | `CODE_FIX` `DATA_FIX` `WORKAROUND` `REJECTED` `DUPLICATED` `DOC_ONLY` `NULL` |
 
 - **Sesión:** confirmar al empezar `[PROYECTO]_[YYYYMMDD]_[TIPO_SESION]_[TEMA_CORTO]` (`TIPO_SESION` ∈ `WKSH` `DEV` `REVB`
   `SYNC` `ANL`).
@@ -44,6 +44,12 @@ Dominios categóricos, **todos con `CHECK` en BD** — nunca inventar un valor f
   `BACKLOG_LOGS`; `update_ts` lo mantiene un trigger.
 - **Cierre:** desarrollado y no desplegado → `READY_FOR_DEPLOY`. Terminado (desplegado, rechazado o duplicado) → `CLOSED` con
   `closure_ts` y `solution_type` obligatorios; en despliegue real, además `deployment_ts` y `release_version`.
+- **Cierre de una entrega solo de documentos: `DOC_ONLY` (orden del propietario, 2026-11-28; control `T-DOC-ONLY`).** Para un ticket cuya entrega es un análisis o un documento. Nunca para código, SQL,
+  scripts, configuración o datos. Condiciones, todas obligatorias (fail closed): actor `human:*`; ticket `READY_FOR_DEPLOY` (o `IN_PROGRESS`, que `close_release.py` mueve antes); una fila de log que
+  empiece por `Owner sign-off`; al menos un commit que lo cite con `Refs:` / `Closes:`, y **todos** publicados en `origin/master` y con solo ficheros de documentación. No exige recibo de pruebas ni sondas
+  (`NO_PROBES` / `STALE_PROBES` no aplican); los prerrequisitos, retenciones y avisos de revisión **sí** bloquean. No fija `deployment_ts`: no se despliega nada. Orden:
+  `python scripts/gov/backlog/close_release.py --solution DOC_ONLY --release R<aaaa>.<mm>-<TAG> --tickets FND-nnnn --log "..."` (simulacro; `--apply` para cerrar). `CODE_FIX` sigue siendo el valor
+  por defecto. Puerta en la base de datos: fase `doc_only` (`db/pg_backlog/99a_doc_only.sql`, `backlog.sp_close_doc_only`); `sp_transition`, el agente y el autopiloto rechazan `DOC_ONLY`.
 - **Movimientos (Fase A):** `shared.backlog_client.transition()` (función `backlog.sp_transition`) es la única vía para cambiar estado, campos de cierre, versión de
   release y responsable; escribe el log (el comentario, literal) y el evento de estado (`backlog.status_event`) en una transacción. Reglas: solo los movimientos legales
   del flujo anterior (cualquier atajo exige `p_force` y un motivo de 40+ caracteres, y queda marcado; **reabrir un `CLOSED` ya no es un atajo**: es un evento normal, ver la fase `events` más abajo); un cierre de entrega (`CODE_FIX`,

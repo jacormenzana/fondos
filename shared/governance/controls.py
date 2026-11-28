@@ -153,6 +153,10 @@ CONTROLS = (
             "a CODE_FIX or DATA_FIX closure needs a local receipt (intact, passed) whose scope covers every changed path (recomputed from the paths) and that ran at least one test; "
             "a documents-only delivery is not a code or data fix (FND-0388; the incident was FND-0280); evaluated at ticket closure, never at promotion or deploy",
             BLOCK, SOURCE_CODE + "shared.delivery_receipt.closure_blockers", STATUS_ENFORCED),
+    Control("T-DOC-ONLY", PILLAR_TECHNICAL, "Evidence of a documents-only (DOC_ONLY) closure", "governance pipeline (close_release)",
+            "a DOC_ONLY closure needs a human actor, an owner sign-off log row, at least one citing commit, and every citing commit published on origin/master and changing documentation only; "
+            "test receipts and closing-condition probes do not apply (owner order 2026-11-28); evaluated at ticket closure, never at promotion or deploy",
+            BLOCK, SOURCE_CODE + "shared.backlog_release.doc_only_gate", STATUS_ENFORCED),
     # ---- Pillar DATA -----------------------------------------------------------------------------------------------------------
     Control("D-FRESHNESS", PILLAR_DATA, "Inputs are fresh", _OWNER_PROMOTION,
             "the P3 data-freshness gate (shared.config.P3_FRESHNESS_MAX_AGE_DAYS) reports no stale input",

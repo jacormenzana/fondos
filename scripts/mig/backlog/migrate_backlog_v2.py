@@ -222,6 +222,17 @@ PHASES: dict = {
         "requires": ("backlog", "close_condition", "v_close_condition", "gate_switch"),
         "requires_routines": ("trg_append_only", "fn_actor_ok", "fn_actor_authorized", "fn_gate_blockers", "fn_probe_blockers", "sp_auto_transition"),
     },
+    # Closure of documents-only deliveries (owner order 2026-11-28): the solution DOC_ONLY and its one door, sp_close_doc_only (human actor, owner sign-off log, no code probes). A new phase on
+    # purpose: re-applying `transitions` to change sp_transition would run its blanket GRANT again. Its rollback drops the door and KEEPS the widened check (closed tickets are history).
+    "doc_only": {
+        "up": ("99a_doc_only.sql", "backlog_doc_only"),
+        "down": ("down/99a_doc_only_down.sql", "backlog_doc_only_down"),
+        "tables": (),
+        "views": (),
+        "routines": ("sp_close_doc_only",),
+        "requires": ("backlog", "backlog_logs", "status_event", "gate_switch"),
+        "requires_routines": ("fn_actor_ok", "fn_actor_authorized", "fn_gate_mode", "fn_gate_blockers", "fn_gate_record", "fn_raise_review_flags"),
+    },
 }
 SHADOW_REQUIRED = 50          # owner decision D2 (2026-10-26): 50 consecutive non-system transitions with no direct update
 
