@@ -35,6 +35,12 @@ Commits of the session (all with a PASS receipt unless said): `77a735d` FND-0457
 - **Later the same morning:** the seven closures above were applied (`R2026.11-CLOSE-1128`); FND-0433 closed after them.
 - **FND-0427:** signed off by the owner on today's evidence (window checks clear, POST audit `PASS_WITH_WARNINGS`, 99.5 % of metric rows on CALC_VERSION 20261116, DRAFT against PRODUCTION 1 out / 1 in, one-way 3.5 %). Its code is delivered up to `2da6c32`, which carries only `Refs:`; this commit records that delivery. The class-split leftover is FND-0444 (blocked on FND-0438).
 
+## 1c. Midday of 2026-11-28 (supersedes the closure counts and items 3 and 6 below where they differ)
+- **Backups:** the three tasks are WEEKLY (Saturdays 15:00 / 15:30 / 16:00) with an hourly retry added within Saturday; off-box dump and PITR copy `OK` at 13:06 (the 11-27 I/O errors were the owner's own power-off, not a disk fault). `register_backup_tasks.ps1` still says daily: do not `-Register` without asking. FND-0463 awaits the owner's `close_release`.
+- **T5 (FND-0462):** `KIID_DEALING_FREQUENCY_ENABLED` ON (`5bcf77a`), live P1 pass 13:18-13:30: active universe `Daily` 2,381, `Weekly` 4, empty 558, `T5` 0 (36 funds outside the universe keep it). Prior values in `out/audit/liquidity_profile_before_20261128.csv`. This commit records the delivery of FND-0462; its item 4 is split to **FND-0464** (stale `fund_metrics` values reach P3), BLOCKED on FND-0438.
+- **Telemetry (FND-0239):** Windows user variable `FONDOS_TELEMETRY=1` set; no cycle row seen yet: check `control.cycle_run` after the next launcher run (a sign-out may be needed).
+- **Tickets:** FND-0414 reopen fix delivered (`afa0f9d`), 11 funds repair at the next `p1_kiid_sync --sync`; FND-0385 DEFERRED to 2027-01-15 and FND-0387 BLOCKED on it; FND-0429 and 0430 BLOCKED on FND-0438.
+
 ## 2. Open work, in order
 1. **2026-11-28 after 09:00, the November rebuild** (FND-0445): `python scripts/audit/p3/p3_shadow_read.py` (default view) must show a first `P3_BASELINE_SHADOW` row, `identity MATCH`, 0 ERROR rows; the `P3_MONTHLY_DRAFT` record in `ingestion_log` must be OK, with the post-draft audit and the draft report present. If the task did not run (PC off or not logged in), say so and stop.
 2. **Check that `48c2e6a` and `d97258c` were published** (`git fetch` then `origin/master`): the range waits for the full receipt of the `Closes:` commit; the receipt tool queued `d97258c` behind it.
