@@ -1,13 +1,13 @@
 #!/usr/bin/env python
 """Runner for the statistical distribution audit (doc/reglas/
-AUDITORIA_ESTADISTICA.md). Computes Blocks 1, 2, 4, 5 and 7 for one domain
+AUDITORIA_ESTADISTICA.md). Computes Blocks 1-7 for one domain
 (costs = fund_master/fund_cost_schedule, p2 = fund_metrics) against the live
 database, using only the generic functions in shared/statistical_audit/ and
 the declarative catalogs — no metric or column name is decided in this file
 beyond what the catalogs already say.
 
 Deliberately NOT dependency-free, unlike scripts/gov/repo/sync_agents_md.py:
-this tool needs pandas and a live SQLite connection and is meant to run
+this tool needs pandas and a PostgreSQL connection and is meant to run
 under the `des` Conda env like every other P1/P2 tool. It mirrors
 sync_agents_md.py only in report-vs-check CLI shape and exit codes.
 
@@ -81,11 +81,12 @@ skipped):
     PK should make it structurally impossible); gap detection is per-series
     (each fund's own [min,max] history), not a universe-wide calendar, so
     short/new funds are never penalized.
-  - SCALAR_EQUALS_TIMESERIES's absolute tolerance is unresolved (see above);
-    fixing it properly needs a relative-tolerance extension to PairRule or a
-    root-cause look at the divergence itself, deferred pending a decision.
+  - SCALAR_EQUALS_TIMESERIES: the tolerance was resolved at the cause on 2026-10-16
+    (tolerances.SCALAR_TIMESERIES_TOLERANCE). The finding needs 8 divergent funds; smaller
+    divergences are printed and recorded, and the floor moves to 1 after 3 clean FULL runs
+    (FND-0467 E1).
   - Block 4's reconciliation against fund_metric_alerts (function #12,
-    reconcile_with_alerts) is wired in (2026-09-28), gated on a freshness
+    annotate_with_alerts; FND-0467: annotates, never suppresses) is wired in, gated on a freshness
     check (_alerts_are_stale) comparing the latest fund_metric_alerts.detected_at
     against the latest fund_metrics.calculation_date for the population --
     reconciliation is skipped, not silently run against stale data, when the
@@ -112,8 +113,10 @@ Exit codes: 0 ok; 1 --mode check found a defect (gating.is_blocking); 2 INCOMPLE
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -130,7 +133,7 @@ from shared.config import (
     AUDIT_APPLICABILITY_DROP_MODE, AUDIT_CANARIES_ENABLED, AUDIT_COMPLETENESS_CONTRACT_ENABLED, AUDIT_RESIDUAL_EXPIRY_WARN_DAYS, CRISIS_WINDOWS, MIN_NAV_ROWS, P3_FUND_NAV_MAX_AGE_DAYS,
     P3_MIN_UNIFORM_METRICS_SHARE, ROLLING_WINDOWS,
 )
-from shared.db import get_connection
+from shared.db import fail_soft_block, get_connection
 from shared.eur_nav import apply_eur_view_frame   # FND-0243: audit the NAV P2 computed on
 from shared.nav_month_end import align_nav_long   # FND-0300: ... on the dates P2 computed on
 from shared.statistical_audit.applicability import (   # D1 (FND-0392); the drop rule: FND-0393
@@ -174,7 +177,7 @@ from shared.statistical_audit import completeness as cpl
 from shared.statistical_audit.completeness import KIND_EMPTY, KIND_MISSING, KIND_NOT_APPLICABLE, Skip
 from shared.governance.run_identity import calc_version, config_hash, git_state
 from shared.statistical_audit.ratio_bounds import add_downside_deviation_columns
-from shared.statistical_audit.reconcile import reconcile_with_alerts
+from shared.statistical_audit.reconcile import ALERT_LEVELS, annotate_with_alerts
 from shared.statistical_audit.recompute_gate import assert_recompute_happened, capture_state
 from shared.statistical_audit.snapshot import build_population, build_snapshot
 from shared.statistical_audit.timeseries import build_window_deflation_frame, scalar_window_cpi
@@ -259,6 +262,52 @@ def _restore_case(df: pd.DataFrame, canonical: tuple[str, ...]) -> pd.DataFrame:
 
 
 # ============================================================
+# One read-only snapshot per run (FND-0467 D-03)
+# ============================================================
+
+def _begin_snapshot(conn: "psycopg.Connection") -> None:
+    """Every statement of the detection phase reads ONE snapshot (REPEATABLE READ), and the database refuses any write (READ ONLY):
+    the detection-only boundary (P#2, R-2) is enforced by the server, not by convention."""
+    from psycopg import IsolationLevel
+    conn.rollback()                      # the attributes can only change outside a transaction
+    conn.isolation_level = IsolationLevel.REPEATABLE_READ
+    conn.read_only = True
+
+
+def _end_snapshot(conn: "psycopg.Connection") -> None:
+    conn.rollback()
+    conn.isolation_level = None
+    conn.read_only = None
+
+
+@contextmanager
+def _optional_read(conn: "psycopg.Connection"):
+    """A read whose failure the audit tolerates. A bare rollback() would end the run's snapshot, so on a real transaction the failure is
+    contained in a savepoint (shared.db.fail_soft_block); any other connection object is rolled back as before. The error is re-raised."""
+    if getattr(conn, "autocommit", None) is False:
+        with fail_soft_block(conn):
+            yield
+        return
+    try:
+        yield
+    except Exception:
+        rollback = getattr(conn, "rollback", None)
+        if rollback is not None:
+            rollback()
+        raise
+
+
+# ============================================================
+# Universe (FND-0467 D-01)
+# ============================================================
+
+def _universe_isins(conn: "psycopg.Connection") -> set:
+    """The funds of the current universe. fund_metric_timeseries keeps the series of funds that left it, so the timeseries blocks filter
+    their results by this set: every reduction there is per ISIN, so filtering the result equals filtering the input, with the SQL unchanged."""
+    return {row[0] for row in conn.execute("SELECT ISIN FROM fund_master WHERE In_Current_Universe = 1").fetchall()}
+
+
+# ============================================================
 # Cost domain
 # ============================================================
 
@@ -306,7 +355,9 @@ def _run_cost_schedule_integrity(run: "AuditRun", master: pd.DataFrame, schedule
     coherence = schedule.dropna(subset=["Total_Costs_EUR", "Total_Costs_Pct"])
     if not coherence.empty:
         implied_pct = coherence["Total_Costs_EUR"] / 100.0
-        n_mismatch = int(((implied_pct - coherence["Total_Costs_Pct"]).abs() >= KID_ROUNDING_TOLERANCE_PP).sum())
+        mismatch = (implied_pct - coherence["Total_Costs_Pct"]).abs() >= KID_ROUNDING_TOLERANCE_PP
+        n_mismatch = int(mismatch.sum())
+        run.record_applicability("SCHEDULE_EUR_PCT_COHERENCE", len(coherence), n_mismatch)
         if n_mismatch:
             run.findings.append({
                 "block": "BLOCK6", "rule_id": "SCHEDULE_EUR_PCT_COHERENCE",
@@ -317,6 +368,7 @@ def _run_cost_schedule_integrity(run: "AuditRun", master: pd.DataFrame, schedule
                             f"beyond {KID_ROUNDING_TOLERANCE_PP}pp",
                 "root_cause_candidate": "Total_Costs_EUR/Total_Costs_Pct extracted from inconsistent sources "
                                          "or a scale error",
+                "violating_isins": _isins_of(coherence.loc[mismatch]),
             })
 
     # (b) Total_Costs_EUR < floor misparse guard (thousands-separator loss), Horizon_Years >= 1
@@ -325,6 +377,7 @@ def _run_cost_schedule_integrity(run: "AuditRun", master: pd.DataFrame, schedule
     misparse = candidates[
         (candidates["Total_Costs_EUR"] < SCHEDULE_EUR_MISPARSE_FLOOR) & (candidates["Horizon_Years"] >= 1)
     ]
+    run.record_applicability("SCHEDULE_EUR_MISPARSE", int((candidates["Horizon_Years"] >= 1).sum()), len(misparse))
     if not misparse.empty:
         run.findings.append({
             "block": "BLOCK6", "rule_id": "SCHEDULE_EUR_MISPARSE",
@@ -334,6 +387,7 @@ def _run_cost_schedule_integrity(run: "AuditRun", master: pd.DataFrame, schedule
             "evidence": f"{len(misparse)} rows with Total_Costs_EUR < {SCHEDULE_EUR_MISPARSE_FLOOR} "
                         f"at Horizon_Years >= 1",
             "root_cause_candidate": "Thousands separator lost during extraction",
+            "violating_isins": _isins_of(misparse),
         })
 
     rhp_rows = schedule[schedule["Is_RHP"] == 1]
@@ -342,6 +396,7 @@ def _run_cost_schedule_integrity(run: "AuditRun", master: pd.DataFrame, schedule
     # a plain partial index).
     rhp_counts = rhp_rows.groupby("ISIN").size()
     dup_rhp = rhp_counts[rhp_counts > 1]
+    run.record_applicability("SCHEDULE_MULTIPLE_RHP_ROWS", len(rhp_counts), len(dup_rhp))
     if not dup_rhp.empty:
         run.findings.append({
             "block": "BLOCK6", "rule_id": "SCHEDULE_MULTIPLE_RHP_ROWS",
@@ -362,6 +417,7 @@ def _run_cost_schedule_integrity(run: "AuditRun", master: pd.DataFrame, schedule
     if not rhp_join.empty:
         disagree_mask = (rhp_join["Annual_Impact_Pct"] - rhp_join["ACI_RHP"]).abs() >= KID_ROUNDING_TOLERANCE_PP
         n_disagree = int(disagree_mask.sum())
+        run.record_applicability("SCHEDULE_RHP_ACI_MISMATCH", len(rhp_join), n_disagree)
         if n_disagree:
             run.findings.append({
                 "block": "BLOCK6", "rule_id": "SCHEDULE_RHP_ACI_MISMATCH",
@@ -378,6 +434,7 @@ def _run_cost_schedule_integrity(run: "AuditRun", master: pd.DataFrame, schedule
     # (d) ACI_RHP set with no Is_RHP=1 row at all for that ISIN.
     isins_with_rhp_row = set(rhp_rows["ISIN"])
     orphans = master[master["ACI_RHP"].notna() & ~master["ISIN"].isin(isins_with_rhp_row)]
+    run.record_applicability("SCHEDULE_ACI_RHP_ORPHAN", int(master["ACI_RHP"].notna().sum()), len(orphans))
     if not orphans.empty:
         run.findings.append({
             "block": "BLOCK6", "rule_id": "SCHEDULE_ACI_RHP_ORPHAN",
@@ -534,6 +591,7 @@ def run_cost_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = Non
     for rule in COST_PAIRS.values():
         left, right = rule.rule_id.split("__EQUALS__")
         result = compare_pairs(master, left, right, rule)
+        run.record_applicability(rule.rule_id, result.n_eligible, result.n_matches)
         if result.triggered:
             run.findings.append({
                 "block": "BLOCK2", "rule_id": rule.rule_id, "rule_class": "STATISTICAL_ANOMALY",
@@ -541,9 +599,11 @@ def run_cost_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = Non
                 "value": None, "reference_value": None, "threshold": rule.tolerance,
                 "distance": float(result.n_matches),
                 "evidence": f"{result.n_matches}/{result.n_eligible} eligible rows within tolerance",
+                "violating_isins": _isins_of(result.matched_rows),          # FND-0467 D-08
                 "root_cause_candidate": rule.diagnosis,
             })
 
+    run.populations = {"universe": len(master), "with_cost_schedule": int(schedule["ISIN"].nunique())}      # FND-0467 L-8
     _run_invariants(run, COST_INVARIANTS, [master, schedule], block="BLOCK5")
     _run_group_checks(run, COST_GROUP_CHECKS, schedule)
     _run_cost_schedule_integrity(run, master, schedule)
@@ -614,10 +674,18 @@ _NAV_LIFESPAN_QUERY = """
 """
 
 # B5 (FND-0127, 2026-09-28): Block 4 <-> fund_metric_alerts reconciliation (function #12).
+# FND-0467 D-02: the level, the window and the date of the nominal metric each alert was raised on, so a stale or OK row corroborates nothing.
+# ({window} is the column fund_metric_alerts calls window_label: see _sql.)
 _ALERTS_QUERY = """
-    SELECT a.isin, a.metric, a.detected_at
+    SELECT a.isin, a.metric, a.{window} AS alert_window, a.level, a.detected_at, f.calculation_date
     FROM fund_metric_alerts a
     JOIN fund_master m ON m.ISIN = a.isin
+    LEFT JOIN (
+        SELECT isin, metric, horizon, MAX(calculation_date) AS calculation_date
+        FROM fund_metrics
+        WHERE real_flag = 0 AND metric IN (SELECT DISTINCT metric FROM fund_metric_alerts)
+        GROUP BY isin, metric, horizon
+    ) f ON f.isin = a.isin AND f.metric = a.metric AND f.horizon = a.{window}
     WHERE m.In_Current_Universe = 1
     {isin_filter}
 """
@@ -679,6 +747,22 @@ def _pivot_by_real_flag(long_df: pd.DataFrame, metric: str) -> pd.DataFrame:
     return nominal.merge(real, on=join_keys, how="inner")
 
 
+# FND-0467: horizons stored on the MONTHLY NAV that carry no return_ann, so their window is located from their own metric's source_rows
+# (ytd: base..last NAV, P2 _write_ytd). Never a daily short horizon: its source_rows count daily points, not monthly positions.
+_OWN_WINDOW_HORIZONS = frozenset({"ytd"})
+# FND-0467: cumulative (never annualised) deflated metrics; REAL_EQUALS_NOMINAL gates them on the expected deflation gap (catalog_pairs._ipc_eligibility).
+_CUMULATIVE_DEFLATED_METRICS = frozenset({"return_cum"})
+
+
+def _with_deflation_gap(metric: str, pivot: pd.DataFrame) -> pd.DataFrame:
+    """`pivot` plus deflation_gap = (1 + nominal) * cpi_cum / (1 + cpi_cum) for a cumulative metric (FND-0467), the |nominal - real| a correct
+    deflation gives on that row; NaN (never eligible) when the window CPI is undecidable. Unchanged for any other metric."""
+    if metric not in _CUMULATIVE_DEFLATED_METRICS or "window_cpi_cum" not in pivot.columns:
+        return pivot
+    cpi = pivot["window_cpi_cum"].astype(float)
+    return pivot.assign(deflation_gap=((1 + pivot[f"{metric}_nominal"].astype(float)) * cpi / (1 + cpi)).abs())
+
+
 def _scalar_window_cpi_table(
     long_df: pd.DataFrame, nav_dates: pd.DataFrame, ipc: pd.DataFrame,
 ) -> pd.DataFrame:
@@ -691,14 +775,17 @@ def _scalar_window_cpi_table(
     which is "undecidable", never "violating".
     """
     keys = ["isin", "horizon", "metric_version"]
-    nominal = long_df[(long_df["metric"] == "return_ann") & (long_df["real_flag"] == 0)]
+    # FND-0467: a horizon with no return_ann (ytd: return_cum only) is located from its own nominal rows; return_ann first, so it wins elsewhere.
+    is_nominal = long_df["real_flag"] == 0
+    nominal = long_df[is_nominal & ((long_df["metric"] == "return_ann") | long_df["horizon"].isin(_OWN_WINDOW_HORIZONS))]
     if nominal.empty or nav_dates.empty or ipc.empty or "source_rows" not in nominal.columns:
-        return pd.DataFrame(columns=keys + ["window_cpi_ann"])
+        return pd.DataFrame(columns=keys + ["window_cpi_ann", "window_cpi_cum"])
+    nominal = nominal.assign(_first=(nominal["metric"] != "return_ann").astype(int)).sort_values("_first", kind="stable")
     rows = nominal[keys + ["source_rows"]].dropna(subset=["source_rows"]).rename(columns={"source_rows": "n_obs"})
     rows = rows.drop_duplicates(subset=keys)
-    # a horizon not listed here ends at the fund's last NAV (since_inception, rolling_*)
+    # a horizon not listed here ends at the fund's last NAV (since_inception, rolling_*, ytd)
     window_ends = {name: end for name, (_start, end) in CRISIS_WINDOWS.items()}
-    return scalar_window_cpi(rows, nav_dates, ipc, window_ends)[keys + ["window_cpi_ann"]]
+    return scalar_window_cpi(rows, nav_dates, ipc, window_ends)[keys + ["window_cpi_ann", "window_cpi_cum"]]
 
 
 def _fetch_latest_timeseries_snapshot(
@@ -857,6 +944,7 @@ def _run_rolling_coverage(run: AuditRun, long_df: pd.DataFrame, nav_dates: pd.Da
         return
     violations = wcov.rolling_coverage_violations(nav_dates, stored, ROLLING_WINDOWS, _cfg.ROLLING_WINDOW_COVERAGE_TOLERANCE_DAYS,
                                                   _cfg.P3_FUND_NAV_MIN_COVERAGE, _cfg.P3_FUND_NAV_MAX_GAP_RUN_MONTHS)
+    run.record_applicability("ROLLING_COVERAGE", len(stored), 0 if violations is None else len(violations))
     finding = _rolling_coverage_finding(violations, len(stored))
     if finding:
         run.findings.append(finding)
@@ -878,7 +966,7 @@ def _timeseries_coverage_finding(violations: pd.DataFrame, n_checked: int) -> "d
     }
 
 
-def _run_timeseries_coverage(run: "AuditRun", conn: "psycopg.Connection", isins: Sequence[str] | None = None) -> None:
+def _run_timeseries_coverage(run: "AuditRun", conn: "psycopg.Connection", isins: Sequence[str] | None = None, universe: "set | None" = None) -> None:
     """TIMESERIES_WINDOW_COVERAGE on the stored rolling `return_ann` series. Applied only while ROLLING_UNCOVERED_PRUNE_ENABLED is ON: until then the leftovers are the known
     state (FND-0443) and a hard finding would only repeat it."""
     import shared.config as _cfg
@@ -889,6 +977,8 @@ def _run_timeseries_coverage(run: "AuditRun", conn: "psycopg.Connection", isins:
     points = conn.execute(
         "SELECT isin, window_label, MIN(date) FROM fund_metric_timeseries WHERE metric = 'return_ann' AND window_label = ANY(%s) "
         "AND (%s::text[] IS NULL OR isin = ANY(%s::text[])) GROUP BY isin, window_label", (list(ROLLING_WINDOWS), scope, scope)).fetchall()
+    if universe is not None:
+        points = [p for p in points if p[0] in universe]
     if not points:
         run.skip("TIMESERIES_WINDOW_COVERAGE", KIND_NOT_APPLICABLE, "TIMESERIES_WINDOW_COVERAGE: no stored rolling time series")
         return
@@ -896,13 +986,14 @@ def _run_timeseries_coverage(run: "AuditRun", conn: "psycopg.Connection", isins:
         "SELECT isin, MIN(date) FROM fund_nav_monthly WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) GROUP BY isin", (scope, scope)).fetchall()}
     stored = pd.DataFrame([tuple(r) for r in points], columns=["isin", "window", "first_point"])
     violations = wcov.timeseries_coverage_violations(first_nav, stored, ROLLING_WINDOWS, _cfg.ROLLING_WINDOW_COVERAGE_TOLERANCE_DAYS)
+    run.record_applicability("TIMESERIES_WINDOW_COVERAGE", len(stored), 0 if violations is None else len(violations))
     finding = _timeseries_coverage_finding(violations, len(stored))
     if finding:
         run.findings.append(finding)
 
 
 def _run_timeseries_integrity(
-    run: "AuditRun", conn: "psycopg.Connection", isins: Sequence[str] | None = None,
+    run: "AuditRun", conn: "psycopg.Connection", isins: Sequence[str] | None = None, universe: "set | None" = None,
 ) -> None:
     """Function #11 (gap #11, wired 2026-09-15) over each (metric, window)
     combo already scoped by _SCALAR_TIMESERIES_METRICS/_WINDOWS.
@@ -925,9 +1016,12 @@ def _run_timeseries_integrity(
     isin_filter, isin_params = _isin_filter(conn, isins, "isin")
     summary_query = _sql(conn, _TS_SERIES_SUMMARY_QUERY, isin_filter=isin_filter)
     dup_applicable = dup_violating = 0           # D1 (FND-0392): series examined / series with n_rows > n_distinct_dates, over every (metric, window)
+    series_isins: set = set()                    # FND-0467 L-8: the funds that have rolling series at all
     for metric in _SCALAR_TIMESERIES_METRICS:
         for window in _SCALAR_TIMESERIES_WINDOWS:
             rows = conn.execute(summary_query, (MIN_NAV_ROWS, metric, window, *isin_params)).fetchall()
+            if universe is not None:
+                rows = [row for row in rows if row[0] in universe]
             if not rows:
                 run.skip("TIMESERIES_INTEGRITY", KIND_EMPTY, f"BLOCK5/6 TIMESERIES_INTEGRITY {metric}/{window}: no timeseries rows")
                 continue
@@ -943,11 +1037,13 @@ def _run_timeseries_integrity(
             if dup_finding is not None:
                 run.findings.append(dup_finding)
 
+            series_isins.update(row[0] for row in rows)
             n_series_with_gaps = 0
             n_gap_months = 0
             n_null_batch_total = 0
             n_below_min_obs_total = 0
             gap_isins: set = set()
+            below_isins: set = set()
             for _isin, _rf, min_d, max_d, n_dates, _n_rows, n_null_batch, n_below_min_obs in rows:
                 expected = _month_span(min_d, max_d)
                 gap = expected - n_dates
@@ -957,6 +1053,12 @@ def _run_timeseries_integrity(
                     gap_isins.add(_isin)
                 n_null_batch_total += n_null_batch
                 n_below_min_obs_total += n_below_min_obs
+                if n_below_min_obs:
+                    below_isins.add(_isin)
+            n_rows_total = sum(row[5] for row in rows)
+            run.record_applicability("TIMESERIES_GAP", len(rows), n_series_with_gaps)
+            run.record_applicability("TIMESERIES_NULL_PROVENANCE", n_rows_total, n_null_batch_total)
+            run.record_applicability("TIMESERIES_BELOW_MIN_OBS", n_rows_total, n_below_min_obs_total)
             if n_series_with_gaps:
                 run.findings.append({
                     "block": "BLOCK4", "rule_id": "TIMESERIES_GAP",
@@ -990,6 +1092,7 @@ def _run_timeseries_integrity(
                     "rule_class": "STATISTICAL_ANOMALY", "severity": "WARN",
                     "group_key": group_key, "value": None, "reference_value": None,
                     "threshold": MIN_NAV_ROWS, "distance": float(n_below_min_obs_total),
+                    "violating_isins": tuple(sorted(below_isins)),          # FND-0467 D-08
                     "evidence": f"{n_below_min_obs_total} rows have a non-NULL value with "
                                 f"source_rows < {MIN_NAV_ROWS} (the min-obs floor compute_rolling_rows() "
                                 f"uses today -- historical rows written under an earlier, lower floor are "
@@ -1000,6 +1103,7 @@ def _run_timeseries_integrity(
                 })
     if dup_applicable:
         run.record_applicability("TIMESERIES_DUPLICATE", dup_applicable, dup_violating)
+    run.populations["with_rolling_series"] = len(series_isins)
 
 
 def _periodic_return_variance(conn: "psycopg.Connection", isins: list[str]) -> pd.DataFrame:
@@ -1169,6 +1273,9 @@ def _run_orphaned_asset_check(
     lifespan["max_date"] = pd.to_datetime(lifespan["max_date"])
     leading = lifespan[lifespan["min_date"] < pd.Timestamp(ipc_min)]
     trailing = lifespan[lifespan["max_date"] > pd.Timestamp(ipc_max)]
+    run.populations["with_nav"] = len(lifespan)                                    # FND-0467 L-8
+    run.record_applicability("CPI_COVERAGE_LEADING_GAP", len(lifespan), len(leading))
+    run.record_applicability("CPI_COVERAGE_TRAILING_GAP", len(lifespan), len(trailing))
 
     if not leading.empty:
         run.findings.append({
@@ -1212,9 +1319,9 @@ def _run_algorithm_version_uniformity(run: "AuditRun", conn, isins=None, loader=
         return
     from proyecto3.src.data_freshness import load_freshness_inputs, uniformity_check
     try:
-        _nav, _harvest, versions = (loader or load_freshness_inputs)(conn)
+        with _optional_read(conn):
+            _nav, _harvest, versions = (loader or load_freshness_inputs)(conn)
     except Exception as exc:                                     # noqa: BLE001 -- an unreadable input is a missing check, not a pass
-        conn.rollback()
         run.skip("ALGORITHM_VERSION_UNIFORMITY", KIND_MISSING,
                  f"BLOCK6 ALGORITHM_VERSION_UNIFORMITY: metric versions not readable ({type(exc).__name__})")
         return
@@ -1222,6 +1329,7 @@ def _run_algorithm_version_uniformity(run: "AuditRun", conn, isins=None, loader=
         run.skip("ALGORITHM_VERSION_UNIFORMITY", KIND_EMPTY, "BLOCK6 ALGORITHM_VERSION_UNIFORMITY: no return_ann metrics for the active universe")
         return
     check = uniformity_check(list(versions), P3_MIN_UNIFORM_METRICS_SHARE)
+    run.record_applicability("ALGORITHM_VERSION_UNIFORMITY", 1, 0 if check.ok else 1)
     if not check.ok:
         run.findings.append({
             "block": "BLOCK6", "rule_id": "ALGORITHM_VERSION_UNIFORMITY", "rule_class": "PLAUSIBILITY", "severity": "WARN",
@@ -1263,12 +1371,15 @@ def _run_beta_orphan_check(run: "AuditRun", long_df: pd.DataFrame) -> None:
         columns={"batch_id": "macro_r2_batch_id"})
     beta_batch = beta.groupby(join_keys)["batch_id"].first().reset_index()
     cross = beta_batch.merge(macro_r2, on=join_keys, how="inner")
-    diverging = cross["batch_id"] != cross["macro_r2_batch_id"]
+    # FND-0467 D-04: pandas says None != None, so two rows without a batch id counted as diverging (a false hard finding)
+    diverging = cross["batch_id"].ne(cross["macro_r2_batch_id"]) & ~(cross["batch_id"].isna() & cross["macro_r2_batch_id"].isna())
     n_cross = int(diverging.sum())
     # FND-0262: a CRITICAL finding names its funds (the promotion gate places it on, or off, the scenario)
     orphan_isins = tuple(sorted(set(split[split].index.get_level_values("isin")) | set(cross.loc[diverging, "isin"])))
 
     n_total = n_internal + n_cross
+    flagged_groups = set(split[split].index) | set(map(tuple, cross.loc[diverging, join_keys].itertuples(index=False)))
+    run.record_applicability("BETA_ORPHAN_BATCH", len(split), len(flagged_groups))
     if n_total:
         run.findings.append({
             "block": "BLOCK6", "rule_id": "BETA_ORPHAN_BATCH",
@@ -1285,14 +1396,35 @@ def _run_beta_orphan_check(run: "AuditRun", long_df: pd.DataFrame) -> None:
         })
 
 
+def _identity_finding(rule, result, evidence_suffix: str = "") -> "dict | None":
+    """The BLOCK2 finding of one cross-value identity (same-group pair or real == nominal) from its compare_pairs result, None when it did
+    not trigger. One definition for the run and for its liveness canary."""
+    if not result.triggered:
+        return None
+    return {
+        "block": "BLOCK2", "rule_id": rule.rule_id, "rule_class": "STATISTICAL_ANOMALY",
+        "severity": rule.severity, "group_key": rule.rule_id,
+        "value": None, "reference_value": None, "threshold": rule.tolerance,
+        "distance": float(result.n_matches),
+        "evidence": f"{result.n_matches}/{result.n_eligible} eligible rows within tolerance{evidence_suffix}",
+        "violating_isins": _isins_of(result.matched_rows),
+        "root_cause_candidate": rule.diagnosis,
+    }
+
+
+def _scalar_compare(metric: str, window: str, merged: pd.DataFrame):
+    """(rule, result) of SCALAR_EQUALS_TIMESERIES for one (metric, window)."""
+    rule = replace(P2_PAIRS["SCALAR_EQUALS_TIMESERIES"], rule_id=f"SCALAR_EQUALS_TIMESERIES_{metric}_{window}")
+    return rule, compare_pairs(merged, "scalar_value", "ts_value", rule)
+
+
 def _scalar_vs_timeseries_finding(metric: str, window: str, merged: pd.DataFrame) -> "dict | None":
     """The SCALAR_EQUALS_TIMESERIES_<metric>_<window> finding for one (metric, window), or None. `merged` holds `scalar_value` (fund_metrics)
     and `ts_value` (latest fund_metric_timeseries snapshot) per fund. Some divergence is expected from ordinary calc-timing lag between the
     two write paths (fund_metrics is replaced fresh each run; fund_metric_timeseries is append-only per new date), so the finding needs the
     same n >= min_matches significance as the rest of the catalogue, not a zero-tolerance count. Pure (extracted for its cases, FND-0262)."""
-    rule_id = f"SCALAR_EQUALS_TIMESERIES_{metric}_{window}"
-    rule = replace(P2_PAIRS["SCALAR_EQUALS_TIMESERIES"], rule_id=rule_id)
-    result = compare_pairs(merged, "scalar_value", "ts_value", rule)
+    rule, result = _scalar_compare(metric, window, merged)
+    rule_id = rule.rule_id
     n_divergent = result.n_eligible - result.n_matches
     if n_divergent < rule.min_matches:
         return None
@@ -1306,6 +1438,49 @@ def _scalar_vs_timeseries_finding(metric: str, window: str, merged: pd.DataFrame
         "violating_isins": _isins_of(result.unmatched_rows),
         "root_cause_candidate": P2_PAIRS["SCALAR_EQUALS_TIMESERIES"].diagnosis,
     }
+
+
+# FND-0467 E1 (owner decision 2026-11-28, shadow first): the finding still needs min_matches divergent funds, but every smaller divergence is
+# printed and recorded. The floor moves to 1 (a one-off commit) once this many FULL runs in a row show none: an uncovered hard defect on any
+# fund refuses every promotion with no override, so the floor is tightened on evidence.
+SCALAR_FLOOR_CLEAN_RUNS = 3
+_SCALAR_RULE_PREFIX = "SCALAR_EQUALS_TIMESERIES_"
+
+
+def _record_scalar_floor(run: "AuditRun", metric: str, window: str, merged: pd.DataFrame) -> None:
+    rule, result = _scalar_compare(metric, window, merged)
+    n_divergent = result.n_eligible - result.n_matches
+    run.record_applicability(rule.rule_id, result.n_eligible, n_divergent)
+    if 0 < n_divergent < rule.min_matches:
+        run.scalar_subfloor.append({"rule_id": rule.rule_id, "n_divergent": n_divergent, "isins": list(_isins_of(result.unmatched_rows))})
+
+
+def _scalar_clean_streak(statistics, history: pd.DataFrame, run_id: str) -> int:
+    """How many FULL runs in a row, this one first, had no fund diverging in any SCALAR_EQUALS_TIMESERIES combination. A run that stored no
+    such rule ends the streak: absence of evidence is not a clean run. Pure."""
+    current = [stats for population, key, stats, _n in statistics if population == APPLICABILITY_POPULATION and str(key).startswith(_SCALAR_RULE_PREFIX)]
+    if not current or any(stats["n_violating"] for stats in current):
+        return 0
+    streak = 1
+    previous = history[history["run_id"] != run_id] if len(history) else history
+    for stored_id in previous["run_id"].drop_duplicates() if len(previous) else []:
+        rows = previous[(previous["run_id"] == stored_id) & previous["rule_id"].astype(str).str.startswith(_SCALAR_RULE_PREFIX)]
+        if rows.empty or (pd.to_numeric(rows["n_violating"], errors="coerce").fillna(1) > 0).any():
+            break
+        streak += 1
+    return streak
+
+
+def _apply_scalar_floor_streak(conn: "psycopg.Connection", run: "AuditRun", run_id: str) -> None:
+    if run.domain != "p2_metrics":
+        return
+    try:
+        with _optional_read(conn):
+            history = load_applicability_history(conn, run.domain, runs=SCALAR_FLOOR_CLEAN_RUNS)
+    except Exception as exc:                                     # noqa: BLE001 -- information only
+        print(f"[scalar-floor] history not readable ({type(exc).__name__}): streak not computed", file=sys.stderr)
+        return
+    run.scalar_clean_streak = _scalar_clean_streak(run.statistics, history, run_id)
 
 
 def _emit_snapshot_held_out_finding(run: "AuditRun") -> None:
@@ -1341,24 +1516,36 @@ def _alerts_are_stale(max_alert_date, max_calc_date) -> bool:
     return max_alert_date.date() < max_calc_date
 
 
+def _current_alerts(alerts_df: pd.DataFrame) -> tuple:
+    """({(isin, metric, window): level} of the alerts that corroborate something, counters). A row corroborates when its level is WARN or ALARM
+    and it is not older than the calculation of the metric it was raised on (no such metric row = not current). Pure."""
+    counts = {"alerts_total": len(alerts_df), "alerts_ok_ignored": 0, "alerts_stale_discarded": 0, "findings_also_alerted": 0}
+    current: dict = {}
+    for row in alerts_df.itertuples(index=False):
+        if row.level not in ALERT_LEVELS:
+            counts["alerts_ok_ignored"] += 1
+            continue
+        if pd.isna(row.calculation_date) or pd.isna(row.detected_at) or pd.Timestamp(row.detected_at).date() < row.calculation_date:
+            counts["alerts_stale_discarded"] += 1
+            continue
+        current[(row.isin, row.metric, row.alert_window)] = row.level
+    return current, counts
+
+
 def _run_alert_reconciliation(
     run: "AuditRun", conn: "psycopg.Connection", isins: Sequence[str] | None = None,
 ) -> None:
-    """Block 4 <-> fund_metric_alerts reconciliation (function #12, B5/FND-0127, 2026-09-28).
-    reconcile_with_alerts() (shared/statistical_audit/reconcile.py, tested, previously unwired)
-    filters run.findings down to the subset NOT already surfaced by the production alert engine
-    -- the skill's own framing: "report only outliers that the operational alarm engine did not
-    already surface -- these are the incremental audit findings." Call this LAST, after every
-    other step that can add a BLOCK4 finding (including B4's TIMESERIES-population outliers).
+    """Block 4 <-> fund_metric_alerts reconciliation (function #12, B5/FND-0127; FND-0467 D-02, owner decision E2): the findings the production
+    alert engine also raised are ANNOTATED ([also_alerted:LEVEL] in their evidence), never removed. Call this LAST, after every step that can
+    add a BLOCK4 finding.
 
-    Freshness gate (_alerts_are_stale): if the alert engine has not run since the last P2
-    recompute for this population, reconciling would compare this run's fresh findings against a
-    stale alert snapshot and could silently drop a real incremental finding -- skip reconciliation
-    entirely rather than mislead.
+    Freshness gate (_alerts_are_stale): if the alert engine has not run since the last P2 recompute for this population, nothing is annotated.
+    Per alert, a row older than its own metric's calculation is ignored as well (_current_alerts).
     """
     alerts_filter, alerts_params = _isin_filter(conn, isins, "a.isin")
-    alerts_query = _ALERTS_QUERY.replace("{isin_filter}", alerts_filter)
-    alerts_df = _restore_case(build_population(conn, alerts_query, alerts_params), ("isin", "metric", "detected_at"))
+    alerts_query = _sql(conn, _ALERTS_QUERY, isin_filter=alerts_filter)
+    alerts_df = _restore_case(build_population(conn, alerts_query, alerts_params),
+                              ("isin", "metric", "alert_window", "level", "detected_at", "calculation_date"))
     if alerts_df.empty:
         run.skip("ALERT_RECONCILIATION", KIND_EMPTY, "BLOCK4 ALERT_RECONCILIATION: no fund_metric_alerts rows for this population")
         return
@@ -1366,7 +1553,7 @@ def _run_alert_reconciliation(
     calc_filter, calc_params = _isin_filter(conn, isins, "m.ISIN")
     calc_query = _MAX_CALC_DATE_QUERY.replace("{isin_filter}", calc_filter)
     max_calc_date = conn.execute(calc_query, calc_params).fetchone()[0]
-    max_alert_date = pd.to_datetime(alerts_df["detected_at"]).max()
+    max_alert_date = pd.to_datetime(alerts_df["detected_at"], utc=True).max()
 
     if _alerts_are_stale(max_alert_date, max_calc_date):
         run.skip(
@@ -1377,15 +1564,12 @@ def _run_alert_reconciliation(
         )
         return
 
-    before = len(run.findings)
-    run.findings = reconcile_with_alerts(run.findings, alerts_df)
-    n_suppressed = before - len(run.findings)
-    if n_suppressed:
-        run.skip(
-            "ALERT_RECONCILIATION", KIND_NOT_APPLICABLE,
-            f"BLOCK4 ALERT_RECONCILIATION: {n_suppressed} findings already surfaced by the production "
-            f"alert engine, suppressed as non-incremental"
-        )
+    current, counts = _current_alerts(alerts_df)
+    run.findings, counts["findings_also_alerted"] = annotate_with_alerts(run.findings, current)
+    run.alert_counts = counts
+    if not current:
+        run.skip("ALERT_RECONCILIATION", KIND_NOT_APPLICABLE,
+                 f"BLOCK4 ALERT_RECONCILIATION: none of the {counts['alerts_total']} alert rows is a current WARN or ALARM")
 
 
 def run_p2_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = None) -> "AuditRun":
@@ -1395,6 +1579,8 @@ def run_p2_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = None)
 
     run = AuditRun(domain="p2_metrics")
     run.universe_size = int(long_df["isin"].nunique())
+    universe = _universe_isins(conn)
+    run.populations = {"universe": len(universe), "with_metrics": run.universe_size}
 
     # FND-0137 Section B: run at initialization so the boundaries are visible in every report,
     # independent of whether anything below trips on them.
@@ -1447,16 +1633,10 @@ def run_p2_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = None)
             run.skip("P2_PAIR", KIND_EMPTY, f"BLOCK2 {rule_id}: no overlapping rows for {metric_a}/{metric_b}")
             continue
         result = compare_pairs(wide, metric_a, metric_b, rule)
-        if result.triggered:
-            run.findings.append({
-                "block": "BLOCK2", "rule_id": rule_id, "rule_class": "STATISTICAL_ANOMALY",
-                "severity": rule.severity, "group_key": rule_id,
-                "value": None, "reference_value": None, "threshold": rule.tolerance,
-                "distance": float(result.n_matches),
-                "evidence": f"{result.n_matches}/{result.n_eligible} eligible rows within tolerance",
-                "violating_isins": _isins_of(result.matched_rows),
-                "root_cause_candidate": rule.diagnosis,
-            })
+        run.record_applicability(rule.rule_id, result.n_eligible, result.n_matches)
+        finding = _identity_finding(rule, result)
+        if finding is not None:
+            run.findings.append(finding)
 
     # FND-0234 (2026-10-06): the eligibility of DEFLATION_ORDER and REAL_EQUALS_NOMINAL is the CPI change over each
     # row's OWN window (window_cpi_ann), not today's YoY: a fund whose window sits in a deflationary stretch
@@ -1491,28 +1671,24 @@ def run_p2_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = None)
             continue
         if "window_cpi_ann" not in pivot.columns:
             pivot = pivot.merge(scalar_cpi, on=cpi_keys, how="left")
+        pivot = _with_deflation_gap(metric, pivot)                    # FND-0467
         n_real_nominal_checked += 1
         rule = replace(P2_PAIRS["REAL_EQUALS_NOMINAL"], rule_id=f"REAL_EQUALS_NOMINAL_{metric}")
         result = compare_pairs(pivot, f"{metric}_nominal", f"{metric}_real", rule)
-        if result.triggered:
-            run.findings.append({
-                "block": "BLOCK2", "rule_id": rule.rule_id, "rule_class": "STATISTICAL_ANOMALY",
-                "severity": rule.severity, "group_key": rule.rule_id,
-                "value": None, "reference_value": None, "threshold": rule.tolerance,
-                "distance": float(result.n_matches),
-                "evidence": (
-                    f"{result.n_matches}/{result.n_eligible} eligible rows within tolerance "
-                    f"(eligible = window CPI > {IPC_ELIGIBILITY_FLOOR})"
-                ),
-                "violating_isins": _isins_of(result.matched_rows),
-                "root_cause_candidate": rule.diagnosis,
-            })
+        run.record_applicability(rule.rule_id, result.n_eligible, result.n_matches)
+        gate = (f"expected deflation gap > {2 * IPC_ELIGIBILITY_FLOOR}" if "deflation_gap" in pivot.columns
+                else f"window CPI > {IPC_ELIGIBILITY_FLOOR}")
+        finding = _identity_finding(rule, result, f" (eligible = {gate})")
+        if finding is not None:
+            run.findings.append(finding)
     if n_real_nominal_checked == 0:
         run.skip("REAL_EQUALS_NOMINAL", KIND_EMPTY, "BLOCK2 REAL_EQUALS_NOMINAL: no metric has overlapping nominal/real rows")
 
     for metric in _SCALAR_TIMESERIES_METRICS:
         for window in _SCALAR_TIMESERIES_WINDOWS:
             ts_raw = _fetch_latest_timeseries_snapshot(conn, metric, window, isins=isins)
+            if not ts_raw.empty:             # before build_snapshot: a fund outside the universe must not set a slice's max date either
+                ts_raw = ts_raw[ts_raw["isin"].isin(universe)]
             if ts_raw.empty:
                 run.skip("SCALAR_EQUALS_TIMESERIES", KIND_EMPTY, f"BLOCK2 SCALAR_EQUALS_TIMESERIES {metric}/{window}: no timeseries rows")
                 continue
@@ -1560,13 +1736,15 @@ def run_p2_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = None)
             if merged.empty:
                 run.skip("SCALAR_EQUALS_TIMESERIES", KIND_EMPTY, f"BLOCK2 SCALAR_EQUALS_TIMESERIES {metric}/{window}: no overlapping rows")
                 continue
-            finding = _scalar_vs_timeseries_finding(metric, window, merged.rename(columns={"value": "scalar_value"}))
+            renamed = merged.rename(columns={"value": "scalar_value"})
+            _record_scalar_floor(run, metric, window, renamed)
+            finding = _scalar_vs_timeseries_finding(metric, window, renamed)
             if finding is not None:
                 run.findings.append(finding)
 
     _emit_snapshot_held_out_finding(run)
-    _run_timeseries_integrity(run, conn, isins=isins)
-    _run_timeseries_coverage(run, conn, isins=isins)             # FND-0443 (a skip while ROLLING_UNCOVERED_PRUNE_ENABLED is OFF)
+    _run_timeseries_integrity(run, conn, isins=isins, universe=universe)
+    _run_timeseries_coverage(run, conn, isins=isins, universe=universe)             # FND-0443 (a skip while ROLLING_UNCOVERED_PRUNE_ENABLED is OFF)
     _run_algorithm_version_uniformity(run, conn, isins=isins)
     _run_beta_orphan_check(run, long_df)
 
@@ -1650,6 +1828,12 @@ class AuditRun:
         self.scope_isins: tuple | None = None     # FND-0264: the ISINs of an --isin run, recorded in the manifest so it can certify them
         self.canaries: dict = {}                  # FND-0393: the liveness canaries of a FULL run (canaries.summarize), recorded in the manifest
         self.applicability_drops: "list | None" = None   # FND-0393: rules that tested far fewer rows than their usual level; None = not computed (OFF, a SAMPLE run, no history table)
+        self.scalar_subfloor: list[dict] = []            # FND-0467 E1: divergences below SCALAR_EQUALS_TIMESERIES' min_matches
+        self.populations: dict = {}                      # FND-0467 L-8: how many funds each kind of check could see
+        self.invocation: dict = {}                       # FND-0467 D-09: mode and compare_to of this run, for the manifest
+        self.alert_counts: dict = {}                     # FND-0467 D-02: what the alert reconciliation saw
+        self.dropped_groups: list = []                   # FND-0467 D-05: baseline groups this run no longer has
+        self.scalar_clean_streak: "int | None" = None    # FND-0467 E1: FULL runs in a row without any divergence; None = not computed
 
     def skip(self, check: str, kind: str, message: str) -> None:
         """Record a check that did not run: `check` is a key of completeness.CHECKS, `kind` MISSING / EMPTY / NOT_APPLICABLE
@@ -1659,7 +1843,15 @@ class AuditRun:
 
     def record_applicability(self, rule_id: str, n_applicable: int, n_violating: int) -> None:
         """D1 (FND-0392): what a rule tested in this run, persisted with the other statistics (population INVARIANT, shared.statistical_audit.applicability).
-        Call it for every rule that ran, violated or not: a clean rule writes no finding, so without this its history is empty."""
+        Call it for every rule that ran, violated or not: a clean rule writes no finding, so without this its history is empty.
+        A rule evaluated in several slices (a bound over many groups, a series check over every metric and window) adds up in ONE entry (FND-0467
+        D-06): audit_statistic has one row per (run, population, rule, statistic)."""
+        for i, (population, key, stats, _n) in enumerate(self.statistics):
+            if population == APPLICABILITY_POPULATION and key == rule_id:
+                n_applicable += stats["n_applicable"]
+                n_violating += stats["n_violating"]
+                self.statistics[i] = applicability_entry(rule_id, n_applicable, n_violating)
+                return
         self.statistics.append(applicability_entry(rule_id, n_applicable, n_violating))
 
 
@@ -1748,6 +1940,9 @@ def _block7(
     horizon_column: str | None = None,
 ) -> None:
     result = check_bounds(frame, value_column, rule, horizon_column=horizon_column)
+    # FND-0467 D-06: the hard and the plausibility layer of one column share the finding's rule_id; their applicability is kept apart
+    layer = "HARD" if rule.bound_type == "HARD_INVARIANT" else "PLAUSIBILITY"
+    run.record_applicability(f"BOUND_{layer}_{rule.metric}", int(frame[value_column].notna().sum()) - result.n_carved_out, result.n_breaches)
     if result.n_breaches == 0:
         return
     run.findings.append({
@@ -1778,6 +1973,7 @@ def _run_group_checks(run: AuditRun, rules, frame: pd.DataFrame, block: str = "B
             continue
 
         result = check_group_constancy(frame, rule)
+        run.record_applicability(rule.rule_id, result.n_groups_checked, result.n_violating_groups)
         if result.n_violating_groups == 0:
             continue
         group_isin_col = _isin_column(result.violations) if str(rule.group_column).lower() == "isin" else None
@@ -1800,6 +1996,10 @@ def _isin_column(df: pd.DataFrame) -> "str | None":
     return next((c for c in df.columns if str(c).lower() == "isin"), None)
 
 
+# the hard rules of _run_cost_schedule_integrity (the other two of that function are PLAUSIBILITY)
+_SCHEDULE_HARD_RULES = ("SCHEDULE_MULTIPLE_RHP_ROWS", "SCHEDULE_RHP_ACI_MISMATCH", "SCHEDULE_ACI_RHP_ORPHAN")
+
+
 def run_canaries(run: AuditRun) -> dict:
     """FND-0393 (plan D1): every hard detector of the run's domain is fed a KNOWN-BAD fixture through the very functions the run uses (`_run_invariants`, `_run_group_checks`,
     `_timeseries_duplicate_finding`) on a SCRATCH run that is discarded: nothing a canary produces reaches audit_finding. A detector that does not fire is recorded as a skip of the required
@@ -1812,9 +2012,17 @@ def run_canaries(run: AuditRun) -> dict:
         families.append(("dup", [None]))
         families.append(("cov", [None]))                 # FND-0427 ROLLING_COVERAGE
         families.append(("tscov", [None]))               # FND-0443 TIMESERIES_WINDOW_COVERAGE
+        families.append(("pair", list(_P2_SAME_GROUP_PAIRS)))       # FND-0467 D-07: the BLOCK2 identities block promotion too
+        families.append(("real", [None]))
+        families.append(("scalar", [None]))
+        families.append(("beta", [None]))
+        families.append(("bound", [b for b in METRIC_BOUNDS.values() if b.bound_type == "HARD_INVARIANT"]))
     else:
         families.append(("row", [r for r in COST_INVARIANTS if r.bound_type == "HARD_INVARIANT"]))
         families.append(("group", list(_CANARY_GROUP_RULES)))
+        families.append(("schedule", list(_SCHEDULE_HARD_RULES)))
+        families.append(("bound", [BoundRule(column, s.hard_bound.min_value, s.hard_bound.max_value, s.hard_bound.bound_type)
+                                   for column, s in COST_COLUMNS.items() if s.hard_bound is not None and s.hard_bound.bound_type == "HARD_INVARIANT"]))
     for family, rules in families:
         for rule in rules:
             if family == "dup":
@@ -1830,6 +2038,41 @@ def run_canaries(run: AuditRun) -> dict:
                 _first, _points, _ts_windows = cn.timeseries_coverage_fixture()
                 _tv = wcov.timeseries_coverage_violations(_first, _points, _ts_windows, 35)
                 fired = _timeseries_coverage_finding(_tv, len(_points)) is not None
+            elif family == "pair":
+                rule_id = rule                                   # the family lists rule ids
+                pair_rule = P2_PAIRS[rule_id]
+                left, right = _P2_SAME_GROUP_PAIRS[rule_id]
+                frame = cn.identity_fixture(left, right, pair_rule.min_matches)
+                fired = _identity_finding(pair_rule, compare_pairs(frame, left, right, pair_rule)) is not None
+            elif family == "real":
+                rule_id = "REAL_EQUALS_NOMINAL"
+                pair_rule = P2_PAIRS[rule_id]
+                frame = cn.identity_fixture("canary_nominal", "canary_real", pair_rule.min_matches, window_cpi_ann=IPC_ELIGIBILITY_FLOOR * 10)
+                fired = _identity_finding(pair_rule, compare_pairs(frame, "canary_nominal", "canary_real", pair_rule)) is not None
+                # FND-0467: the cumulative gate (return_cum over ytd) must fire on the same undeflated signature
+                cum_metric = sorted(_CUMULATIVE_DEFLATED_METRICS)[0]
+                cum = cn.identity_fixture(f"{cum_metric}_nominal", f"{cum_metric}_real", pair_rule.min_matches, window_cpi_cum=IPC_ELIGIBILITY_FLOOR * 10)
+                cum = _with_deflation_gap(cum_metric, cum)
+                fired = fired and _identity_finding(pair_rule, compare_pairs(cum, f"{cum_metric}_nominal", f"{cum_metric}_real", pair_rule)) is not None
+            elif family == "scalar":
+                rule_id = "SCALAR_EQUALS_TIMESERIES"
+                frame = cn.divergence_fixture("scalar_value", "ts_value", P2_PAIRS[rule_id].min_matches)
+                fired = _scalar_vs_timeseries_finding("canary", "canary", frame) is not None
+            elif family == "beta":
+                rule_id = "BETA_ORPHAN_BATCH"
+                scratch = AuditRun(domain=run.domain)
+                _run_beta_orphan_check(scratch, cn.beta_orphan_fixture())
+                fired = cn.fired(scratch.findings, rule_id)
+            elif family == "schedule":
+                rule_id = rule                                   # the family lists rule ids
+                scratch = AuditRun(domain=run.domain)
+                _run_cost_schedule_integrity(scratch, *cn.cost_schedule_fixture())
+                fired = cn.fired(scratch.findings, rule_id)
+            elif family == "bound":
+                rule_id = f"BOUND_{rule.metric}"
+                scratch = AuditRun(domain=run.domain)
+                _block7(scratch, "canary", cn.bound_fixture(rule), rule.metric, rule)
+                fired = cn.fired(scratch.findings, rule_id)
             else:
                 rule_id = rule.rule_id
                 scratch = AuditRun(domain=run.domain)
@@ -1927,6 +2170,12 @@ _PROCEDURAL_RULES: tuple[dict, ...] = (
     {"rule_id": "TIMESERIES_DUPLICATE", "block": "BLOCK5", "domain": "p2",
      "description": "n_rows > n_distinct_dates for an (isin, real_flag) series -- the PK should "
                      "make this impossible"},
+    {"rule_id": "ROLLING_COVERAGE", "block": "BLOCK5", "domain": "p2",
+     "description": "hard: a stored rolling-window scalar the fund's NAV history does not cover (FND-0427; only with ROLLING_WINDOW_COVERAGE_ENABLED)"},
+    {"rule_id": "TIMESERIES_WINDOW_COVERAGE", "block": "BLOCK5", "domain": "p2",
+     "description": "hard: a stored rolling time series that starts before the NAV supports it (FND-0443; only with ROLLING_UNCOVERED_PRUNE_ENABLED)"},
+    {"rule_id": "ALGORITHM_VERSION_UNIFORMITY", "block": "BLOCK6", "domain": "p2",
+     "description": "share of active funds on one CALC_VERSION below P3_MIN_UNIFORM_METRICS_SHARE (FND-0262; the P3 freshness gate's rule)"},
     {"rule_id": "TIMESERIES_GAP", "block": "BLOCK4", "domain": "p2",
      "description": "missing months within a series' own [min,max] history"},
     {"rule_id": "TIMESERIES_NULL_PROVENANCE", "block": "BLOCK6", "domain": "p2",
@@ -1937,8 +2186,8 @@ _PROCEDURAL_RULES: tuple[dict, ...] = (
      "description": f"ISIN's latest date beyond {SNAPSHOT_MAX_SPREAD_DAYS} calendar days of its "
                      f"slice's max date -- held out of cross-sectional timeseries blocks"},
     {"rule_id": "COVERAGE_CLIFF", "block": "BLOCK1", "domain": "both",
-     "description": f"n_valid drop > {COVERAGE_CLIFF_PCT:.0%} vs the prior persisted run "
-                     f"(--compare-to only)"},
+     "description": f"n_valid drop > {COVERAGE_CLIFF_PCT:.0%} vs the prior persisted run, plus one DROPPED_GROUPS item for the groups that "
+                     f"vanished entirely (--compare-to only, never in a SAMPLE run)"},
     {"rule_id": "APPLICABILITY_DROP", "block": "BLOCK1", "domain": "both",
      "description": f"a rule tested > {APPLICABILITY_DROP_PCT:.0%} fewer rows than the median of its last {APPLICABILITY_DROP_RUNS} FULL runs "
                     f"(AUDIT_APPLICABILITY_DROP_MODE: SHADOW prints and records it in the manifest, ON adds this WARN finding; FND-0393)"},
@@ -2022,6 +2271,30 @@ def _print_catalog(domain: str | None) -> None:
 # Persistence, reporting, CLI
 # ============================================================
 
+_HARD_PROCEDURAL_RULES = {
+    "p2_metrics": ("TIMESERIES_DUPLICATE", "ROLLING_COVERAGE", "TIMESERIES_WINDOW_COVERAGE", "BETA_ORPHAN_BATCH", "SHARPE_EQUALS_SORTINO", "CAPTURE_UP_EQUALS_DOWN"),
+    "cost_attributes": ("SCHEDULE_MULTIPLE_RHP_ROWS", "SCHEDULE_RHP_ACI_MISMATCH", "SCHEDULE_ACI_RHP_ORPHAN") + tuple(r.rule_id for r in COST_GROUP_CHECKS),
+}
+
+
+def _zero_applicable_hard_rules(run: "AuditRun") -> list:
+    """The blocking rules that ran and tested no row at all. A warning, not INCOMPLETE (owner decision B, FND-0467)."""
+    catalog = P2_INVARIANTS if run.domain == "p2_metrics" else COST_INVARIANTS
+    hard = {r.rule_id for r in catalog if r.bound_type == "HARD_INVARIANT"} | set(_HARD_PROCEDURAL_RULES.get(run.domain, ()))
+    prefixes = ("BOUND_HARD_",) + (("REAL_EQUALS_NOMINAL_", _SCALAR_RULE_PREFIX) if run.domain == "p2_metrics" else ())
+    return sorted(key for population, key, stats, _n in run.statistics
+                  if population == APPLICABILITY_POPULATION and stats["n_applicable"] == 0 and (key in hard or str(key).startswith(prefixes)))
+
+
+def _runner_identity() -> dict:
+    """The thresholds that live in this file (catalog_version hashes the catalogs and tolerances only) and the file's own fingerprint."""
+    return {
+        "runner_sha1": hashlib.sha1(Path(__file__).read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:12],
+        "runner_thresholds": {"MIN_PEERS": MIN_PEERS, "COVERAGE_CLIFF_PCT": COVERAGE_CLIFF_PCT, "SCHEDULE_EUR_MISPARSE_FLOOR": SCHEDULE_EUR_MISPARSE_FLOOR,
+                              "SNAPSHOT_MAX_SPREAD_DAYS": SNAPSHOT_MAX_SPREAD_DAYS, "SCALAR_FLOOR_CLEAN_RUNS": SCALAR_FLOOR_CLEAN_RUNS},
+    }
+
+
 def _run_header(run: "AuditRun", scope: str, status: str, started_at: datetime, catalog_version: str,
                 manifest: dict | None = None) -> dict:
     """control.audit_run values for this run (persistence.AUDIT_RUN_COLUMNS, plus `manifest` when given). No severity counts:
@@ -2042,39 +2315,47 @@ def _run_manifest(conn: "psycopg.Connection", run: "AuditRun") -> dict:
     from collections import Counter
     manifest = {"calc_version": calc_version(), "universe_size": run.universe_size,
                 "snapshot_held_out": len(run.snapshot_held_out)}
+    manifest.update(_runner_identity())                       # FND-0467 D-09
+    manifest.update({"alerts": run.alert_counts, "dropped_groups": run.dropped_groups,
+                     "populations": run.populations, "zero_applicable_hard_rules": _zero_applicable_hard_rules(run), **run.invocation,
+                     "data_cutoff_scope": "universe"})        # the cut-off fields below are universe-wide even in a SAMPLE run
     if run.scope_isins:                                       # FND-0264: a sample run says WHICH funds it covered
         manifest["scope_isins"] = sorted(run.scope_isins)
     if run.canaries:                                          # FND-0393: which hard detectors proved themselves alive in this run
         manifest["canaries"] = run.canaries
     if run.applicability_drops is not None:                   # FND-0393: [] = checked and none dropped (SHADOW is judged on these manifests)
         manifest["applicability_drops"] = run.applicability_drops
+    if run.domain == "p2_metrics":                            # FND-0467 E1
+        manifest["scalar_ts_subfloor"] = run.scalar_subfloor
+        manifest["scalar_ts_clean_streak"] = run.scalar_clean_streak
     try:
         from proyecto3.src.data_freshness import load_freshness_inputs
-        nav_dates, harvest, versions = load_freshness_inputs(conn)
+        with _optional_read(conn):
+            nav_dates, harvest, versions = load_freshness_inputs(conn)
         nav_dates = [d for d in nav_dates if d is not None]
         manifest.update({"max_nav_date": max(nav_dates) if nav_dates else None, "newest_harvest": harvest,
                          "algorithm_versions": dict(Counter(str(v) for v in versions))})
     except Exception as exc:                                     # noqa: BLE001 -- information only
-        conn.rollback()
         manifest["data_cutoff_error"] = type(exc).__name__
     if run.domain == "p2_metrics":                               # FND-0306: which stored metrics this run judged (the DRAFT stamps the same, compared by the gate)
         try:
             from shared.governance import lineage
-            manifest["metrics_lineage"] = lineage.compute(conn).as_dict()
+            with _optional_read(conn):
+                manifest["metrics_lineage"] = lineage.compute(conn).as_dict()
         except Exception as exc:                                 # noqa: BLE001 -- information only; a header without it reads UNKNOWN, never a pass
-            conn.rollback()
             manifest["metrics_lineage_error"] = type(exc).__name__
     return manifest
 
 
 def _persist(conn: "psycopg.Connection", run: "AuditRun", run_id: str, *, scope: str | None = None,
-             started_at: datetime | None = None) -> tuple[int, int]:
+             started_at: datetime | None = None, manifest: dict | None = None) -> tuple[int, int]:
     """The run's rows and its control.audit_run header in ONE transaction (persistence.persist_run, FND-0261). `scope` None = derived
     from the run id (a sample run id ends in SAMPLE_RUN_SUFFIX)."""
     catalog_version = compute_catalog_version()
     scope = scope or (cpl.SCOPE_SAMPLE if run_id.endswith(SAMPLE_RUN_SUFFIX) else cpl.SCOPE_FULL)
     status = cpl.run_status(run.skips, run.findings, scope, run.domain)
-    header = _run_header(run, scope, status, started_at or datetime.now(timezone.utc), catalog_version, _run_manifest(conn, run))
+    header = _run_header(run, scope, status, started_at or datetime.now(timezone.utc), catalog_version,
+                         manifest if manifest is not None else _run_manifest(conn, run))
     result = persist_run(conn, run_id, run.domain, run.statistics, run.findings, catalog_version=catalog_version, header=header)
     run.persisted_isin_rows = result.n_isin_rows
     run.persisted_header = result.header_written
@@ -2093,6 +2374,8 @@ def _print_completeness(run: "AuditRun", scope: str, status: str) -> None:
 def _print_report(run: "AuditRun", run_id: str) -> None:
     print(f"=== Statistical audit — domain={run.domain} run_id={run_id} ===")
     print(f"Universe size: {run.universe_size}")
+    if run.populations:                                           # FND-0467 L-8: the checks below do not all see the same funds
+        print("Populations: " + " | ".join(f"{name.replace('_', ' ')} {count}" for name, count in run.populations.items()))
     n_rules = sum(1 for s in run.statistics if s[0] == APPLICABILITY_POPULATION)
     print(f"Groups/columns profiled: {len(run.statistics) - n_rules}" + (f" | rules with stored applicability: {n_rules}" if n_rules else ""))
     # B3 (FND-0125, 2026-09-28): printed only when non-empty -- always present on AuditRun but
@@ -2117,6 +2400,18 @@ def _print_report(run: "AuditRun", run_id: str) -> None:
         print(f"Accepted residuals ({len(run.accepted_notes)} findings; scripts/audit/stat/accept_audit_residual.py):")
         for note in run.accepted_notes:
             print(f"  = {note}")
+    if run.alert_counts:                                  # FND-0467 D-02
+        c = run.alert_counts
+        print(f"  = Alerts: {c['alerts_total']} rows ({c['alerts_ok_ignored']} OK ignored, {c['alerts_stale_discarded']} stale discarded); "
+              f"{c['findings_also_alerted']} findings marked [also_alerted], none removed")
+    for rule_id in _zero_applicable_hard_rules(run):      # FND-0467: a blocking rule that tested nothing is not evidence of health
+        print(f"  ! {rule_id}: a blocking rule tested 0 rows")
+    for entry in run.scalar_subfloor:           # FND-0467 E1: never silent below the floor
+        print(f"  ~ {entry['rule_id']}: {entry['n_divergent']} fund(s) diverge, below the floor of {P2_PAIRS['SCALAR_EQUALS_TIMESERIES'].min_matches}: "
+              f"{', '.join(entry['isins'])}")
+    if run.scalar_clean_streak is not None:
+        ready = " -- ready for floor 1" if run.scalar_clean_streak >= SCALAR_FLOOR_CLEAN_RUNS else ""
+        print(f"  ~ SCALAR_EQUALS_TIMESERIES: {run.scalar_clean_streak} FULL run(s) in a row with no divergent fund (of {SCALAR_FLOOR_CLEAN_RUNS}){ready}")
     if run.rca_e_tagged:                        # FND-0251 Commit C: only mechanical states are tagged; the rest is for a human
         print(f"  = RCA-E (mechanical stale state): {run.rca_e_tagged} findings tagged in root_cause_candidate; untagged findings stay UNCLASSIFIED")
     for line in run.residual_attention:         # FND-0251: a lapse is announced, never a surprise at promotion time
@@ -2174,24 +2469,26 @@ def _apply_rca_e(conn: "psycopg.Connection", run: "AuditRun") -> None:
     never changes a severity or a gate, never fails the audit."""
     try:
         isins = {i for f in run.findings for i in (f.get("violating_isins") or ())}
-        states = load_stale_states(conn, isins, P3_FUND_NAV_MAX_AGE_DAYS)
+        with _optional_read(conn):
+            states = load_stale_states(conn, isins, P3_FUND_NAV_MAX_AGE_DAYS)
         run.rca_e_tagged = tag_findings(run.findings, states)
     except Exception as exc:                    # noqa: BLE001 -- a label never breaks the audit
-        try:
-            conn.rollback()
-        except Exception:                       # noqa: BLE001
-            pass
         print(f"[rca-e] not applied ({type(exc).__name__})", file=sys.stderr)
 
 
-def _apply_accepted_residuals(conn: "psycopg.Connection", run: "AuditRun") -> None:
+def _residual_attention(conn: "psycopg.Connection", run: "AuditRun") -> None:
+    """The acceptances about to lapse. Outside the snapshot on purpose: attention_lines() handles its own errors with rollback()."""
+    run.residual_attention = attention_lines(conn, run.domain, AUDIT_RESIDUAL_EXPIRY_WARN_DAYS)   # no backlog lookup in the audit
+
+
+def _apply_accepted_residuals(conn: "psycopg.Connection", run: "AuditRun", attention: bool = True) -> None:
     """Downgrade the findings whose violating ISINs are all accepted (shared.statistical_audit.accepted_residuals).
     Never fails the audit: a database without control.audit_accepted_finding (migration not applied) simply has no
     accepted residuals, and says so on stderr."""
     try:
-        accepted = load_accepted(conn, run.domain)
+        with _optional_read(conn):          # Postgres aborts the transaction on a failed statement
+            accepted = load_accepted(conn, run.domain)
     except Exception as exc:
-        conn.rollback()                 # Postgres aborts the transaction on a failed statement
         print(f"[accepted-residuals] none applied ({type(exc).__name__}): control.audit_accepted_finding "
               "is not readable; run scripts/mig/fondos/migrate_audit_accepted_finding.py", file=sys.stderr)
         run.skip("ACCEPTED_RESIDUALS", KIND_MISSING,
@@ -2199,7 +2496,8 @@ def _apply_accepted_residuals(conn: "psycopg.Connection", run: "AuditRun") -> No
         return
     if accepted:
         run.findings, run.accepted_notes = apply_accepted(run.findings, accepted)
-    run.residual_attention = attention_lines(conn, run.domain, AUDIT_RESIDUAL_EXPIRY_WARN_DAYS)   # no backlog lookup in the audit
+    if attention:
+        _residual_attention(conn, run)
 
 
 def _has_blocking_findings(run: "AuditRun") -> bool:
@@ -2234,9 +2532,9 @@ def _apply_applicability_drops(conn, run: "AuditRun", run_id: str) -> None:
     if mode not in ("SHADOW", "ON"):
         return
     try:
-        history = load_applicability_history(conn, run.domain, runs=APPLICABILITY_DROP_RUNS + 1)
+        with _optional_read(conn):
+            history = load_applicability_history(conn, run.domain, runs=APPLICABILITY_DROP_RUNS + 1)
     except Exception as exc:                                     # noqa: BLE001 -- information only
-        conn.rollback()
         run.applicability_drops = None
         print(f"[applicability-drop] history not readable ({type(exc).__name__}): not judged", file=sys.stderr)
         return
@@ -2254,11 +2552,17 @@ def _apply_coverage_cliff_findings(run: "AuditRun", result) -> None:
     just a printed drift-report line, which --compare-to already gave for free. GLOBAL-only, same
     as every other _block1 escalation (PEER segments are context for an already-flagged GLOBAL
     group, never flagged a second time)."""
+    if run.scope_isins:                  # FND-0467 D-05: a sample against a baseline of any scope is not a coverage measure
+        return
     n_valid_deltas = result.deltas[
         (result.deltas["stat_name"] == "n_valid") & (result.deltas["population"] == "GLOBAL")
     ]
+    lost: list = []
     for _, row in n_valid_deltas.iterrows():
         pct_change = row["pct_change"]
+        if pd.isna(row["current_value"]) and row["previous_value"] > 0:      # the whole group is gone: its change is NaN, not -100%
+            lost.append(row["group_key"])
+            continue
         if pd.isna(pct_change) or pct_change > -COVERAGE_CLIFF_PCT:
             continue
         run.findings.append({
@@ -2268,6 +2572,15 @@ def _apply_coverage_cliff_findings(run: "AuditRun", result) -> None:
             "threshold": -COVERAGE_CLIFF_PCT, "distance": float(pct_change),
             "evidence": f"n_valid {row['previous_value']:.0f} -> {row['current_value']:.0f} ({pct_change:+.1%})",
             "root_cause_candidate": "Upstream NAV loss or calc regression -- coverage dropped for this group",
+        })
+    if lost:                             # one aggregated review item (non-blocking): a retired metric is named once, a lost family cannot be silent
+        run.dropped_groups = sorted(lost)
+        run.findings.append({
+            "block": "BLOCK1", "rule_id": "COVERAGE_CLIFF",
+            "rule_class": "STATISTICAL_ANOMALY", "severity": "WARN", "group_key": "DROPPED_GROUPS",
+            "value": 0.0, "reference_value": float(len(lost)), "threshold": -COVERAGE_CLIFF_PCT, "distance": float(len(lost)),
+            "evidence": f"{len(lost)} groups of the baseline have no value at all: {', '.join(run.dropped_groups[:20])}",
+            "root_cause_candidate": "A metric, horizon or column stopped being produced (or was retired on purpose)",
         })
 
 
@@ -2409,25 +2722,35 @@ def main() -> int:
     scope = cpl.scope_of(isins)
     if args.run_id and run_id != args.run_id:
         print(f"[run-id] {args.run_id} -> {run_id}: a run scoped with --isin is always a sample run", file=sys.stderr)
-    keep_open = args.persist or args.compare_to
-
     conn = get_connection()
+    try:
+        return _run_and_report(conn, args, isins, run_id, scope, started_at)
+    finally:
+        conn.close()
+
+
+def _run_and_report(conn: "psycopg.Connection", args, isins, run_id: str, scope: str, started_at: datetime) -> int:
+    """Detection inside one read-only snapshot (everything the persisted run describes is read there, the manifest included), then the report
+    and, with --persist, the only write."""
+    _begin_snapshot(conn)
     try:
         run = run_cost_audit(conn, isins=isins) if args.domain == "costs" else run_p2_audit(conn, isins=isins)
         run.scope_isins = tuple(isins) if isins else None
-        _apply_accepted_residuals(conn, run)
+        run.invocation = {"mode": args.mode, "compare_to": args.compare_to}
+        _apply_accepted_residuals(conn, run, attention=False)
         _apply_rca_e(conn, run)
         if scope == cpl.SCOPE_FULL and AUDIT_CANARIES_ENABLED:          # FND-0393: a FULL run proves its hard detectors alive before it can certify anything
             run_canaries(run)
         if scope == cpl.SCOPE_FULL:                                     # FND-0393: a rule that tested far fewer rows than its usual level has probably lost its input (SHADOW first)
             _apply_applicability_drops(conn, run, run_id)
+            _apply_scalar_floor_streak(conn, run, run_id)
+        drift_result = _compute_drift(conn, run, args.compare_to) if args.compare_to else None
+        if drift_result is not None:
+            _apply_coverage_cliff_findings(run, drift_result)
+        manifest = _run_manifest(conn, run) if args.persist else None
     finally:
-        if not keep_open:
-            conn.close()
-
-    drift_result = _compute_drift(conn, run, args.compare_to) if args.compare_to else None
-    if drift_result is not None:
-        _apply_coverage_cliff_findings(run, drift_result)
+        _end_snapshot(conn)
+    _residual_attention(conn, run)
 
     _print_report(run, run_id)
     status = cpl.run_status(run.skips, run.findings, scope, run.domain)
@@ -2446,7 +2769,7 @@ def main() -> int:
             _print_violator_drift(conn, run, args.compare_to)
 
     if args.persist:
-        n_stats, n_findings = _persist(conn, run, run_id, scope=scope, started_at=started_at)
+        n_stats, n_findings = _persist(conn, run, run_id, scope=scope, started_at=started_at, manifest=manifest)
         print()
         print(f"Persisted: {n_stats} audit_statistic rows, {n_findings} audit_finding rows (run_id={run_id})")
         print(f"Run header: control.audit_run {scope}/{status}" if run.persisted_header
@@ -2454,9 +2777,6 @@ def main() -> int:
         print(f"ISIN detail: {run.persisted_isin_rows} audit_finding_isin rows"
               + ("" if run.persisted_isin_rows or not any(f.get("violating_isins") for f in run.findings)
                  else " (table missing: run scripts/mig/fondos/migrate_audit_finding_isin.py --apply to keep the violators)"))
-
-    if keep_open:
-        conn.close()
 
     return cpl.exit_code(status, contract_enabled=AUDIT_COMPLETENESS_CONTRACT_ENABLED, mode=args.mode,
                          blocking=_has_blocking_findings(run))

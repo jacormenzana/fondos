@@ -101,3 +101,36 @@ def summarize(results: dict) -> dict:
     """The manifest entry of a canary pass: {"checked": n, "fired": n, "failed": [rule ids], "unbuildable": [rule ids]}. `results` = {rule_id: "fired" | "failed" | "unbuildable"}. Pure."""
     return {"checked": sum(1 for v in results.values() if v in ("fired", "failed")), "fired": sum(1 for v in results.values() if v == "fired"),
             "failed": sorted(k for k, v in results.items() if v == "failed"), "unbuildable": sorted(k for k, v in results.items() if v == "unbuildable")}
+
+
+def identity_fixture(left: str, right: str, n: int, **extra) -> pd.DataFrame:
+    """`n` funds (at least two) whose two columns are EQUAL and clearly positive: the signature a cross-value identity flags once min_matches rows show it. `extra` sets eligibility columns. Pure."""
+    n = max(2, int(n))
+    return pd.DataFrame({"isin": [f"{CANARY_ISIN}{i}" for i in range(n)], left: [1.0] * n, right: [1.0] * n, **{k: [v] * n for k, v in extra.items()}})
+
+
+def divergence_fixture(left: str, right: str, n: int) -> pd.DataFrame:
+    """`n` funds (at least two) whose two columns DIFFER: the signature the scalar-versus-timeseries identity flags. Pure."""
+    n = max(2, int(n))
+    return pd.DataFrame({"isin": [f"{CANARY_ISIN}{i}" for i in range(n)], left: [0.5] * n, right: [0.9] * n})
+
+
+def beta_orphan_fixture() -> pd.DataFrame:
+    """One fund whose beta rows and macro_r2 carry different batch ids, which one atomic OLS write cannot produce. Pure."""
+    return pd.DataFrame({"isin": [CANARY_ISIN] * 2, "horizon": ["since_inception"] * 2, "metric_version": ["v1"] * 2, "metric": ["beta_canary", "macro_r2"],
+                         "batch_id": ["canary-a", "canary-b"]})
+
+
+def cost_schedule_fixture() -> tuple:
+    """(master, schedule) violating the three hard schedule rules at once: fund A has two RHP rows whose annual impact disagrees with ACI_RHP, fund B has an ACI_RHP and no row. Pure."""
+    a, b = f"{CANARY_ISIN}A", f"{CANARY_ISIN}B"
+    master = pd.DataFrame({"ISIN": [a, b], "ACI_RHP": [1.0, 1.0]})
+    schedule = pd.DataFrame({"ISIN": [a, a], "Horizon_Years": [1.0, 5.0], "Is_RHP": [1, 1], "Total_Costs_EUR": [900.0, 900.0], "Total_Costs_Pct": [9.0, 9.0],
+                             "Annual_Impact_Pct": [9.0, 9.0]})
+    return master, schedule
+
+
+def bound_fixture(rule) -> pd.DataFrame:
+    """One row outside `rule`'s range, in a column named after the metric and in `value`. Pure."""
+    value = rule.max_value + 1.0 if rule.max_value is not None else rule.min_value - 1.0
+    return pd.DataFrame({"isin": [CANARY_ISIN], "ISIN": [CANARY_ISIN], rule.metric: [value], "horizon": ["since_inception"]})

@@ -567,7 +567,7 @@ entre el dominio de coste, P1, y el de métricas, P2).
 | 9 | `check_invariant(frame, rule)` | frame + expresión (`when` opcional) → violaciones | cualquiera | evaluador restringido sobre columnas nombradas; soporta `sortino >= sharpe - tolerance WHEN excess_return > 0` |
 | 10 | `check_bounds(vector, bound_spec)` | vector + bound → breaches tipados | métricas con bound declarado | `bound_type ∈ {HARD_INVARIANT, PLAUSIBILITY}`; carve-out por prefijo `crisis_` |
 | 11 | `check_timeseries_integrity(series)` | serie por `(isin, metric, window, real_flag)` → duplicados, huecos, provenance | `fund_metric_timeseries` | huecos contra `expected_date_index` derivado del calendario real de origen — no `mes_siguiente == mes_anterior+1` |
-| 12 | `reconcile_with_alerts(findings, alerts_df)` | hallazgos + `fund_metric_alerts` → hallazgos incrementales | P2 | D1–D3 (§2.5) corregidos en código 2026-09-13; **implementada y cableada 2026-09-28** (`shared/statistical_audit/reconcile.py`, llamada al final de `run_p2_audit`) — con una comprobación de frescura (`_alerts_are_stale`, latest `detected_at` vs latest `fund_metrics.calculation_date`) que sustituye la espera al "próximo ciclo P2 real" por un chequeo automático en cada ejecución |
+| 12 | `annotate_with_alerts(findings, alerts)` (§6.6; hasta 2026-11-28 `reconcile_with_alerts`, que suprimía) | hallazgos + alertas vigentes → los mismos hallazgos, anotados | P2 | D1–D3 (§2.5) corregidos en código 2026-09-13; **implementada y cableada 2026-09-28** (`shared/statistical_audit/reconcile.py`, llamada al final de `run_p2_audit`) — con una comprobación de frescura (`_alerts_are_stale`, latest `detected_at` vs latest `fund_metrics.calculation_date`) que sustituye la espera al "próximo ciclo P2 real" por un chequeo automático en cada ejecución |
 | 13 | `compare_runs(current_profile, previous_profile)` | dos perfiles almacenados → `Δn, Δcoverage, Δmedian, Δp95, Δsd, Δzero%, Δskew, Δkurtosis` | todas | implementada (`shared/statistical_audit/compare_runs.py`); cableada en el runner vía `--compare-to <run_id>`; el "octavo bloque" que faltaba en ambas skills. **Extendida 2026-09-28:** `COVERAGE_CLIFF` (>2% caída de `n_valid`) ahora se computa a partir del mismo resultado y se emite como hallazgo `BLOCK1`, no solo como línea impresa |
 | 14 | `assert_recompute_happened(isins, prior_state)` | ISINs + estado previo → booleano | P2 | codifica en función el Method Control #3 de la skill (`fund_metric_state.input_hash` debe cambiar). **Implementada 2026-09-28** (`shared/statistical_audit/recompute_gate.py`, `capture_state`/`assert_recompute_happened`) con CLI `--state-snapshot`/`--verify-recompute` en el runner — solo lectura sobre `control.fund_metric_state`, dominio P2 |
 | 15 | `emit_statistics(facts)` / `emit_findings(evaluations)` | hechos / evaluaciones de regla → filas en BD | todas | separa **hecho estadístico** de **evaluación de regla** — ver §6 |
@@ -842,6 +842,37 @@ de coincidencia. Lo que queda es real: en la cartera PRODUCTION, **10 de 30 fond
 de la cartera (como la de p2 `DATA_SCENARIO`), no el universo. Para encenderla hay que corregir la extracción de esos fondos o aceptarlos
 como residual (`accept_audit_residual.py --domain costs`, ticket + caducidad); alternativa de diseño: excluirlos en la construcción como
 ya se hace con los residuales de p2.
+
+---
+
+### 6.6 Evidencia de promoción y trazabilidad (FND-0467, 2026-11-28)
+
+- **Una sola foto de solo lectura.** La fase de detección lee una instantánea `REPEATABLE READ READ ONLY` (el servidor rechaza cualquier
+  escritura); las lecturas cuyo fallo se tolera van en un `SAVEPOINT` (un `rollback()` terminaría la foto); el manifiesto se construye
+  dentro de ella.
+- **Universo.** Los bloques sobre `fund_metric_timeseries` miran solo los fondos de la cartera comercial (`In_Current_Universe = 1`): la
+  tabla conserva las series de los fondos que salieron.
+- **Alertas: se anota, no se suprime** (decisión del propietario). La función #12 es `annotate_with_alerts`: un hallazgo por fondo que el
+  motor de alertas también levantó (WARN o ALARM, mismo fondo, métrica, ventana, serie nominal, no anterior al cálculo de esa métrica) lleva
+  `[also_alerted:NIVEL]` en su evidencia. La regla anterior descartaba cualquier hallazgo del fondo y la métrica ante cualquier fila de
+  alerta, incluidas las `OK`.
+- **Canarios** para todo detector que puede bloquear: invariantes, identidades de BLOCK2, cotas duras, linaje de betas, reglas de grupo y
+  las tres reglas duras del calendario de costes.
+- **Aplicabilidad** de las reglas con un número entero por (corrida, regla); las dos capas de cota van como `BOUND_HARD_*` /
+  `BOUND_PLAUSIBILITY_*`. Una regla bloqueante que probó 0 filas se avisa (no hace INCOMPLETE).
+- **`REAL_EQUALS_NOMINAL_return_cum` evalúa filas.** Probaba 0 en cada corrida: `return_cum` solo existe en `ytd`, horizonte sin
+  `return_ann`, y la ventana se localizaba solo desde `return_ann`. Ahora `ytd` se localiza con los `source_rows` de su propia métrica
+  (`_OWN_WINDOW_HORIZONS`; nunca un horizonte diario) y, por ser acumulada, la fila es elegible solo si la brecha que produce una
+  deflactación correcta, (1 + nominal) · IPC acumulado / (1 + IPC acumulado), es al menos el doble de la tolerancia: con el IPC de la
+  ventana como único criterio, una ventana corta de enero-marzo, común a todo el universo, habría dado un hallazgo bloqueante falso.
+  En vivo (2026-11-29): 2.897 pares, brecha mínima 0,029, ninguno dentro de la tolerancia. El canario prueba también esta vía.
+- **Suelo de `SCALAR_EQUALS_TIMESERIES`** (decisión E1): el hallazgo sigue exigiendo 8 fondos divergentes; toda divergencia menor se
+  imprime y queda en el manifiesto. El suelo pasa a 1 (un commit puntual) tras 3 corridas FULL seguidas sin ninguna ("ready for floor 1").
+  Motivo: un defecto duro sin cubrir en cualquier fondo rechaza toda promoción sin anulación posible.
+- **Grupos desaparecidos** respecto a la línea base: un único hallazgo `COVERAGE_CLIFF` / `DROPPED_GROUPS` (no bloquea); en una corrida de
+  muestra no se calcula caída de cobertura.
+- **Comparar dos versiones del runner:** `scripts/audit/stat/audit_differential.py` (misma foto exportada; el informe no lista BLOCK4 y los
+  datos se mueven entre corridas, así que comparar dos informes no prueba nada).
 
 ---
 

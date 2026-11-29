@@ -64,6 +64,8 @@ R_OPAQUE = ("DESIGN: the SQL text is built or passed in at runtime and is not a 
 # site_id -> reason. Statements that cannot be resolved statically (dynamic column lists, ...).
 # Exact-set baseline: a NEW unresolved statement fails until it is added here.
 _UNVERIFIED_BASELINE: dict[str, str] = {
+    "scripts/audit/stat/audit_differential.py::run_side::53cedee4":
+        "DESIGN: SET TRANSACTION SNAPSHOT takes a literal, never a parameter (the id is validated by SNAPSHOT_ID first), and a SET cannot be EXPLAINed",
     "proyecto1/core/_db_utils.py::_load_all_from_bd::7ef5c142":
         R_FRAGMENT,
     "proyecto1/core/fund_family_builder.py::correct_family_inconsistencies::a713ae01":
@@ -122,8 +124,6 @@ _UNVERIFIED_BASELINE: dict[str, str] = {
     # resolver has no handling for `.replace()` calls (only `.strip()`/`.format()`), so the whole
     # expression is opaque at this site. All were extensively live-verified with real ISINs against
     # the live Postgres DSN in the same session (both non-empty and empty isin_filter cases).
-    "scripts/audit/stat/run_statistical_audit.py::_run_alert_reconciliation::6173610d":
-        R_OPAQUE,
     "scripts/audit/stat/run_statistical_audit.py::_run_alert_reconciliation::6b9fd696":
         R_OPAQUE,
     "scripts/audit/stat/run_statistical_audit.py::run_cost_audit::2d039166":

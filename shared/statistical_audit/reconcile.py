@@ -1,69 +1,39 @@
-"""Function #12 (AUDITORIA_ESTADISTICA.md §4 #12, doc §2.6/2.7): reconcile_with_alerts.
+"""Function #12 (AUDITORIA_ESTADISTICA.md §4 #12): annotate the audit's per-fund findings the production alert engine already raised.
 
-Filters a list of audit findings down to those NOT already surfaced by the
-production alert engine (fund_metric_alerts) -- avoids double-reporting the
-same known issue through two independent mechanisms (this audit's own
-statistical detection vs. ALERT_RULES). No DB writes here (package
-convention, see __init__.py).
+Until 2026-11-28 this module DROPPED them (reconcile_with_alerts), matching (isin, metric) on any alert row. The engine writes a row per fund
+for each rule it evaluates, about nine in ten of them level OK, so an OK row hid every outlier of that fund and metric in every window (8,673
+findings in one run). Owner decision E2 (FND-0467): never suppress. A finding the engine also raised (WARN or ALARM, same fund, metric,
+window, nominal series) keeps its place and says so in its evidence.
 
-Deliberately NOT wired into scripts/audit/stat/run_statistical_audit.py yet (as
-of 2026-09-15): fund_metric_alerts in production still holds rows written
-by pre-fix code (AUDITORIA_ESTADISTICA.md §2.5/§2.6 D1-D3) until the next
-real P2 run -- reconciling against it today would reconcile against stale
-data, per the runner's own documented precondition. Wire it in once that
-recompute has happened.
+Pure; no DB access.
 """
 from __future__ import annotations
 
-from typing import Callable
+from typing import Callable, Mapping
 
-import pandas as pd
+ALERT_LEVELS = ("WARN", "ALARM")             # an OK row means "evaluated, nothing to report": it corroborates nothing
 
 
-def isin_metric_key(finding: dict) -> "tuple[str, str] | None":
-    """Default key_fn: (isin, metric) from a BLOCK4-style finding dict --
-    the only findings in run_statistical_audit.py that carry a per-fund
-    isin (see its _block4()). Assumes the group_key convention used
-    throughout that runner, where the metric name is the first
-    '|'-separated segment (e.g. 'sharpe|since_inception|0|v1'). Anything
-    without both an isin and a group_key returns None (always incremental)."""
+def isin_metric_window_key(finding: dict) -> "tuple[str, str, str] | None":
+    """(isin, metric, window) of a per-fund finding on the nominal series, else None. The runner's group_key convention is
+    metric|horizon-or-window|real_flag[|metric_version[|PEER:x]]; the alert engine evaluates nominal series only."""
     isin = finding.get("isin")
-    group_key = finding.get("group_key")
-    if not isin or not group_key:
+    parts = str(finding.get("group_key") or "").split("|")
+    if not isin or len(parts) < 3 or parts[2] != "0":
         return None
-    metric = str(group_key).split("|", 1)[0]
-    return (isin, metric)
+    return (isin, parts[0], parts[1])
 
 
-def reconcile_with_alerts(
-    findings: list[dict],
-    alerts_df: pd.DataFrame,
-    key_fn: Callable[[dict], "tuple[str, str] | None"] = isin_metric_key,
-) -> list[dict]:
-    """Returns the subset of `findings` NOT already known via alerts_df.
-
-    A finding whose key_fn(finding) == (isin, metric) matches an
-    (isin, metric) pair present in alerts_df (any window/level) is dropped
-    -- the production alert engine already surfaces it, so the audit
-    reporting it too would be redundant, not incremental.
-
-    A finding for which key_fn returns None (no isin -- most BLOCK1/2/5/7
-    findings are group-level statistics, not per-fund) is ALWAYS kept:
-    alerts_df is per-fund by construction and cannot corroborate or
-    contradict a group-level statistic.
-    """
-    if (
-        alerts_df is None or alerts_df.empty
-        or "isin" not in alerts_df.columns or "metric" not in alerts_df.columns
-    ):
-        return list(findings)
-
-    known_keys = set(zip(alerts_df["isin"], alerts_df["metric"]))
-
-    incremental = []
+def annotate_with_alerts(findings: list, alerts: Mapping[tuple, str], key_fn: Callable[[dict], "tuple | None"] = isin_metric_window_key) -> tuple:
+    """(findings, how many were annotated). `alerts`: {(isin, metric, window): level} of the CURRENT alerts. A matching finding is returned as
+    a copy whose evidence ends in ` [also_alerted:<level>]`; nothing is removed and no other field changes."""
+    out, annotated = [], 0
     for finding in findings:
         key = key_fn(finding)
-        if key is not None and key in known_keys:
+        level = alerts.get(key) if key is not None else None
+        if level is None:
+            out.append(finding)
             continue
-        incremental.append(finding)
-    return incremental
+        out.append({**finding, "evidence": f"{finding.get('evidence') or ''} [also_alerted:{level}]"})
+        annotated += 1
+    return out, annotated

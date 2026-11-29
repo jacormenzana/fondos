@@ -413,22 +413,18 @@ def test_alerts_not_stale_when_alert_date_is_nat():
     assert not runner._alerts_are_stale(pd.NaT, _dt.date(2026, 9, 1))
 
 
-def test_alert_reconciliation_suppresses_findings_already_known_to_alerts():
-    # Exercises reconcile_with_alerts() exactly as _run_alert_reconciliation applies it: BLOCK4
-    # findings carrying isin+group_key get filtered against alerts_df; everything else is kept.
+def test_alert_reconciliation_never_removes_a_finding():
+    # FND-0467 D-02 (owner decision E2): a finding the alert engine also raised is marked, not dropped.
     run = runner.AuditRun(domain="p2_metrics")
     run.findings = [
         {"block": "BLOCK4", "rule_id": "OUTLIER_IQR", "isin": "LU1", "group_key": "vol_ann|since_inception|0|v1"},
         {"block": "BLOCK4", "rule_id": "OUTLIER_IQR", "isin": "LU2", "group_key": "vol_ann|since_inception|0|v1"},
         {"block": "BLOCK1", "rule_id": "DOMINANT_VALUE_CONCENTRATION", "isin": None, "group_key": "vol_ann|since_inception|0|v1"},
     ]
-    alerts_df = pd.DataFrame([{"isin": "LU1", "metric": "vol_ann", "detected_at": "2026-09-15"}])
     before = len(run.findings)
-    run.findings = runner.reconcile_with_alerts(run.findings, alerts_df)
-    assert len(run.findings) == before - 1
-    assert not any(f["isin"] == "LU1" and f["rule_id"] == "OUTLIER_IQR" for f in run.findings)
-    assert any(f["isin"] == "LU2" for f in run.findings)  # different fund, still incremental
-    assert any(f["block"] == "BLOCK1" for f in run.findings)  # group-level, always kept
+    run.findings, n = runner.annotate_with_alerts(run.findings, {("LU1", "vol_ann", "since_inception"): "ALARM"})
+    assert len(run.findings) == before and n == 1
+    assert [f for f in run.findings if "[also_alerted:ALARM]" in str(f.get("evidence"))] == [run.findings[0]]
 
 
 def test_beta_orphan_flagged_when_diverges_from_macro_r2():

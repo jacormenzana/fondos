@@ -128,6 +128,7 @@ def scalar_window_cpi(
     (annualised CPI change over that window; NaN = undecidable: the window cannot be located or has no CPI), so a rule
     can be gated on "was there inflation OVER THIS WINDOW" instead of today's CPI -- a fund whose window sits in a
     deflationary stretch (e.g. a fund launched in spring 2008, window ending March 2009) legitimately has real > nominal.
+    Also window_cpi_cum, the same change NOT annualised, for a cumulative metric (return_cum over ytd, FND-0467).
     """
     nav = nav_with_ipc(nav_dates, ipc)
     out = rows.copy()
@@ -152,6 +153,7 @@ def scalar_window_cpi(
     # the producers' convention: FND-0240 interval switch through years_spanned, FND-0253 dates when its switch is on
     years = years_spanned(_window_points(out["n_obs"], out["_date_start"], out["_date_end"]), periods_per_year)
     out["window_cpi_ann"] = (out["ipc_end"] / out["ipc_start"]) ** (1 / years) - 1
+    out["window_cpi_cum"] = out["ipc_end"] / out["ipc_start"] - 1
     return out.drop(columns=["last_pos", "end_pos", "start_pos", "ipc_end", "ipc_start", "_date_end", "_date_start"])
 
 

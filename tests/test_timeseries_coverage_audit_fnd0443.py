@@ -57,10 +57,13 @@ def _runner():
 
 class _Run:
     def __init__(self):
-        self.findings, self.skips = [], []
+        self.findings, self.skips, self.applicability = [], [], []
 
     def skip(self, check, kind, detail):
         self.skips.append((check, kind))
+
+    def record_applicability(self, rule_id, n_applicable, n_violating):          # FND-0467 D-06
+        self.applicability.append((rule_id, n_applicable, n_violating))
 
 
 class _Conn:
@@ -97,10 +100,11 @@ def test_switched_on_it_reads_the_store_and_reports(monkeypatch):
                  [("A", pd.Timestamp("2023-10-31").date()), ("B", pd.Timestamp("2020-01-31").date())])
     runner._run_timeseries_coverage(run, conn)
     assert [f["rule_id"] for f in run.findings] == ["TIMESERIES_WINDOW_COVERAGE"] and run.findings[0]["violating_isins"] == ("A",)
+    assert run.applicability == [("TIMESERIES_WINDOW_COVERAGE", 2, 1)]
     assert all(s.lstrip().upper().startswith("SELECT") for s in conn.sql)
 
 
 def test_the_check_is_registered_and_wired():
     assert cpl.CHECKS.get("TIMESERIES_WINDOW_COVERAGE") is False                       # like ROLLING_COVERAGE: skipped while its switch is off
     src = (Path(__file__).resolve().parents[1] / "scripts" / "audit" / "stat" / "run_statistical_audit.py").read_text(encoding="utf-8")
-    assert src.count("_run_timeseries_coverage(run, conn, isins=isins)") == 1 and 'rule_id = "TIMESERIES_WINDOW_COVERAGE"' in src      # run and canary
+    assert src.count("_run_timeseries_coverage(run, conn, isins=isins, universe=universe)") == 1 and 'rule_id = "TIMESERIES_WINDOW_COVERAGE"' in src      # run and canary

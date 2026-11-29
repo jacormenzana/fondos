@@ -20,7 +20,15 @@ def _ipc_eligibility(df: pd.DataFrame) -> pd.Series:
     frame carries 'window_cpi_ann' (the CPI change over each row's own window, FND-0234) or, for callers that
     only have a scalar, 'ipc_yoy'; the per-row column wins. A row whose window CPI is NaN (undecidable) is never
     eligible. With neither column the rule fails closed (never eligible) rather than raising.
+
+    FND-0467: a CUMULATIVE metric (return_cum over ytd) carries 'deflation_gap' instead, the |nominal - real| that a
+    correct deflation produces on that row, (1 + nominal) * cpi_cum / (1 + cpi_cum). It wins over both columns: the
+    row is eligible only when that gap is at least twice the tolerance, so a correctly deflated row can never match
+    while an undeflated one (difference 0) always does. Gating a short window (January-March) on its CPI alone let a
+    correct row match, and one shared window across the universe would have turned that into a blocking finding.
     """
+    if "deflation_gap" in df.columns:
+        return df["deflation_gap"] > 2 * IPC_ELIGIBILITY_FLOOR
     column = "window_cpi_ann" if "window_cpi_ann" in df.columns else "ipc_yoy"
     if column not in df.columns:
         return pd.Series(False, index=df.index)

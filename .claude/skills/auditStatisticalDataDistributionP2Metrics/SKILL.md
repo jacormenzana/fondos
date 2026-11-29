@@ -53,6 +53,7 @@ Blocks 1–2 are highest-yield and must never be dropped: **the cross-series equ
 ### Block 1 — Distributions (per group)
 `n · null% · min · p50 · p95 · max · zero% · mode · mode%`
 - **null% alone is not a defect** — VIF-pruned betas, sparse regimes (`MIN_OBS_REGIME=12`, ~5/7 populate → coverage 0.714), and min-obs gaps are correctly NULL by design. Flag instead: **coverage cliff vs prior run** (>2% drop signals upstream NAV loss / calc regression) and **mode% > 40%** (template value or bleed, not a valid population).
+  Groups of the baseline that vanished entirely are one `COVERAGE_CLIFF` / `DROPPED_GROUPS` item; a SAMPLE run raises no cliff (FND-0467).
   **Implemented (2026-09-28):** `COVERAGE_CLIFF` finding, `COVERAGE_CLIFF_PCT = 0.02` in the runner, computed via `shared/statistical_audit/compare_runs.compare_runs()` on `--compare-to` (not `db_readers.coverage_snapshot`, a different, unused-here mechanism) — GLOBAL population only, `n_valid` statistic.
 - **max implausible for the family's scale** → scale error (see Block 7).
 - **zero% > 70%** → zero-inflated; exclude from Block 4 robust-z (MAD = 0 there; every non-zero value would report as an outlier — an artifact, not a signal).
@@ -82,7 +83,7 @@ Two different metric concepts holding an identical value is a **calculation or b
 IQR fence (1.5×) and MAD robust-z (> 3.5; extremes > 5).
 - **Mandatory guard:** skip zero% > 70 groups (MAD = 0 → every non-zero is a false positive).
 - **Cross-check hits against `fund_metric_alerts`** (percentile alarm engine via `ALERT_RULES`): report only outliers that the operational alarm engine did **not** already surface — these are the incremental audit findings.
-  **Implemented and wired (2026-09-28), function #12:** `shared/statistical_audit/reconcile.reconcile_with_alerts()`, called at the end of `run_p2_audit`, gated on a freshness check (`_alerts_are_stale`) comparing the latest `fund_metric_alerts.detected_at` against the latest `fund_metrics.calculation_date` for the population — if the alert engine has not run since the last P2 recompute, reconciliation is skipped rather than compared against a stale snapshot. Suppressed-finding count reported as a `BLOCK4 ALERT_RECONCILIATION` skip-log line.
+  **Function #12 (changed 2026-11-28, FND-0467, owner decision):** `shared/statistical_audit/reconcile.annotate_with_alerts()`, called at the end of `run_p2_audit`. A finding the alert engine also raised (WARN or ALARM, same fund, metric, window, nominal series, not older than that metric's calculation) is MARKED `[also_alerted:LEVEL]` in its evidence and kept: never suppress. Report the marked ones as already known; the unmarked ones are the incremental findings. Counters are printed (`Alerts:` line) and stored in the run manifest.
 
 ### Block 5 — Structural invariants *(arithmetic, not heuristic)*
 | Invariant | Violation means |

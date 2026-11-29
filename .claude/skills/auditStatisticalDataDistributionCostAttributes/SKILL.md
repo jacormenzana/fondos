@@ -83,6 +83,8 @@ IQR fence (1.5×) and MAD robust-z (> 3.5, extremes > 5).
 
 ---
 
+**Read also in every report (FND-0467):** the `Populations:` line (the checks do not all see the same funds), any `a blocking rule tested 0 rows` warning, and the `violating_isins` of the schedule and fee-pair findings. A change to the runner itself is compared with `scripts/audit/stat/audit_differential.py`, not by reading two reports.
+
 ## 4. Mandatory Method Controls
 
 Violating any of these has produced a wrong conclusion in this codebase before.
