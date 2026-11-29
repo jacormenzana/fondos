@@ -8,7 +8,7 @@ Where it and this page differ, the plan wins, **except on the repo edit lock and
 
 | Order | What | By |
 |---|---|---|
-| **First** | Restore the two monthly task triggers (section 2), then plan section A: rehearsal `scripts\launch\P3_generateReport.bat --draft` (owner runs; agent reads log and sheet). The Python entry point already ran on 11-29 with `8f04047` (all gates passed, 110 s warm) | 11-30 |
+| **First** | Plan section A: rehearsal `scripts\launch\P3_generateReport.bat --draft` (owner runs; agent reads log and sheet). The Python entry point already ran on 11-29 with `8f04047` (all gates passed, 110 s warm) | 11-30 |
 | then | Section A checks around the 12-01 09:00 draft (started 09:05; finished about 10:00, alarm 10:30) | 12-01 |
 | then | Section B packages B1..B7b, one per session, by the plan's calendar | 12-07 onward |
 | alongside | Section C owner decisions | 12-31 |
@@ -39,8 +39,8 @@ The plan's "On approval" list is **done** (this page; pointer file; ticket notes
 | Item | State |
 |---|---|
 | Git | last code and report delivery `f253893` (`master` = `origin/master` before this page's commit); untracked `SKILL.md` |
-| Reporting cases (11-29) | Case 4 (identical Sharpe horizons): closed, no defect, no new columns (FND-0471 logs 3244, 3245). Case 3 (inconsistent indicators): delivered `f33ca8a`, `01bd983`, `cfb2baf` (logs 3250-3253). Case 1 (return reconciliation engine vs report): delivered `8f04047` (one eligible pool, one chained cost, one Sharpe; gates `check_pool_parity` and table = verdict Sharpe; real-data proof on FND-0471). Case 2: no content known |
-| Monthly task triggers (11-29 20:00) | **MISSING on both tasks** (`<Triggers />`): the 11-29 20:00 refresh did not run, 11-30 09:00 and 12-01 will not. Re-registered 11-28 23:30 (FND-0467 log 3190), gone again, cause not recorded. Owner: dry run then `-Register` of `scripts\mnt\sched\register_monthly_cycle_tasks.ps1` |
+| Reporting cases (11-29) | Case 4 (identical Sharpe horizons): closed, no defect, no new columns (FND-0471 logs 3244, 3245). Case 3 (inconsistent indicators): delivered `f33ca8a`, `01bd983`, `cfb2baf` (logs 3250-3253). Case 1 (return reconciliation engine vs report): delivered `8f04047` (one eligible pool, one chained cost, one Sharpe; gates `check_pool_parity` and table = verdict Sharpe; real-data proof on FND-0471 log 3255) and its leftovers `c1f5889` (one flat-series floor, N/D rotation cost; log 3256); nothing of Case 1 open. Case 2: no content known |
+| Monthly task triggers | Missing at 11-29 20:02 (the 11-29 20:00 refresh did not run); back by 20:43 (next draft 11-30 09:00, refresh 11-30 20:00). Removed twice (11-28, 11-29), cause not recorded |
 | PRODUCTION / newest DRAFT | `cartera_shock_energetico_202611_b20261115113822` / `..._b20261128175533` |
 | Autopilot | SHADOW (moves nothing) |
 | Backlog (11-29 11:35) | 56 not closed: 22 BLOCKED, 23 DEFERRED, 4 IN_PROGRESS, 5 OPEN, 2 READY_FOR_DEPLOY |
