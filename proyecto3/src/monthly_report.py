@@ -33,6 +33,10 @@ except ImportError:
     raise ImportError("openpyxl no instalado. Ejecuta: pip install openpyxl")
 
 from proyecto3.src.regime_classifier import RegimeClassifier
+from proyecto3.src.backtesting import Backtester
+from proyecto3.src import backtest_report as _btr          # FND-0469: figures and gates of 3_Backtesting
+from proyecto3.src.pit_backtest import last_complete_month_end
+from shared.config import MIN_NAV_PERSIST, REGIME_PUBLICATION_LAG_MONTHS
 from shared.config import REPORT_DIRS, MAX_NON_EUR_UNHEDGED_WEIGHT, MAX_PORTFOLIO_CASH_WEIGHT, PORTFOLIO_TARGET_SPREAD
 from shared.config import P3_FUND_NAV_MAX_AGE_DAYS, REPORT_RECONCILIATION_ENABLED, REPORT_RECONCILIATION_TOLERANCE_BP   # FND-0428
 from shared.config import P3_REPORT_P1_QUALITY_ENABLED   # FND-0456: report-only column of doubtful P1 quality (OFF until the R6 verdict)
@@ -765,28 +769,150 @@ def _build_regimen(ws, clf):
     _autofit(ws)
 
 
-BACKTEST_WITHDRAWN_TITLE = "BACKTESTING -- INVALIDO: cifras retiradas (FND-0469)"
-BACKTEST_WITHDRAWN_LINES = (
-    "Las cifras que esta hoja mostraba eran incorrectas y se han retirado (2026-11-29).",
-    "Se calculaban con las metricas y puntuaciones actuales (look-ahead), un unico regimen aparecia como GLOBAL",
-    "y el objetivo IPC+M3 de hoy se aplicaba a todo el historico.",
-    "Se sustituyen por el backtest point-in-time. No usar versiones anteriores de esta hoja para decidir.",
-)
+# ------------------------------------------------------------------------------------------------------------------
+# 3_Backtesting (FND-0469): the POINT-IN-TIME backtest. Figures and gates: proyecto3/src/backtest_report.py (pure).
+# ------------------------------------------------------------------------------------------------------------------
+_BT_HEADERS = ["Regimen (al inicio de la ventana)", "Ventanas 12m", "Sin solape", "Cartera 12m", "Pool sin costes", "Pool con costes",
+               "Exceso vs pool", "Hit vs pool", "Cobertura NAV", "N obj. realizado", "IPC+M3 realizado", "Exceso", "Hit",
+               "IPC+M3 conocido en t", "Exceso", "Hit"]
+_PCT, _SIGNED_PP, _SHARE = "0.0%", '+0.0"pp";-0.0"pp"', "0%"
+# (summary key, number format, factor) per column after the regime label; None format = plain count
+_BT_COLUMNS = [("n", None, 1), ("n_nonoverlap", None, 1), ("ret", _PCT, 1), ("pool_free", _PCT, 1), ("pool_costed", _PCT, 1),
+               ("excess_pool", _SIGNED_PP, 100), ("hit_pool", _SHARE, 1), ("coverage", _SHARE, 1), ("n_realised", None, 1), ("real_target", _PCT, 1),
+               ("real_excess", _SIGNED_PP, 100), ("real_hit", _SHARE, 1), ("known_target", _PCT, 1), ("known_excess", _SIGNED_PP, 100), ("known_hit", _SHARE, 1)]
 
 
-def _build_backtesting(ws, conn):
-    """Hoja 3 -- cifras retiradas (FND-0469, fase 0): ningun numero hasta que el backtest point-in-time las sustituya."""
+def _scenario_weights(conn, scenario_id) -> dict:
+    return {r[0]: float(r[1]) for r in conn.execute(
+        "SELECT isin, SUM(weight) FROM portfolio_weights WHERE scenario_id = %s GROUP BY isin", (scenario_id,)).fetchall()}
+
+
+def _run_backtest(conn, scenario_id, score_version: str = "v1") -> dict:
+    """Run the point-in-time backtest and everything the sheet prints. Any gate raises: a report with wrong figures is not written."""
+    bt = Backtester.for_pit(conn, score_version=score_version)
+    table = bt.run_pit(start_date=_btr.PIT_REPORT_START, use_cache=True, tx_cost_bps=_btr.PIT_REPORT_TX_COST_BPS)
+    if table.empty:
+        raise _btr.BacktestGateError("[GATE:BT_PIT_ENGINE] the point-in-time backtest returned no month")
+    run, ctx = bt.last_pit_run, bt.last_pit_context
+    inputs = ctx["inputs"]
+    data_end = last_complete_month_end(inputs.nav.index.max())
+    pool = _btr.pool_costed(run.scores, ctx["hist"], inputs.nav, inputs.rate, table.index, ctx["max_stale_days"])
+    unlagged = RegimeClassifier(conn)                                  # no publication lags: what was REALISED over each window
+    realised_end = _btr.last_common_month(unlagged._macro)
+    realised = _btr.realised_objective(unlagged.absolute_target_annual(), table.index, realised_end)
+    summary = _btr.build_summary(table, pool["ret_12m"], realised, data_end, realised_end)
+    chain = _btr.chain_statistics(table, pool["net_1m"], _shared_config.PORTFOLIO_NET_BAND_DD_CAP)
+    weights = _scenario_weights(conn, scenario_id)
+    overlap = _btr.selection_overlap(run.scores, inputs.attrs, ctx["hist"], inputs.fx_exposed, weights) if weights else None
+    return {"summary": summary, "chain": chain, "overlap": overlap, "verdict": _btr.verdict(summary, chain),
+            "table": table.assign(pool_costed_12m=pool["ret_12m"], pool_net_1m=pool["net_1m"], realised_12m=realised),
+            "survivors": _btr.survivorship(inputs.nav, data_end, ctx["max_stale_days"]),
+            "run": {"cache_hits": run.cache_hits, "timings": run.timings, "nav_last": str(inputs.nav.index.max().date())}}
+
+
+def _backtest_notes(survivors: dict) -> list:
+    lag = REGIME_PUBLICATION_LAG_MONTHS.get("ipc_index", 0)
+    return [
+        "LIMITES (leer antes de decidir):",
+        f"- SESGO DE SUPERVIVENCIA: de {survivors['funds']} fondos con NAV solo {survivors['ended']} dejan de publicar en todo el historico; los desaparecidos "
+        "casi no estan. Las rentabilidades pasadas y los aciertos frente al objetivo estan favorecidos, en una medida no cuantificada.",
+        "- Atributos del fondo (naturaleza, gestora, estado KIID) de HOY; el modelo se diseno conociendo este mismo historico.",
+        "- Las puntuaciones se recalculan en cada mes con la configuracion ACTUAL del scorer.",
+        f"- No es identico a produccion: IPC con {lag} meses de retraso, ordena tambien contra los fondos retirados y no aplica el suelo de "
+        f"{MIN_NAV_PERSIST} meses a la persistencia (ver la linea de coincidencia con el escenario).",
+        f"- Costes: {_btr.PIT_REPORT_TX_COST_BPS:.0f} pb por lado; por ventana, una vez a la entrada; en la serie encadenada, por rotacion real.",
+        "- El regimen de una ventana es el de su inicio; los 12 meses pueden cruzar otros. 2_Regimen usa etiquetas sin retraso y puede diferir.",
+        "- Un fondo que desaparece dentro de una ventana deja su peso en liquidez (esa caida no se registra).",
+        "- Muestra efectiva: estimacion de Bartlett sobre ventanas solapadas; no tiene por que coincidir con 'Sin solape'.",
+    ]
+
+
+def _build_backtesting(ws, conn, scenario_id=None, score_version: str = "v1"):
+    """Hoja 3 -- backtest point-in-time (FND-0469). Devuelve lo necesario para guardar la tabla y el manifiesto junto al informe."""
     ws.sheet_view.showGridLines = False
+    res = _run_backtest(conn, scenario_id, score_version)
+    summary, chain, cov = res["summary"], res["chain"], res["summary"].coverage
 
-    ws.merge_cells(f"A1:{get_column_letter(9)}1")
-    ws["A1"] = BACKTEST_WITHDRAWN_TITLE
+    n_cols = len(_BT_HEADERS)
+    ws.merge_cells(f"A1:{get_column_letter(n_cols)}1")
+    ws["A1"] = (f"BACKTESTING POINT-IN-TIME -- ventanas de 12 meses con inicio {cov['first']:%Y-%m} a {cov['last_start']:%Y-%m}")
     ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = _fill("721C24")
+    ws["A1"].fill = TITLE_FILL
     ws["A1"].alignment = _center()
 
-    for r_idx, line in enumerate(BACKTEST_WITHDRAWN_LINES, 3):
-        ws.cell(r_idx, 1, line).font = _font(size=10, color="721C24")
-    ws.column_dimensions["A"].width = 110
+    def line(row, text, bold=False, color="000000"):
+        ws.cell(row, 1, text).font = _font(bold=bold, size=10, color=color)
+
+    row = 3
+    for text in res["verdict"]:
+        line(row, text, bold=True)
+        row += 1
+    ov = res["overlap"]
+    if ov:
+        line(row, f"Coincidencia con el escenario informado: el motor point-in-time selecciona a {ov['as_of']:%Y-%m-%d} "
+                  f"{ov['common']} de sus {ov['scenario_funds']} fondos ({ov['weight']:.0%} del peso).", bold=True, color="721C24")
+        row += 1
+
+    header_row = row + 1
+    _apply_header(ws, _BT_HEADERS, row=header_row)
+    for r_idx, data in enumerate(summary.rows, header_row + 1):
+        label = data["regime"]
+        ws.cell(r_idx, 1, label).font = _font(size=10, bold=label == "GLOBAL")
+        if label in REGIME_COLORS:
+            ws.cell(r_idx, 1).fill = _fill(REGIME_COLORS[label][0])
+        for c_idx, (key, fmt, factor) in enumerate(_BT_COLUMNS, 2):
+            value = data.get(key)
+            cell = ws.cell(r_idx, c_idx, "N/D" if value is None else (value if fmt is None else float(value) * factor))
+            cell.font = _font(size=10, bold=label == "GLOBAL")
+            if value is not None and fmt:
+                cell.number_format = fmt
+
+    row = header_row + len(summary.rows) + 1
+    line(row, f"Cobertura: {cov['evaluated']} de {cov['months']} meses evaluados; {cov['excluded_tail']} excluidos al final (su ventana de 12 meses aun no "
+              f"ha terminado, datos hasta {cov['data_end']:%Y-%m}); objetivo realizado en {cov['realised_months']} (IPC/M3 hasta {cov['realised_end']:%Y-%m}); "
+              f"{cov['months_no_window_data']} ventanas con algun fondo sin NAV (su peso en liquidez).")
+    line(row + 1, f"Muestra efectiva (GLOBAL, de {cov['evaluated']} ventanas solapadas): cartera {summary.n_eff['ret']:.0f}, "
+                  f"exceso vs pool {summary.n_eff['excess_pool']:.0f}, exceso vs objetivo realizado {summary.n_eff['excess_real']:.0f}.")
+
+    row += 3
+    line(row, "SERIE ENCADENADA A 1 MES (sin solape; neta de la rotacion real; Sharpe = exceso sobre la liquidez)", bold=True)
+    _apply_header(ws, ["Serie", "Rent. anual", "Volatilidad", "Sharpe", "Max drawdown", "Meses"], row=row + 1)
+    for r_idx, (name, s) in enumerate((("Cartera", chain["portfolio"]), ("Pool con costes", chain["pool"])), row + 2):
+        for c_idx, (value, fmt) in enumerate(((name, None), (s["ann_return"], _PCT), (s["ann_vol"], _PCT), (s["sharpe"], "0.00"),
+                                              (s["max_drawdown"], _PCT), (s["n_months"], None)), 1):
+            cell = ws.cell(r_idx, c_idx, value)
+            cell.font = _font(size=10)
+            if fmt:
+                cell.number_format = fmt
+    d = chain["sharpe_diff"]
+    row += 4
+    line(row, f"Diferencia de Sharpe cartera - pool: {d['diff']:+.2f} (IC 90 %: {d['ci_low']:+.2f} a {d['ci_high']:+.2f}; "
+              f"{d['prob_a_better']:.0%} de los remuestreos a favor de la cartera; muestra efectiva {chain['n_eff']:.0f} meses).")
+    breach = chain["dd_probability"]
+    line(row + 1, f"Probabilidad de superar un drawdown de -{chain['dd_cap']:.0%} en 36 meses (remuestreo por bloques): "
+                  + ("N/D" if breach != breach else f"{breach:.0%}") + ".")
+    row += 3
+    for text in _backtest_notes(res["survivors"]):
+        line(row, text, color="888780")
+        row += 1
+
+    ws.column_dimensions["A"].width = 38
+    for c_idx in range(2, n_cols + 1):
+        ws.column_dimensions[get_column_letter(c_idx)].width = 14
+    return res
+
+
+def _save_backtest_evidence(report_path: Path, res: dict, scenario_id) -> None:
+    """The month-by-month table and a manifest beside the report, so every figure of 3_Backtesting can be traced (never *.xlsx: the monthly task looks for those)."""
+    from shared.governance.run_identity import build_identity
+    res["table"].to_csv(report_path.with_name(report_path.stem + "_backtest.csv"))
+    cov = res["summary"].coverage
+    manifest = {"scenario_id": scenario_id, "generated": date.today().isoformat(), "build_identity": build_identity(),
+                "engine": "point_in_time", "survivors": res["survivors"], "start": _btr.PIT_REPORT_START, "tx_cost_bps": _btr.PIT_REPORT_TX_COST_BPS,
+                "coverage": {k: (str(v) if hasattr(v, "year") else v) for k, v in cov.items()}, "run": res["run"],
+                "overlap": None if res["overlap"] is None else {**res["overlap"], "as_of": str(res["overlap"]["as_of"].date())},
+                "gates_passed": ["BT_PIT_ENGINE", "BT_REGIME_COVERAGE", "BT_SAMPLE_PARITY", "BT_TARGET"]}
+    report_path.with_name(report_path.stem + "_backtest_manifest.json").write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
 
 
 def _rotation_plan_from_notes(notes_json) -> list[dict] | None:
@@ -1046,7 +1172,7 @@ def generate_report(
     print("  2_Regimen OK")
 
     ws3 = wb.create_sheet("3_Backtesting")
-    _build_backtesting(ws3, conn)
+    backtest = _build_backtesting(ws3, conn, scenario_id, score_version)
     print("  3_Backtesting OK")
 
     ws4 = wb.create_sheet("4_Rotacion")
@@ -1058,5 +1184,7 @@ def generate_report(
     print("  5_Macro_Indicadores OK")
 
     wb.save(output_path)
+    if backtest:
+        _save_backtest_evidence(output_path, backtest, scenario_id)
     print(f"\nInforme generado: {output_path}")
     return output_path

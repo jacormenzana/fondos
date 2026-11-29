@@ -10,6 +10,7 @@ Loaded by Claude Code the first time a file under `proyecto3/` is read (`proyect
 | Module | Folder |
 |--------|--------|
 | `backtest_inference.py` | `proyecto3/src` |
+| `backtest_report.py` | `proyecto3/src` |
 | `backtesting.py` | `proyecto3/src` |
 | `baseline_shadow.py` | `proyecto3/src` |
 | `data_freshness.py` | `proyecto3/src` |
@@ -107,6 +108,10 @@ its bound); the currency budget is a construction constraint too (see "Scenario 
 ### Monthly report (monthly_report.py)
 
 `generate_report(conn)` (default `out/reports/p3/`, `shared.config.REPORT_DIRS["p3"]`; P1 exports go to `out/reports/p1/`, P2 metrics to `out/reports/p2/`) → Excel with sheets: `0_Portada`, `1_Cartera`, `2_Regimen`, `3_Backtesting`, `4_Rotacion`, `5_Macro_Indicadores`. `4_Rotacion` only shows the rotation plan the builder persisted in the scenario (needs `ROTATION_COST_GATE_ENABLED` and a previous portfolio); otherwise it says so.
+
+**`3_Backtesting` is the POINT-IN-TIME backtest (FND-0469)**, never `Backtester.run()` (look-ahead; a test forbids it in production). Figures and gates live in the pure `backtest_report.py`: `[GATE:BT_PIT_ENGINE]`, `[GATE:BT_REGIME_COVERAGE]`, `[GATE:BT_SAMPLE_PARITY]`, `[GATE:BT_TARGET]` raise and no report file is written.
+It shows both objectives (realised IPC+M3 over the window, and the one known at its start), the eligible pool free and costed (25 bp), a verdict, and how much of the reported scenario the PIT engine would select; the month table and a manifest are saved beside the Excel file. The PIT cache is content-hashed: new NAV means a cold run (about 10 min).
+Known differences with the live scorer (audit `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`): CPI publication lag, retired funds in the ranking pool, and `MIN_NAV_PERSIST` (84 months) applied by live P2 only; the NAV history is close to survivors-only.
 
 ### Scenario lifecycle & currency exposure (`scenario_lifecycle.py`, `shared/fx_exposure.py`)
 

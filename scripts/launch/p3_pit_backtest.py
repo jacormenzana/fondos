@@ -42,6 +42,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
 from proyecto3.src.backtesting import Backtester
+from proyecto3.src.backtest_report import PIT_REPORT_TX_COST_BPS   # the report charges the same (FND-0469)
 from proyecto3.src.pit_backtest import COST_GRID_BPS, table_stats
 from proyecto3.src.pit_cache import CODE_VERSION
 from proyecto3.src.pit_inputs import save_inputs_snapshot
@@ -66,7 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
     scope.add_argument("--isins", help="comma-separated ISIN list")
     scope.add_argument("--sample-per-nature", type=int, metavar="N",
                        help="N funds per Fund_Nature by md5(isin), In_Current_Universe=1 (4 -> the ~32-40 fund sample)")
-    p.add_argument("--bps-main", type=float, default=25.0, help="cost per side (bp) for the main table (default 25)")
+    p.add_argument("--bps-main", type=float, default=PIT_REPORT_TX_COST_BPS, help="cost per side (bp) for the main table (default 25)")
     p.add_argument("--grid-bps", default=",".join(str(int(b)) for b in COST_GRID_BPS),
                    help="cost sensitivity grid in bp per side (default 0,25,50)")
     p.add_argument("--entry-sides", type=int, choices=(1, 2), default=1,

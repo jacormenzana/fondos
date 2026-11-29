@@ -25,7 +25,7 @@ def report(monkeypatch, tmp_path):
     monkeypatch.setattr(mr, "_build_portada", lambda ws, conn, clf, sid, is_prod=True: calls["portada"].append((sid, is_prod)))
     monkeypatch.setattr(mr, "_build_cartera", lambda ws, conn, sid: calls["cartera"].append(sid))
     monkeypatch.setattr(mr, "_build_regimen", lambda ws, clf: None)
-    monkeypatch.setattr(mr, "_build_backtesting", lambda ws, conn: None)
+    monkeypatch.setattr(mr, "_build_backtesting", lambda ws, conn, scenario_id=None, score_version="v1": None)
     monkeypatch.setattr(mr, "_build_rotacion", lambda ws, conn, sid: calls["rotacion"].append(sid))
     monkeypatch.setattr(mr, "_build_macro_indicadores", lambda ws, conn: None)
     return calls, tmp_path

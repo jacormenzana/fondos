@@ -207,15 +207,21 @@ def drawdown_probability(returns, horizon: int = 36, threshold: float = -0.15, n
     return float((dd < threshold).mean())
 
 
-def effective_sample_size(returns, max_lag: "int | None" = None) -> float:
+def effective_sample_size(returns, max_lag: "int | None" = None, overlap: int = 1) -> float:
     """n / (1 + 2 * sum_k (1 - k/(L+1)) rho_k) with Bartlett weights: how many INDEPENDENT observations an autocorrelated
-    series is worth (never above n, never below 1). 12-month windows that overlap monthly are worth about n / 12."""
+    series is worth (never above n, never below 1).
+
+    `overlap` = length, in observations, of the window each value covers (12 for 12-month returns sampled monthly). The default bandwidth is
+    too short for such a series (it read 250 overlapping windows as 51 independent ones, FND-0469), so with overlap > 1 the bandwidth is at
+    least 2 * overlap - 1. The estimate still need not equal n / overlap. An explicit `max_lag` wins."""
     r = np.asarray(returns, dtype=float)
     r = r[np.isfinite(r)]
     n = len(r)
     if n < 4:
         return float(n)
     L = max_lag if max_lag is not None else int(round(4 * (n / 100.0) ** (2.0 / 9.0)))
+    if max_lag is None and overlap > 1:
+        L = min(max(L, 2 * overlap - 1), n - 1)
     d = r - r.mean()
     var = (d ** 2).sum()
     if var <= 0:
