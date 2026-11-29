@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -48,8 +49,8 @@ def _portada(monkeypatch):
     clf = SimpleNamespace(classify_current=lambda: reg, semaforo=lambda: SimpleNamespace(color="VERDE", signals=[]))
     monkeypatch.setattr(mr, "_scenario_exposure", lambda conn, sid: None)
     monkeypatch.setattr(mr._lifecycle, "declared_cash", lambda conn, sid: 0.0)
-    monkeypatch.setattr(mr, "_get_objetivo_ipc_m3", lambda conn: {
-        "ipc_yoy": 0.03, "m3_yoy": 0.035, "objetivo_anual": 0.065, "objetivo_mensual": 0.0053,
+    monkeypatch.setattr(mr, "_get_objetivo_ipc_m3", lambda conn, clf=None: {
+        "date": pd.Timestamp("2026-09-30"), "ipc_yoy": 0.03, "m3_yoy": 0.035, "objetivo_anual": 0.065, "objetivo_mensual": 0.0053,
         "aspiracion_anual": 0.085, "aspiracion_mensual": 0.0068})
     ws = openpyxl.Workbook().active
     mr._build_portada(ws, None, clf, "cartera_x", True)

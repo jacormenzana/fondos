@@ -57,6 +57,7 @@ from shared.regime_taxonomy import (
     REGIME_WEIGHTS,
 )
 from shared.db import executemany
+from shared.objective import yoy_by_date as _yoy_by_date, objective_snapshot as _objective_snapshot   # R-9: yoy by date; Case 3: one objective
 
 # Etiqueta de la logica que produce las filas de gold.regime_history (PK (date, classifier_version)).
 # Subir al cambiar ramas o umbrales de _classify_row: asi un cambio de logica no pisa el historico
@@ -233,13 +234,13 @@ def _load_macro_series(conn: "psycopg.Connection", publication_lags: dict | None
 
     # Variacion interanual WTI
     if "oil_wti_GLOBAL" in wide.columns:
-        wide["oil_yoy"] = wide["oil_wti_GLOBAL"].pct_change(12, fill_method=None)
+        wide["oil_yoy"] = _yoy_by_date(wide["oil_wti_GLOBAL"])
 
     # IPC variacion interanual desde indice base 100
     for col, new_col in [("ipc_index_ES", "ipc_yoy_es"),
                           ("ipc_index_EU", "ipc_yoy_eu")]:
         if col in wide.columns:
-            wide[new_col] = wide[col].pct_change(12, fill_method=None)
+            wide[new_col] = _yoy_by_date(wide[col])
 
     # Media IPC ES y EU
     ipc_cols = [c for c in ["ipc_yoy_es", "ipc_yoy_eu"] if c in wide.columns]
@@ -273,7 +274,7 @@ def _load_macro_series(conn: "psycopg.Connection", publication_lags: dict | None
 
     # Cobre variacion interanual
     if "copper_GLOBAL" in wide.columns:
-        wide["copper_yoy"] = wide["copper_GLOBAL"].pct_change(12, fill_method=None) * 100
+        wide["copper_yoy"] = _yoy_by_date(wide["copper_GLOBAL"]) * 100
 
     # CLI adicionales
     for geo in ["US", "JP", "CN", "ES"]:
@@ -284,7 +285,7 @@ def _load_macro_series(conn: "psycopg.Connection", publication_lags: dict | None
     # IPC adicionales
     for geo, col_src in [("us","ipc_index_US"),("jp","ipc_index_JP"),("cn","ipc_index_CN")]:
         if col_src in wide.columns:
-            wide[f"ipc_yoy_{geo}"] = wide[col_src].pct_change(12, fill_method=None) * 100
+            wide[f"ipc_yoy_{geo}"] = _yoy_by_date(wide[col_src]) * 100
 
     # Desempleo US
     if "unemployment_US" in wide.columns:
@@ -292,9 +293,9 @@ def _load_macro_series(conn: "psycopg.Connection", publication_lags: dict | None
 
     # DXY, Oro y M2 Global
     if "dxy_GLOBAL" in wide.columns:
-        wide["dxy_yoy"] = wide["dxy_GLOBAL"].pct_change(12, fill_method=None) * 100
+        wide["dxy_yoy"] = _yoy_by_date(wide["dxy_GLOBAL"]) * 100
     if "gold_GLOBAL" in wide.columns:
-        wide["gold_yoy"] = wide["gold_GLOBAL"].pct_change(12, fill_method=None) * 100
+        wide["gold_yoy"] = _yoy_by_date(wide["gold_GLOBAL"]) * 100
     if "m2_global_yoy_GLOBAL" in wide.columns:
         wide["m2_global_yoy"] = wide["m2_global_yoy_GLOBAL"]
 
@@ -304,7 +305,7 @@ def _load_macro_series(conn: "psycopg.Connection", publication_lags: dict | None
     if "spread_hy_GLOBAL" in wide.columns:
         wide["spread_hy"] = wide["spread_hy_GLOBAL"]
     if "vix_GLOBAL" in wide.columns:
-        wide["vix_yoy"] = wide["vix_GLOBAL"].pct_change(12, fill_method=None) * 100
+        wide["vix_yoy"] = _yoy_by_date(wide["vix_GLOBAL"]) * 100
 
     # Fase 1d: variacion mensual (MoM) de petroleo y VIX para semaforo().
     # Antes semaforo() probaba las columnas crudas "oil_wti_GLOBAL" /
@@ -692,6 +693,11 @@ class RegimeClassifier:
         from shared.objective import objective_annual
         m3 = macro["m3_yoy"] if "m3_yoy" in macro.columns else None
         return objective_annual(macro["ipc_yoy_avg"], m3).rename("target_annual")
+
+    def current_objective(self) -> dict:
+        """The objective at the last month where IPC ES, IPC EU and M3 are all published (shared.objective.objective_snapshot): the one
+        value the monthly report quotes on its cover, in 1_Cartera and as the end of 3_Backtesting's realised objective (Case 3)."""
+        return _objective_snapshot(self._macro)
 
     def persist_history(self, dry_run: bool = False) -> int:
         """Escribe classify_historical() en gold.regime_history (FND-0153). Devuelve filas escritas."""

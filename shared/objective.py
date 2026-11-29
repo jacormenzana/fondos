@@ -14,6 +14,7 @@ Every consumer (monthly report, PIT backtest through `RegimeClassifier.absolute_
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from shared import config
@@ -69,3 +70,49 @@ def yoy_from_levels(level_now, level_year_ago):
     if level_now is None or level_year_ago is None or level_year_ago <= 0:
         return None
     return (level_now - level_year_ago) / level_year_ago
+
+
+def yoy_by_date(levels: pd.Series) -> pd.Series:
+    """Year-on-year fraction of a monthly level series, the base read 12 CALENDAR months earlier on the canonical period key
+    (R-9, shared/period_key.py), never 12 rows back: a missing month leaves its own value and the one a year later NaN instead of
+    silently re-basing on another month. Indexed by the period key (month-end); NaN where the base is missing or not positive."""
+    from shared.period_key import period_ordinals, to_period_key
+    key = to_period_key(levels.index)
+    vals = pd.Series(levels.to_numpy(dtype=float), index=key)
+    vals = vals[~vals.index.duplicated(keep="last")]
+    ords = np.asarray(period_ordinals(vals.index))
+    pos = {int(o): k for k, o in enumerate(ords)}
+    v = vals.to_numpy()
+    base = np.array([v[pos[o - 12]] if (o - 12) in pos else np.nan for o in ords], dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = np.where(base > 0, v / base - 1.0, np.nan)
+    return pd.Series(out, index=vals.index)
+
+
+# The inputs of the objective, as columns of RegimeClassifier._macro (IPC yoy fractions; M3 yoy in percent).
+OBJECTIVE_INPUTS = ("ipc_yoy_es", "ipc_yoy_eu", "m3_yoy")
+
+
+def last_common_month(macro: pd.DataFrame, columns=OBJECTIVE_INPUTS):
+    """The last month for which EVERY input of the objective has a real value (a forward-filled month is not a published one);
+    None when an input has no value at all. The one cut-off of the objective for every sheet of the monthly report (Case 3, 2026-11-29)."""
+    ends = [macro[c].last_valid_index() if c in macro.columns else None for c in columns]
+    if any(e is None for e in ends):
+        return None
+    return min(pd.Timestamp(e) for e in ends)
+
+
+def objective_snapshot(macro: pd.DataFrame) -> dict:
+    """The objective as published at the last month where IPC (ES and EU) and M3 are all real, from the classifier's own unlagged
+    columns (no second computation of the yoy): {'date', 'ipc_yoy', 'm3_yoy' (fraction), 'objetivo_anual', 'objetivo_mensual',
+    'aspiracion_anual', 'aspiracion_mensual'}; every value None when an input is missing. It is the value the realised objective of
+    3_Backtesting reads at its `realised_end`, so the cover, 1_Cartera and 3_Backtesting cannot quote two different objectives."""
+    end = last_common_month(macro)
+    keys = ("ipc_yoy", "m3_yoy", "objetivo_anual", "objetivo_mensual", "aspiracion_anual", "aspiracion_mensual")
+    if end is None or "ipc_yoy_avg" not in macro.columns:
+        return {"date": end, **{k: None for k in keys}}
+    ipc, m3_pct = float(macro.at[end, "ipc_yoy_avg"]), float(macro.at[end, "m3_yoy"])
+    base = objective_annual(ipc, m3_pct)
+    asp = aspiration_annual(base)
+    return {"date": end, "ipc_yoy": ipc, "m3_yoy": m3_pct / 100.0, "objetivo_anual": base, "objetivo_mensual": monthly_equivalent(base),
+            "aspiracion_anual": asp, "aspiracion_mensual": monthly_equivalent(asp)}

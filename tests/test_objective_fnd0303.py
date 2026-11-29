@@ -49,61 +49,53 @@ def test_yoy_from_levels_guards():
     assert objective.yoy_from_levels(100.0, 0.0) is None
 
 
-class _Res:
-    def __init__(self, rows):
-        self._rows = rows
-
-    def fetchone(self):
-        return self._rows[0] if self._rows else None
-
-    def fetchall(self):
-        return self._rows
-
-
-class _FakeConn:
-    """Answers the three queries of _get_objetivo_ipc_m3 from a dict of index levels."""
-
-    def __init__(self, levels, m3=3.5, drop=()):
-        self.levels, self.m3, self.drop = levels, m3, set(drop)
-
-    def execute(self, sql, params=None):
-        s = " ".join(sql.split())
-        if "MAX(date)" in s:
-            return _Res([(max(d for (g, d) in self.levels if g == "ES"),)])
-        if "m3_yoy" in s:
-            return _Res([(self.m3,)] if self.m3 is not None else [])
-        last, = {params[0]}
-        ago = last.replace(year=last.year - 1)
-        return _Res([(g, d, v) for (g, d), v in self.levels.items() if d in (last, ago) and (g, d) not in self.drop])
+def _macro(drop_eu_last=False, m3=True):
+    """A classifier-like macro frame (RegimeClassifier._macro columns): the inputs the report's objective now reads (Case 3, 2026-11-29)."""
+    idx = pd.date_range("2025-09-30", "2026-09-30", freq="ME")
+    es, eu = 105.40 / 100.42 - 1, 134.31 / 130.00 - 1
+    m = pd.DataFrame({"ipc_yoy_es": 0.04, "ipc_yoy_eu": 0.03, "m3_yoy": 3.5}, index=idx)
+    m.loc[idx[-1], ["ipc_yoy_es", "ipc_yoy_eu"]] = es, eu
+    if drop_eu_last:
+        m.loc[idx[-1], "ipc_yoy_eu"] = np.nan
+    if not m3:
+        m = m.drop(columns="m3_yoy")
+    m["ipc_yoy_avg"] = m[["ipc_yoy_es", "ipc_yoy_eu"]].mean(axis=1)
+    return m
 
 
-def _levels():
-    return {("ES", dt.date(2025, 9, 1)): 100.42, ("ES", dt.date(2026, 9, 1)): 105.40,
-            ("EU", dt.date(2025, 9, 1)): 130.00, ("EU", dt.date(2026, 9, 1)): 134.31,
-            # a month in between: a row-offset implementation would pick it up if rows were missing
-            ("ES", dt.date(2026, 8, 1)): 104.74}
+class _Clf:
+    def __init__(self, macro):
+        self._macro = macro
+
+    def current_objective(self):
+        return objective.objective_snapshot(self._macro)
+
+
+class _NoSql:
+    def execute(self, *a, **k):
+        raise AssertionError("the report must read the objective from the engine, not compute it")
 
 
 def test_report_target_is_ipc_mean_plus_m3_with_a_date_based_base():
     from proyecto3.src.monthly_report import _get_objetivo_ipc_m3
-    out = _get_objetivo_ipc_m3(_FakeConn(_levels()))
+    out = _get_objetivo_ipc_m3(_NoSql(), _Clf(_macro()))
     es, eu = 105.40 / 100.42 - 1, 134.31 / 130.00 - 1
     assert out["ipc_yoy"] == pytest.approx((es + eu) / 2)
     assert out["objetivo_anual"] == pytest.approx((es + eu) / 2 + 0.035)
     assert out["aspiracion_anual"] == pytest.approx(out["objetivo_anual"] + config.PORTFOLIO_TARGET_SPREAD)
     assert (1 + out["objetivo_mensual"]) ** 12 - 1 == pytest.approx(out["objetivo_anual"])
+    assert out["date"] == pd.Timestamp("2026-09-30")
 
 
-def test_report_target_does_not_shift_the_base_when_a_year_ago_row_is_missing():
-    """The old LIMIT 1 OFFSET 12 on ES rows picked whatever row sat 12 rows back; now a missing base month drops that geography."""
+def test_report_target_steps_back_to_the_last_month_with_both_ipc_legs():
+    """Case 3: with EU missing at the last month the objective is the previous month with BOTH legs (the old query used ES alone)."""
     from proyecto3.src.monthly_report import _get_objetivo_ipc_m3
-    out = _get_objetivo_ipc_m3(_FakeConn(_levels(), drop=[("EU", dt.date(2025, 9, 1))]))
-    assert out["ipc_yoy"] == pytest.approx(105.40 / 100.42 - 1)                # ES alone, not a mis-based EU
+    out = _get_objetivo_ipc_m3(_NoSql(), _Clf(_macro(drop_eu_last=True)))
+    assert out["date"] == pd.Timestamp("2026-08-31") and out["ipc_yoy"] == pytest.approx(0.035)
 
 
 def test_report_target_without_m3_or_ipc():
+    """Case 3: an objective without one of its inputs is N/D (it used to print the IPC alone labelled IPC+M3)."""
     from proyecto3.src.monthly_report import _get_objetivo_ipc_m3
-    out = _get_objetivo_ipc_m3(_FakeConn(_levels(), m3=None))
-    assert out["objetivo_anual"] == pytest.approx(out["ipc_yoy"])
-    gone = _get_objetivo_ipc_m3(_FakeConn(_levels(), drop=[("ES", dt.date(2025, 9, 1)), ("EU", dt.date(2025, 9, 1))]))
+    gone = _get_objetivo_ipc_m3(_NoSql(), _Clf(_macro(m3=False)))
     assert gone["ipc_yoy"] is None and gone["objetivo_anual"] is None and gone["aspiracion_anual"] is None

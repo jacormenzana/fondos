@@ -27,6 +27,7 @@ import pandas as pd
 from proyecto3.src.backtest_inference import drawdown_probability, effective_sample_size, paired_sharpe_difference
 from proyecto3.src.pit_backtest import build_weights, cash_index, forward_returns, portfolio_returns, series_stats
 from proyecto3.src.pit_benchmarks import benchmark_series, pool_weights
+from shared.objective import OBJECTIVE_INPUTS, last_common_month as _last_common_month
 
 PIT_REPORT_START = "2005-01-31"
 PIT_REPORT_TX_COST_BPS = 25.0          # cost per side; the same default as scripts/launch/p3_pit_backtest.py (P#11)
@@ -60,11 +61,13 @@ def non_overlapping_count(dates, months: int = HORIZON_MONTHS) -> int:
     return count
 
 
-def last_common_month(macro: pd.DataFrame, columns=("ipc_yoy_es", "ipc_yoy_eu", "m3_yoy")) -> pd.Timestamp:
-    """The last month for which EVERY input of the objective has a real value (the classifier forward-fills; a filled month is not a realised one)."""
-    ends = [macro[c].last_valid_index() if c in macro.columns else None for c in columns]
-    _gate("BT_TARGET", all(e is not None for e in ends), f"objective inputs without data: {[c for c, e in zip(columns, ends) if e is None]}")
-    return min(pd.Timestamp(e) for e in ends)
+def last_common_month(macro: pd.DataFrame, columns=OBJECTIVE_INPUTS) -> pd.Timestamp:
+    """The last month for which EVERY input of the objective has a real value (the classifier forward-fills; a filled month is not a realised one).
+    One definition (shared.objective.last_common_month, also the cut-off of the cover and 1_Cartera objective); here a missing input raises."""
+    end = _last_common_month(macro, columns)
+    _gate("BT_TARGET", end is not None,
+          f"objective inputs without data: {[c for c in columns if c not in macro.columns or macro[c].last_valid_index() is None]}")
+    return end
 
 
 def realised_objective(unlagged_annual: pd.Series, at: pd.DatetimeIndex, last_real: pd.Timestamp, months: int = HORIZON_MONTHS) -> pd.Series:

@@ -62,6 +62,25 @@ def last_complete_month_end(last_nav: pd.Timestamp, tolerance_days: int = MONTH_
     return me if (me - last_nav).days <= tolerance_days else me - pd.offsets.MonthEnd(1)
 
 
+def reached_month_end(as_of=None) -> pd.Timestamp:
+    """The last calendar month-end on or before `as_of` (default: today). A month whose end has not been reached is not closed,
+    whatever its NAV dates say."""
+    a = pd.Timestamp.today().normalize() if as_of is None else pd.Timestamp(as_of).normalize()
+    me = a + pd.offsets.MonthEnd(0)
+    return me if me == a else a - pd.offsets.MonthEnd(1)
+
+
+def drop_unreached_months(nav: pd.DataFrame, as_of=None) -> pd.DataFrame:
+    """The NAV panel without the rows dated after the last month-end reached at `as_of` (Case 3, 2026-11-29). With the month-end
+    alignment (shared/nav_month_end.py) a NAV of 11-25/26 is LABELLED 11-30, so on 11-29 last_complete_month_end saw November as closed:
+    the 3_Backtesting of 2026-11-29 evaluated the window 2025-11-30 -> 2026-11-30 and the chained month to 11-30 on prices of a month
+    still open (data_end 2026-11-30, manifest nav_last 2026-11-30). Those rows stand for a close not reached yet; nothing before the cut
+    changes (every snapshot at t <= the cut reads rows <= t). A no-op once the month has ended."""
+    if nav.empty:
+        return nav
+    return nav[pd.DatetimeIndex(nav.index) <= reached_month_end(as_of)]
+
+
 # ============================================================
 # Selection over time
 # ============================================================

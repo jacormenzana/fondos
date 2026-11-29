@@ -42,7 +42,7 @@ from shared.config import P3_FUND_NAV_MAX_AGE_DAYS, REPORT_RECONCILIATION_ENABLE
 from shared.config import P3_REPORT_P1_QUALITY_ENABLED   # FND-0456: report-only column of doubtful P1 quality (OFF until the R6 verdict)
 from shared.p1_quality import p1_quality_notes            # FND-0456
 from shared import config as _shared_config
-from shared.objective import net_band_text
+from shared.objective import net_band_text, yoy_by_date as _yoy_by_date
 from shared import metric_labels as _metric_labels, report_reconciliation as _report_reconciliation   # FND-0428
 
 # Columns of 1_Cartera whose value is a percentage in percent units (the cell shows value/100 as 0.00%): Retorno real, Max DD, YTD, 1A, Objetivo, Exceso, Divisa.
@@ -116,57 +116,38 @@ def _autofit(ws, min_width=8, max_width=40):
 # Calculo del objetivo minimo IPC + M3
 # ============================================================
 
-def _get_objetivo_ipc_m3(conn: "psycopg.Connection") -> dict:
+def _get_objetivo_ipc_m3(conn: "psycopg.Connection", clf: "RegimeClassifier | None" = None) -> dict:
     """
     Objetivo de la cartera (FND-0303): definicion unica en shared/objective.py.
         base       = IPC_yoy + M3_yoy            (preservacion de patrimonio)
         aspiracion = base + PORTFOLIO_TARGET_SPREAD   (se informa, no restringe la seleccion)
-    IPC = media ES+EU; la base del yoy es el MISMO mes un ano antes, por FECHA (R-9), nunca por desplazamiento de filas.
-    Devuelve dict con valores anuales y mensuales equivalentes.
+    Case 3 (2026-11-29): this sheet no longer computes it. It is the engine's value (RegimeClassifier.current_objective, no publication
+    lag) at the last month where IPC ES, IPC EU and M3 are ALL published, the same month 3_Backtesting reads as the end of its realised
+    objective. The old SQL here took IPC at the last ES month (EU alone dropped when missing) and M3 at ITS last row: when the three are
+    published on different dates the cover, 1_Cartera and 3_Backtesting quoted different objectives. Keys as before plus 'date'.
     """
-    from shared.objective import (aspiration_annual, monthly_equivalent, objective_annual, yoy_from_levels)
+    return (clf if clf is not None else RegimeClassifier(conn)).current_objective()
 
-    last = conn.execute("""
-        SELECT MAX(date) FROM series_macro WHERE indicator = 'ipc_index' AND geography = 'ES'
-    """).fetchone()[0]
 
-    ipc_yoy = None
-    if last is not None:
-        rows = conn.execute("""
-            SELECT geography, date, value FROM series_macro
-            WHERE indicator = 'ipc_index' AND geography IN ('ES','EU')
-              AND date IN (%s::date, (%s::date - INTERVAL '12 months')::date)
-        """, (last, last)).fetchall()
-        level = {(geo, dt): float(val) for geo, dt, val in rows}
-        ago = (last.replace(year=last.year - 1) if last.month != 2 or last.day != 29
-               else last.replace(year=last.year - 1, day=28))
-        vals = []
-        for geo in ("ES", "EU"):
-            y = yoy_from_levels(level.get((geo, last)), level.get((geo, ago)))
-            if y is not None:
-                vals.append(y)
-        if vals:
-            ipc_yoy = sum(vals) / len(vals)
+# Case 3 (2026-11-29): ONE rule for a value that is not there, in every sheet. An indicator without a value prints N/D; a NaN is never
+# written as a number (openpyxl would store 'nan'); ZERO IS A VALUE (the old truthiness tests printed a 0.00% deposit rate, a 0.0% oil
+# change or a 0% objective as N/D). The only blanks left are chart data in 5_Macro_Indicadores (a text cell would plot as 0).
+NA_TEXT = "N/D"
 
-    m3_row = conn.execute("""
-        SELECT value FROM series_macro
-        WHERE indicator='m3_yoy'  AND geography='EU'
-        ORDER BY date DESC LIMIT 1
-    """).fetchone()
-    m3_pct = float(m3_row[0]) if m3_row else None
-    m3_yoy = m3_pct / 100 if m3_pct is not None else None
 
-    objetivo_anual = objective_annual(ipc_yoy, m3_pct)
-    aspiracion_anual = aspiration_annual(objetivo_anual)
+def _is_na(value) -> bool:
+    """None, NaN (float, numpy or Decimal) and pandas NA are 'not there'; 0 is a value."""
+    if value is None:
+        return True
+    try:
+        return bool(pd.isna(value))
+    except (TypeError, ValueError):
+        return False
 
-    return {
-        "ipc_yoy":          ipc_yoy,
-        "m3_yoy":           m3_yoy,
-        "objetivo_anual":   objetivo_anual,
-        "objetivo_mensual": monthly_equivalent(objetivo_anual),
-        "aspiracion_anual": aspiracion_anual,
-        "aspiracion_mensual": monthly_equivalent(aspiracion_anual),
-    }
+
+def _txt(value, fmt: str, mult: float = 1.0) -> str:
+    """`fmt` (str.format) of value * mult, or N/D."""
+    return NA_TEXT if _is_na(value) else fmt.format(float(value) * mult)
 
 
 # ============================================================
@@ -205,10 +186,10 @@ def _build_portada(ws, conn, clf, scenario_id, is_production=True):
         ("", ""),
         ("REGIMEN MACRO", r.regime),
         ("SEMAFORO", sem.color),
-        ("IPC medio EU+ES", f"{r.ipc_yoy_avg*100:.1f}%" if r.ipc_yoy_avg else "N/D"),
-        ("CLI Eurozona", f"{r.cli_eu:.1f}" if r.cli_eu else "N/D"),
-        ("Tipo deposito BCE", f"{r.rate_deposit:.2f}%" if r.rate_deposit else "N/D"),
-        ("Petroleo YoY", f"{r.oil_yoy*100:+.1f}%" if r.oil_yoy else "N/D"),
+        ("IPC medio EU+ES", _txt(r.ipc_yoy_avg, "{:.1f}%", 100)),
+        ("CLI Eurozona", _txt(r.cli_eu, "{:.1f}")),
+        ("Tipo deposito BCE", _txt(r.rate_deposit, "{:.2f}%")),
+        ("Petroleo YoY", _txt(r.oil_yoy, "{:+.1f}%", 100)),
         ("", ""),
         ("PESOS DE CARTERA", ""),
         ("Defensiva", f"{r.weight_defensive:.0%}"),
@@ -233,18 +214,18 @@ def _build_portada(ws, conn, clf, scenario_id, is_production=True):
     ]
 
     # Objetivo IPC+M3
-    obj = _get_objetivo_ipc_m3(conn)
+    obj = _get_objetivo_ipc_m3(conn, clf)
     datos_regimen += [
         ("", ""),
-        ("OBJETIVO MINIMO ANUAL", ""),
-        ("IPC medio EU+ES", f"{obj['ipc_yoy']*100:.1f}%" if obj['ipc_yoy'] else "N/D"),
-        ("M3 Eurozona YoY", f"{obj['m3_yoy']*100:.1f}%" if obj['m3_yoy'] else "N/D"),
+        # Case 3: the month the objective is measured at (the last one with IPC ES, IPC EU and M3 published), on the row that was empty
+        ("OBJETIVO MINIMO ANUAL", f"IPC y M3 a {obj['date']:%Y-%m}" if obj["date"] is not None else NA_TEXT),
+        ("IPC medio EU+ES", _txt(obj["ipc_yoy"], "{:.1f}%", 100)),
+        ("M3 Eurozona YoY", _txt(obj["m3_yoy"], "{:.1f}%", 100)),
         ("Objetivo IPC+M3",
-         f"{obj['objetivo_anual']*100:.1f}% anual / "
-         f"{obj['objetivo_mensual']*100:.2f}% mensual"
-         if obj['objetivo_anual'] else "N/D"),
+         NA_TEXT if _is_na(obj["objetivo_anual"]) else
+         f"{obj['objetivo_anual']*100:.1f}% anual / {obj['objetivo_mensual']*100:.2f}% mensual"),
         (f"Aspiracion IPC+M3+{PORTFOLIO_TARGET_SPREAD*100:.0f}pp (se informa, no restringe)",
-         f"{obj['aspiracion_anual']*100:.1f}% anual" if obj['aspiracion_anual'] else "N/D"),
+         _txt(obj["aspiracion_anual"], "{:.1f}% anual", 100)),
         # Package L: banda neta atendible, decision del propietario 2026-11-23; junto a IPC+M3, no lo sustituye
         ("Banda neta atendible (decision del propietario)",
          f"{net_band_text()} anual neto, con tope de drawdown {_shared_config.PORTFOLIO_NET_BAND_DD_CAP*100:.0f}% (se informa, no restringe)"),
@@ -290,7 +271,7 @@ def _build_cartera(ws, conn, scenario_id):
     ws["A1"].alignment = _center()
 
     obj = _get_objetivo_ipc_m3(conn)
-    obj_anual = obj["objetivo_anual"] * 100 if obj["objetivo_anual"] else None
+    obj_anual = None if _is_na(obj["objetivo_anual"]) else obj["objetivo_anual"] * 100
 
     # FND-0428: every metric header comes from shared/metric_labels.py (it names the horizon and the basis); the incident was a header
     # ("Retorno real %") on a since-inception ANNUALIZED figure. The six columns after Max DD give the nominal YTD and 1-year returns and say
@@ -464,6 +445,8 @@ def _build_cartera(ws, conn, scenario_id):
         bg_fill = _fill(bg)
 
         def _wc(col_n, val, fill=None):
+            if _is_na(val):                          # Case 3: one rule for a missing value (was N/D, '' or an empty cell by column)
+                val = NA_TEXT
             cell = ws.cell(row_idx, col_n, val)
             cell.font = _font(size=10)
             cell.fill = fill if fill else bg_fill
@@ -483,37 +466,37 @@ def _build_cartera(ws, conn, scenario_id):
         # YTD_METRIC_ENABLED, or a stale base) shows N/D; nothing is derived here, the stored value is the one reconciled below.
         ret_ytd, ret_1y, ret_si_nom = r[23], r[24], r[25]
         ctx = _nav_context(conn, r[1])
-        _wc(10, ret_ytd if ret_ytd is not None else "N/D")
-        _wc(11, ret_1y if ret_1y is not None else "N/D")
-        _wc(12, ctx["window_months"] if ctx["window_months"] is not None else "N/D")
-        _wc(13, ctx["history_years"] if ctx["history_years"] is not None else "N/D")
-        _wc(14, ctx["last_date"].strftime("%Y-%m-%d") if ctx["last_date"] is not None else "N/D")
+        _wc(10, ret_ytd)
+        _wc(11, ret_1y)
+        _wc(12, ctx["window_months"])
+        _wc(13, ctx["history_years"])
+        _wc(14, None if ctx["last_date"] is None else ctx["last_date"].strftime("%Y-%m-%d"))
         _wc(15, "SI" if ctx["stale"] else "", AMBER_FILL if ctx["stale"] else None)
         if ctx["nav"] is not None:
             gate_rows.append((r[1], {"ytd": _frac(ret_ytd), "ret_1y": _frac(ret_1y), "ret_si_nominal": _frac(ret_si_nom)}, ctx["nav"]))
 
         # Col 16: Objetivo IPC+M3
-        _wc(16, round(obj_anual, 2) if obj_anual else "N/D")
+        _wc(16, None if obj_anual is None else round(obj_anual, 2))
 
         # Col 17: Exceso vs objetivo -- NOMINAL 1-year return minus the NOMINAL objective (the old column subtracted the objective from the
         # REAL since-inception annualized return: different basis and different horizon).
-        if ret_1y is not None and obj_anual is not None:
+        if not _is_na(ret_1y) and obj_anual is not None:
             exceso = round(float(ret_1y) - obj_anual, 2)
             if not _report_reconciliation.excess_is_like_for_like(exceso, float(ret_1y), obj_anual):
                 raise RuntimeError(f"[GATE:REPORT_EXCESS] {r[1]}: excess {exceso} is not nominal 1Y minus nominal objective")
             _wc(17, exceso, GREEN_FILL if exceso >= 0 else RED_FILL)
         else:
-            _wc(17, "N/D")
+            _wc(17, None)
 
         # Col 12: Contribucion divisa anual %
         fx_val = r[9]
-        _wc(18, fx_val if fx_val is not None else "",
-            AMBER_FILL if (fx_val is not None and abs(float(fx_val)) > 20) else _fill(bg))
+        _wc(18, fx_val,
+            AMBER_FILL if (not _is_na(fx_val) and abs(float(fx_val)) > 20) else _fill(bg))
 
-        # Cols 13-15: Moneda, Cobertura, Geografia
-        _wc(19, r[10] or "")  # Fund_Currency
-        _wc(20, r[11] or "")  # Hedging_Policy
-        _wc(21, r[12] or "")  # Geography
+        # Cols 13-15: Moneda, Cobertura, Geografia (NULL = not discovered, P#10: N/D like every other missing value)
+        _wc(19, r[10] or None)  # Fund_Currency
+        _wc(20, r[11] or None)  # Hedging_Policy
+        _wc(21, r[12] or None)  # Geography
 
         # Col 16: Beta Oil
         bo = r[13]
@@ -532,9 +515,9 @@ def _build_cartera(ws, conn, scenario_id):
         # Col 20: Alpha Persistence
         ap = r[17]
         _wc(26, ap,
-            GREEN_FILL if (ap is not None and float(ap) >= 0.60)
-            else AMBER_FILL if (ap is not None and float(ap) >= 0.40)
-            else RED_FILL if ap is not None else None)
+            GREEN_FILL if (not _is_na(ap) and float(ap) >= 0.60)
+            else AMBER_FILL if (not _is_na(ap) and float(ap) >= 0.40)
+            else RED_FILL if not _is_na(ap) else None)
 
         # Col 21: SRRI KIID (r[18])
         srri_kiid = r[18]
@@ -555,7 +538,7 @@ def _build_cartera(ws, conn, scenario_id):
 
         # -- Col 23: DD Corto 6M % (r[20]) — rojo si < -5%, ambar -2..-5%
         sh_dd = r[20]
-        if sh_dd is not None:
+        if not _is_na(sh_dd):
             try:
                 fdd = float(sh_dd)
                 sh_dd_bg = (RED_FILL if fdd < -5.0 else
@@ -565,11 +548,11 @@ def _build_cartera(ws, conn, scenario_id):
                 sh_dd_bg = None
             _wc(29, sh_dd, sh_dd_bg)
         else:
-            _wc(29, "")
+            _wc(29, None)
 
         # -- Col 24: Vol Adj 3M % (r[21]) — rojo si > 20%, ambar 10-20%
         sh_va = r[21]
-        if sh_va is not None:
+        if not _is_na(sh_va):
             try:
                 fva = float(sh_va)
                 sh_va_bg = (RED_FILL if fva > 20.0 else
@@ -579,11 +562,11 @@ def _build_cartera(ws, conn, scenario_id):
                 sh_va_bg = None
             _wc(30, sh_va, sh_va_bg)
         else:
-            _wc(30, "")
+            _wc(30, None)
 
         # -- Col 25: Liq Flag 6M (r[22]) — ambar si > 0.20 (datos no fiables)
         sh_lq = r[22]
-        if sh_lq is not None:
+        if not _is_na(sh_lq):
             try:
                 flq = float(sh_lq)
                 sh_lq_bg = (AMBER_FILL if flq > 0.20 else GREEN_FILL)
@@ -591,7 +574,7 @@ def _build_cartera(ws, conn, scenario_id):
                 sh_lq_bg = None
             _wc(31, sh_lq, sh_lq_bg)
         else:
-            _wc(31, "")
+            _wc(31, None)
 
         # -- Col 32 (FND-0456, only with P3_REPORT_P1_QUALITY_ENABLED): why the fund's P1 quality is doubtful, amber; empty when clean
         if _p1q_on:
@@ -862,9 +845,9 @@ def _build_backtesting(ws, conn, scenario_id=None, score_version: str = "v1"):
             ws.cell(r_idx, 1).fill = _fill(REGIME_COLORS[label][0])
         for c_idx, (key, fmt, factor) in enumerate(_BT_COLUMNS, 2):
             value = data.get(key)
-            cell = ws.cell(r_idx, c_idx, "N/D" if value is None else (value if fmt is None else float(value) * factor))
+            cell = ws.cell(r_idx, c_idx, NA_TEXT if _is_na(value) else (value if fmt is None else float(value) * factor))
             cell.font = _font(size=10, bold=label == "GLOBAL")
-            if value is not None and fmt:
+            if not _is_na(value) and fmt:
                 cell.number_format = fmt
 
     row = header_row + len(summary.rows) + 1
@@ -880,9 +863,9 @@ def _build_backtesting(ws, conn, scenario_id=None, score_version: str = "v1"):
     for r_idx, (name, s) in enumerate((("Cartera", chain["portfolio"]), ("Pool con costes", chain["pool"])), row + 2):
         for c_idx, (value, fmt) in enumerate(((name, None), (s["ann_return"], _PCT), (s["ann_vol"], _PCT), (s["sharpe"], "0.00"),
                                               (s["max_drawdown"], _PCT), (s["n_months"], None)), 1):
-            cell = ws.cell(r_idx, c_idx, value)
+            cell = ws.cell(r_idx, c_idx, NA_TEXT if _is_na(value) else value)     # a flat series has no Sharpe: N/D, never 'nan'
             cell.font = _font(size=10)
-            if fmt:
+            if fmt and not _is_na(value):
                 cell.number_format = fmt
     d = chain["sharpe_diff"]
     row += 4
@@ -890,7 +873,7 @@ def _build_backtesting(ws, conn, scenario_id=None, score_version: str = "v1"):
               f"{d['prob_a_better']:.0%} de los remuestreos a favor de la cartera; muestra efectiva {chain['n_eff']:.0f} meses).")
     breach = chain["dd_probability"]
     line(row + 1, f"Probabilidad de superar un drawdown de -{chain['dd_cap']:.0%} en 36 meses (remuestreo por bloques): "
-                  + ("N/D" if breach != breach else f"{breach:.0%}") + ".")
+                  + _txt(breach, "{:.0%}") + ".")
     row += 3
     for text in _backtest_notes(res["survivors"]):
         line(row, text, color="888780")
@@ -1025,16 +1008,20 @@ def _build_macro_indicadores(ws, conn):
         df = df.sort_values("date").tail(120)
 
         if calc_yoy and len(df) >= 13:
-            df["plot"] = df["value"].pct_change(12) * 100
+            # Case 3 / FND-0471 F13: the base 12 CALENDAR months earlier (shared.objective.yoy_by_date, the classifier's own yoy),
+            # never 12 rows back (a missing month re-based every later value on the wrong month)
+            yoy = _yoy_by_date(df.set_index("date")["value"])
+            df["plot"] = (df["date"] + _pd.offsets.MonthEnd(0)).map(yoy).astype(float) * 100
         else:
             df["plot"] = df["value"] * mult
 
-        df = df.dropna(subset=["plot"]).tail(36)
-        if df.empty:
-            continue
-
+        df = df.dropna(subset=["plot"])
+        # MM3 / MM6 over the history BEFORE the 36-month cut, so the first rows shown have their average (they were blank)
         df["mm3"] = df["plot"].rolling(3).mean()
         df["mm6"] = df["plot"].rolling(6).mean()
+        df = df.tail(36)
+        if df.empty:
+            continue
 
         # Cabecera del indicador
         r_title = row_offset

@@ -522,6 +522,9 @@ class Backtester:
         if snap_nav_month_end:                         # FND-0193 alignment gate (run R4): every NAV date on the calendar month-end
             from proyecto3.src.pit_inputs import snap_nav_to_month_end
             nav = snap_nav_to_month_end(nav)
+        # Case 3 (2026-11-29): a row labelled with a month-end not yet reached today is not a month close (pit_backtest.drop_unreached_months)
+        from proyecto3.src.pit_backtest import drop_unreached_months
+        nav = drop_unreached_months(nav)
         # FND-0204: el indice del clasificador con retrasos llega 2 meses mas alla del ultimo dato; no se evalua
         # ninguna fecha posterior al ultimo mes que el NAV cubre por completo
         last = min(hist.index.max(), last_complete_month_end(nav.index.max()))
