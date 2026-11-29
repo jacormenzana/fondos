@@ -39,7 +39,7 @@ The plan's "On approval" list is **done** (this page; pointer file; ticket notes
 | Item | State |
 |---|---|
 | Git | last code and report delivery `f253893` (`master` = `origin/master` before this page's commit); untracked `SKILL.md` |
-| Reporting cases (11-29) | Case 4 (identical Sharpe horizons): closed, no defect, no new columns (FND-0471 logs 3244, 3245). Case 3 (inconsistent indicators): delivered `f33ca8a`, `01bd983`, `cfb2baf` (logs 3250-3253). Case 1 (return reconciliation engine vs report): delivered `8f04047` (one eligible pool, one chained cost, one Sharpe; gates `check_pool_parity` and table = verdict Sharpe; real-data proof on FND-0471 log 3255) and its leftovers `c1f5889` (one flat-series floor, N/D rotation cost; log 3256); nothing of Case 1 open. Case 2: no content known |
+| Reporting cases (11-29) | Case 4 (identical Sharpe horizons): closed, no defect, no new columns (FND-0471 logs 3244, 3245). Case 3 (inconsistent indicators): delivered `f33ca8a`, `01bd983`, `cfb2baf` (logs 3250-3253). Case 1 (return reconciliation engine vs report): delivered `8f04047` (one eligible pool, one chained cost, one Sharpe; gates `check_pool_parity` and table = verdict Sharpe; real-data proof on FND-0471 log 3255) and its leftovers `c1f5889` (one flat-series floor, N/D rotation cost; log 3256); nothing of Case 1 open. Case 2 (seniority / age penalty, FND-0470/0472): portfolio gate FAIL, no rule changed, Step 2 not built; full-universe PIT counterfactual in `doc/decisiones/DECISION_SENIORITY_PENALTY_FND-0470.md`, test `e82e03b` |
 | Monthly task triggers | Missing at 11-29 20:02 (the 11-29 20:00 refresh did not run); back by 20:43 (next draft 11-30 09:00, refresh 11-30 20:00). Removed twice (11-28, 11-29), cause not recorded |
 | PRODUCTION / newest DRAFT | `cartera_shock_energetico_202611_b20261115113822` / `..._b20261128175533` |
 | Autopilot | SHADOW (moves nothing) |
@@ -63,9 +63,9 @@ Audit: `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`. Scripts: `out/audit/
 ## 4. Decisions the owner still owes
 | # | Question | Recommendation |
 |---|---|---|
-| D1 | FND-0470 persistence floor: 54 or 60 months? (ruled: "the shorter horizon, ~4.5-5 years", same rule live and PIT) | 60 |
+| D1 | FND-0470 persistence floor (ruled: "the shorter horizon, ~4.5-5 years", same rule live and PIT). Measured 11-29 (Case 2): 54 / 60 lower the Sharpe, breach the 15% max drawdown at 50 bp, raise the IPC+M3 hit rate; none significant | keep 84 in both engines (FND-0472 a1); confirm or withdraw the ruling |
 | D2 | When to apply it (the freeze no longer blocks it; it changes what the R6 study measures) | after the reporting discrepancies |
-| D3 | Backtest both floors read-only first? (record each trial) | yes |
+| D3 | Backtest both floors read-only first? | DONE 11-29 (Case 2, decision page above) |
 | D4 | Month-end timing of the NAV load and the draft (plan B3), by 12-18 | decide from measured publication delay |
 | D5 | Criteria to stop or redesign the model (plan section C), by 12-31, before any R6 result is read | write them down |
 | D6 | Data source for dead funds (FND-0436) | open |
