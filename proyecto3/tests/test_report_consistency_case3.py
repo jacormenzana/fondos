@@ -243,3 +243,23 @@ def test_1_cartera_renders_every_missing_value_through_the_one_rule():
     offenders = [ast.get_source_segment(src, n) for n in ast.walk(fn) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "_wc"
                  and len(n.args) > 1 and isinstance(n.args[1], ast.Constant) and n.args[1].value in ("", "N/D")]
     assert not offenders, offenders
+
+
+# ---------------- PIT risk metrics at t use nothing after t, to the last bit ----------------
+def test_expanding_risk_metrics_at_t_are_bit_identical_when_later_rows_are_added():
+    """2026-11-29: the expanding variance was centred on the mean of the WHOLE series, so a value at t moved in its last bits when later
+    months arrived (live: |d| up to 5e-10, a flat fund's vol 4.9e-10 instead of 0), enough to flip ties between identical share classes."""
+    from proyecto3.src.pit_metrics import expanding_risk_metrics
+    idx = pd.date_range("2010-01-31", periods=120, freq=ME)
+    rng = np.random.default_rng(3)
+    a = 100 * np.cumprod(1 + rng.normal(0.004, 0.03, 120))
+    flat = np.r_[np.full(60, 10.0), 10.0 * np.cumprod(1 + rng.normal(0.01, 0.05, 60))]      # constant NAV, then volatile
+    nav = pd.DataFrame({"A": a, "A2": a.copy(), "F": flat}, index=idx)
+    rate = pd.DataFrame({"date": idx, "rate": 0.01})
+    full = expanding_risk_metrics(nav, None, rate)
+    short = expanding_risk_metrics(nav.iloc[:84], None, rate)
+    for k in ("vol_ann", "sharpe", "return_ann", "max_dd"):
+        x, y = full[k].iloc[:84].to_numpy(), short[k].to_numpy()
+        assert np.array_equal(x, y, equal_nan=True), k
+    assert (full["vol_ann"]["F"].iloc[2:60] == 0.0).all()                                     # flat is exactly flat, not 1e-10
+    assert full["sharpe"]["A"].equals(full["sharpe"]["A2"])                                    # identical classes stay tied

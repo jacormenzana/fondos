@@ -190,7 +190,10 @@ def _fund_expanding(x: np.ndarray, rf_t: np.ndarray, ipc_t: "np.ndarray | None",
             var = np.full(m - 1, np.nan)
             ok = k >= 2
             if kg is None:
-                rc = r - r.mean()                              # variance is shift-invariant; centring avoids cancellation
+                # variance is shift-invariant; centring avoids cancellation. The centre is the FIRST return, known at every t: the mean of
+                # the whole series (2026-11-29) made each value at t depend on later returns in its last bits (|d| up to 5e-10; a fund flat
+                # up to t got vol 4.9e-10 instead of 0), enough to flip ties between share classes and move 12-month windows by up to 7 bp.
+                rc = r - r[0]
                 cs1, cs2 = np.cumsum(rc), np.cumsum(rc * rc)
                 var[ok] = np.maximum((cs2[ok] - cs1[ok] ** 2 / k[ok]) / (k[ok] - 1.0), 0.0)
             else:
