@@ -12,10 +12,10 @@ Single page, rewritten in place. State of 2026-11-29 22:30.
   - **IPC+M3 hit rate (12m):** better, 38.4% / 35.6% against 33.2% at 25 bp (+5.2 / +2.4 pp; not tested for significance). The breach of the drawdown mandate rules them out on the mandate, not on the Sharpe difference.
 - Neutral imputation (0.50) is the worst variant: Sharpe -0.087 at 25 bp (P(better) 0.066), max drawdown -15.07% at 25 bp.
 
-**Owner decisions this feeds (D1, D2, D5):**
-1. D1 floor: 54 and 60 breach the 15% drawdown mandate at 50 bp and lower the Sharpe; they raise the IPC+M3 hit rate. Recommended: keep 84 and unify BOTH engines on it, which is FND-0472 phase a1. The ruling "shorter horizon ~4.5-5 years" is the owner's to confirm or withdraw; it is not changed here.
-2. FND-0470 can be resolved as "current rule kept". The 0 fill was already ruled; neutral, rescaling, the 54 / 60 floor and hard exclusion are rejected on the net-portfolio rule (FND-0470 log 3236).
-3. FND-0472 phase a1 stays valid and is now quantified. `3_Backtesting` reports the 54-month rule, which production does not run. The 54-month rule is exactly what the PIT engine applies today: its scores equal the PIT engine's on all 660,463 rows. Its figures at 25 bp: Sharpe 0.620 against 0.647, max drawdown -14.51% against -11.34%. Timing as scheduled: after the 12-01 DRAFT is verified, because it changes that sheet.
+**Owner rulings 2026-11-29 ~22:50 (FND-0470 log 3263, FND-0472 log 3264):**
+1. **D1: 84 months in BOTH engines.** The earlier "shorter horizon ~4.5-5 years" (log 3229 item 2) is withdrawn and phase a2 is cancelled. For the record: 54 and 60 breach the 15% drawdown mandate at 50 bp and lower the Sharpe; they raise the IPC+M3 hit rate.
+2. **FND-0470 CLOSED as "current rule kept"** (event 1088, `REJECTED`, follow-up FND-0472). The 0 fill was already ruled; neutral, rescaling, the 54 / 60 floor, hard exclusion and the λ(T) engine are rejected on the net-portfolio rule (FND-0470 log 3236).
+3. **FND-0472 phase a1 is the final unified rule**, now quantified. `3_Backtesting` reports the 54-month rule, which production does not run. The 54-month rule is exactly what the PIT engine applies today: its scores equal the PIT engine's on all 660,463 rows. Its figures at 25 bp: Sharpe 0.620 against 0.647, max drawdown -14.51% against -11.34%. Timing as scheduled: after the 12-01 DRAFT is verified, because it changes that sheet.
 
 ## Method (read only, full PIT universe, no sampling)
 - **Script and outputs:** `out/audit/fnd0470_case2/case2_counterfactual.py` (git-ignored). Results in `case2_summary.json`, `step1a_*.csv`, `gate_table_<variant>_25bp.csv`; log in `run.log`.

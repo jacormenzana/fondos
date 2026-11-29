@@ -45,7 +45,7 @@ The plan's "On approval" list is **done** (this page; pointer file; ticket notes
 | Autopilot | SHADOW (moves nothing) |
 | Backlog (11-29 11:35) | 56 not closed: 22 BLOCKED, 23 DEFERRED, 4 IN_PROGRESS, 5 OPEN, 2 READY_FOR_DEPLOY |
 | Delivered 11-29 | FND-0469 CLOSED: `3_Backtesting` is the point-in-time backtest with gates (`bb50ed6`, `9c460cf`, `f253893`) |
-| Open follow-ups | FND-0470 (selection design, OPEN since 11-29: case by case, after the reporting discrepancies are fixed), FND-0471 (audit sweep), FND-0472 (one persistence-floor predicate), FND-0436 (survivorship) |
+| Open follow-ups | FND-0472 (backtest engine to 84 months, after the 12-01 DRAFT is verified; FND-0470 closed 11-29), FND-0471 (audit sweep), FND-0472 (one persistence-floor predicate), FND-0436 (survivorship) |
 | Monthly tasks | `FondosP3MonthlyDraft` missed 11-29 09:00, next 11-30 09:00 (builds nothing, November done); `FondosP1P2MonthlyRefresh` 11-29 20:00 |
 | Saved patch | `out/fnd0467/fnd0467_slices1-3_20261128_2320.patch` applies (`git apply --3way --check`) |
 | Backups | weekly, Saturdays, next 12-05. Never `-Register` without asking (`register_backup_tasks.ps1` still says daily) |
@@ -63,14 +63,14 @@ Audit: `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`. Scripts: `out/audit/
 ## 4. Decisions the owner still owes
 | # | Question | Recommendation |
 |---|---|---|
-| D1 | FND-0470 persistence floor (ruled: "the shorter horizon, ~4.5-5 years", same rule live and PIT). Measured 11-29 (Case 2): 54 / 60 lower the Sharpe, breach the 15% max drawdown at 50 bp, raise the IPC+M3 hit rate; none significant | keep 84 in both engines (FND-0472 a1); confirm or withdraw the ruling |
-| D2 | When to apply it (the freeze no longer blocks it; it changes what the R6 study measures) | after the reporting discrepancies |
+| D1 | FND-0470 persistence floor | RULED 11-29: 84 months in both engines (54/60 withdrawn); FND-0470 CLOSED (REJECTED, follow-up FND-0472, event 1088) |
+| D2 | When to align the backtest engine to 84 (FND-0472 a1) | RULED 11-29: once the 12-01 DRAFT is verified (it changes 3_Backtesting) |
 | D3 | Backtest both floors read-only first? | DONE 11-29 (Case 2, decision page above) |
 | D4 | Month-end timing of the NAV load and the draft (plan B3), by 12-18 | decide from measured publication delay |
 | D5 | Criteria to stop or redesign the model (plan section C), by 12-31, before any R6 result is read | write them down |
 | D6 | Data source for dead funds (FND-0436) | open |
 
-Already ruled (FND-0470): missing metric keeps 0, no rescaling; neutralise only if not applicable by metric type (no case today).
+Already ruled (FND-0470, closed): missing metric keeps 0, no rescaling; persistence from 84 months in both engines.
 
 ## 5. Other dated items
 | When | Item |
