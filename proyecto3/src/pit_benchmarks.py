@@ -25,7 +25,7 @@ import dataclasses
 import numpy as np
 import pandas as pd
 
-from proyecto3.src.backtest_inference import stationary_bootstrap_indices
+from proyecto3.src.backtest_inference import FLAT_SD_FLOOR, stationary_bootstrap_indices
 from proyecto3.src.pit_backtest import SUB_NAMES, build_weights, monthly_turnover, net_of_turnover, portfolio_returns
 from proyecto3.src.pit_backtest import _sub_weights, pool_weights   # noqa: F401 -- Case 1 (2026-11-29): the pool is defined once, in the engine; re-exported here
 from proyecto3.src.portfolio_engine import DEFAULT_CONSTRAINTS
@@ -116,7 +116,7 @@ def _stat_rows(kind: str, r: np.ndarray, cash: np.ndarray, idx: "np.ndarray | No
     e = x - (cash[None, :] if idx is None else cash[idx])
     sd = e.std(axis=1, ddof=1)
     with np.errstate(divide="ignore", invalid="ignore"):
-        return np.where(sd > 1e-12, e.mean(axis=1) / sd * np.sqrt(PERIODS), np.nan)
+        return np.where(sd > FLAT_SD_FLOOR, e.mean(axis=1) / sd * np.sqrt(PERIODS), np.nan)     # the one flat-series floor (Case 1)
 
 
 def bootstrap_gap(a_series: "list[pd.Series]", b_series: pd.Series, kind: str, cash: "pd.Series | None" = None, n_boot: int = 2000, mean_block: float = 6.0,

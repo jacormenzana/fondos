@@ -231,3 +231,24 @@ def test_e2e_every_figure_of_the_sheet_and_manifest_equals_the_engine_table(e2e)
     cov = manifest["coverage"]
     assert cov["evaluated"] == len(base) and cov["months"] == len(t) and cov["data_end"].startswith(str(data_end.date()))
     assert manifest["tx_cost_bps"] == BPS and manifest["start"] == START
+
+
+# ---------------------------------------------------------------- one flat-series floor for every Sharpe (Case 1 leftovers)
+
+def test_every_sharpe_uses_the_one_flat_series_floor():
+    from proyecto3.src import backtest_inference as bi, pit_oos
+    assert bi.FLAT_SD_FLOOR == 1e-10
+    idx = pd.date_range("2010-01-31", periods=36, freq=pd.offsets.MonthEnd())
+    almost_flat = pd.Series(0.002 + 5e-11 * np.sin(np.arange(36)), index=idx)        # sd ~ 3.5e-11: float noise, not volatility
+    assert np.isnan(bi.sharpe_ratio(almost_flat.to_numpy()))
+    assert np.isnan(pit_benchmarks._stat_rows("sharpe", almost_flat.to_numpy(), np.zeros(36), None)[0])
+    assert np.isnan(bi.probabilistic_sharpe_ratio(almost_flat.to_numpy()))
+    rng = np.random.default_rng(3)
+    live = pd.Series(rng.normal(0.003, 0.01, 36), index=idx)
+    diag = pit_oos.selection_diagnostics({"flat": almost_flat, "live": live}, "live", live)
+    assert diag["n_trials"] == 1                                                      # the flat candidate is not a trial
+    src = _ROOT / "proyecto3" / "src"
+    literal = re.compile(r"(\bsd\b|std\([^)]*\))\s*(>|<=|>=|<)\s*1e-1\d")
+    hits = [(p.name, n) for p in (src / "backtest_inference.py", src / "pit_benchmarks.py", src / "pit_oos.py", src / "pit_backtest.py")
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if literal.search(line)]
+    assert hits == [], hits

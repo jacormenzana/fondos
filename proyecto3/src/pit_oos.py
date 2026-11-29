@@ -39,7 +39,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from proyecto3.src.backtest_inference import (deflated_sharpe_ratio, effective_sample_size, paired_sharpe_difference,
+from proyecto3.src.backtest_inference import (FLAT_SD_FLOOR, deflated_sharpe_ratio, effective_sample_size, paired_sharpe_difference,
                                               probabilistic_sharpe_ratio)
 from proyecto3.src.pit_backtest import FORWARD_WINDOWS, assemble_table, build_weights, prepare_pit_backtest, series_stats
 from proyecto3.src.pit_candidates import DEFAULT_MAX_STALE_DAYS
@@ -107,7 +107,7 @@ def selection_diagnostics(design_series: dict, chosen, blind_series: pd.Series) 
     was selected on (probability its true Sharpe beats the best of N noise strategies; per-period units), the probabilistic
     Sharpe against zero, and the effective number of independent months in the blind period.
     design_series: {candidate: excess return series on the design period}."""
-    sharpes = {k: (s.mean() / s.std(ddof=1)) for k, s in design_series.items() if s.std(ddof=1) > 1e-12}
+    sharpes = {k: (s.mean() / s.std(ddof=1)) for k, s in design_series.items() if s.std(ddof=1) > FLAT_SD_FLOOR}
     n = len(sharpes)
     var = float(np.var(list(sharpes.values()), ddof=1)) if n > 1 else 0.0
     return {"n_trials": n, "design_sharpe_variance": var,

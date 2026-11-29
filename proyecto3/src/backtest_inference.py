@@ -43,7 +43,8 @@ def stationary_bootstrap_indices(n: int, n_boot: int, mean_block: float = 6.0, s
 
 
 # Below this monthly standard deviation a series is flat: float noise is not volatility (one floor for every Sharpe of the backtest
-# report: pit_backtest.series_stats delegates here since Case 1, 2026-11-29; it used 1e-10 and this module 1e-12).
+# report and its studies: pit_backtest.series_stats delegates here since Case 1, 2026-11-29; it used 1e-10, this module, pit_benchmarks and
+# pit_oos 1e-12).
 FLAT_SD_FLOOR = 1e-10
 
 
@@ -119,7 +120,7 @@ def probabilistic_sharpe_ratio(returns, benchmark_sharpe: float = 0.0) -> float:
     r = np.asarray(returns, dtype=float)
     r = r[np.isfinite(r)]
     n = len(r)
-    if n < 4 or r.std(ddof=1) <= 1e-12:
+    if n < 4 or r.std(ddof=1) <= FLAT_SD_FLOOR:
         return float("nan")
     sr = r.mean() / r.std(ddof=1)
     skew, kurt = _moments(r)

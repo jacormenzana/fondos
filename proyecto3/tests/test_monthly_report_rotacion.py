@@ -67,3 +67,13 @@ def test_sheet_explains_when_there_is_no_plan():
         ws = Workbook().active
         _build_rotacion(ws, _Conn(notes), "esc")
         assert any("Sin plan de rotacion" in str(v) for row in _cells(ws) for v in row if v)
+
+
+def test_a_missing_cost_estimate_prints_n_d_never_blank_or_nan():
+    plan = [dict(PLAN[0], coste_est=None), dict(PLAN[1], coste_est=float("nan"))]
+    ws = Workbook().active
+    _build_rotacion(ws, _Conn(json.dumps({"rotation_plan": plan}, allow_nan=True)), "esc")
+    header = next(i for i, row in enumerate(_cells(ws)) if "Coste est. %" in row)
+    col = _cells(ws)[header].index("Coste est. %")
+    costs = [row[col] for row in _cells(ws)[header + 1:]]
+    assert costs == ["N/D", "N/D"]

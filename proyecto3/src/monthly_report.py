@@ -950,7 +950,7 @@ def _build_rotacion(ws, conn, scenario_id):
             f"{out_} {names.get(out_, '')}".strip() if out_ else "",
             f"{in_} {names.get(in_, '')}".strip() if in_ else "--",
             "Si" if op.get("recomendar") else "No (se mantiene el titular)",
-            f"{cost*100:.2f}%" if cost is not None else "",
+            _txt(cost, "{:.2f}%", 100),                   # Case 3 rule: a missing (or NaN) estimate is N/D, never '' or 'nan%'
             op.get("razon") or "",
         ]
         r_idx = ws.max_row + 1
