@@ -7,7 +7,9 @@ is, and asks it to record the outcome.
 
     python scripts/launch/p1p2_monthly_refresh.py status            exit 0 = run the cycle, 3 = nothing to do (EXIT_NOTHING_TO_DO: nothing to prepare, or fresh enough)
     python scripts/launch/p1p2_monthly_refresh.py record --rc N     one ingestion_log row (step P1P2_MONTHLY_REFRESH); exit 0, or 6 (EXIT_STILL_STALE) when the cycle
-                                                                    ended RC 0 and the data would still fail the P3 gate on the build's last retry day
+                                                                    ended RC 0, the data would still fail the P3 gate on the build's last retry day,
+                                                                    AND the STALE alerts today (see stale_alerts: the last two days of the month, or
+                                                                    while this month has no DRAFT); on any other day the row records STALE and exits 0
 
 The rule: from day WINDOW_START_DAY to the end of the month, the cycle runs while the NAV (`nav_p10`) or the harvest would be older than the P3 gate's limits
 (shared/config.py P3_FRESHNESS_MAX_AGE_DAYS) on the LAST RETRY DAY of the next monthly build (day 1 + BUILD_RETRY_DAYS of the next month). The ages are the gate's
@@ -37,6 +39,7 @@ WINDOW_START_DAY = 25      # the owner's window (2026-11-26: "from the 25th"); i
 BUILD_RETRY_DAYS = 3       # the monthly build (FondosP3MonthlyDraft) runs on day 1 and retries daily; the data must still pass on day 1 + 3
 EXIT_NOTHING_TO_DO = 3
 EXIT_STILL_STALE = 6
+ALERT_LAST_DAYS = 2        # the owner's alerting rule (2026-11-28): a STALE alerts on the last 2 days of the month, or while the month has no DRAFT
 CHECKS = ("nav_p10", "harvest")
 
 
@@ -63,12 +66,22 @@ def stale_reasons(newest: dict, limits: dict, on: date) -> list:
     return out
 
 
-def outcome(cycle_rc: int, reasons: list) -> "tuple[str, int]":
-    """(status of the record row, exit code of `record`). A failed cycle is FAILED and `record` exits 0 (the launcher propagates the cycle's own code);
-    a cycle that ended 0 but left the data too old is STALE and exits EXIT_STILL_STALE, so the task's result shows it."""
+def stale_alerts(today: date, captured: bool) -> bool:
+    """Does a STALE outcome alert today? The owner's rule (2026-11-28): yes on the last ALERT_LAST_DAYS days of the month (the build is near and a retry
+    may not come in time), or while this month has no DRAFT (a missed or refused build: days 1-4 included). Any other day an early STALE is muted: the
+    NAV sources often lag, the next day retries by itself, and the row still records STALE. A failed cycle is not decided here: it always alerts."""
+    last_day = (today.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    return (last_day - today).days < ALERT_LAST_DAYS or not captured
+
+
+def outcome(cycle_rc: int, reasons: list, alert: bool = True) -> "tuple[str, int]":
+    """(status of the record row, exit code of `record`). A failed cycle is FAILED and `record` exits 0 (the launcher propagates the cycle's own code, so it
+    alerts at once); a cycle that ended 0 but left the data too old is STALE and exits EXIT_STILL_STALE when `alert` (stale_alerts), else 0."""
     if cycle_rc != 0:
         return "FAILED", 0
-    return ("OK", 0) if not reasons else ("STALE", EXIT_STILL_STALE)
+    if not reasons:
+        return "OK", 0
+    return "STALE", (EXIT_STILL_STALE if alert else 0)
 
 
 def plan_day(today: date, captured: bool) -> "date | None":
@@ -134,7 +147,8 @@ def main(argv=None) -> int:
     from shared.db import get_connection
     conn = get_connection()
     try:
-        on = plan_day(today, draft_captured(conn, now))
+        captured = draft_captured(conn, now)
+        on = plan_day(today, captured)
         if on is None:
             if args.cmd == "status":
                 print(f"[P1P2_MONTHLY_REFRESH] {today}: outside the window (from day {WINDOW_START_DAY}) and this month has its DRAFT; nothing to do")
@@ -148,11 +162,13 @@ def main(argv=None) -> int:
                 return 0
             print(f"[P1P2_MONTHLY_REFRESH] {today}: fresh enough for the next build (until {on}); nothing to do")
             return EXIT_NOTHING_TO_DO
-        status, code = outcome(args.rc, reasons)
+        alert = stale_alerts(today, captured)
+        status, code = outcome(args.rc, reasons, alert)
         draft.write_record(conn, status, {"v": ROW_VERSION, "day": str(today), "judge_day": str(on), "cycle_rc": args.rc,
                                           "newest": {k: (str(v) if v else None) for k, v in newest.items()}, "stale": reasons,
-                                          "at": now.isoformat(timespec="seconds")}, step=STEP)
-        print(f"[P1P2_MONTHLY_REFRESH] {today}: {status} (cycle RC {args.rc}; stale {reasons or 'nothing'})")
+                                          "alert": alert, "at": now.isoformat(timespec="seconds")}, step=STEP)
+        muted = " -- muted: not yet the last two days of the month and this month has its DRAFT; retried tomorrow" if status == "STALE" and not code else ""
+        print(f"[P1P2_MONTHLY_REFRESH] {today}: {status} (cycle RC {args.rc}; stale {reasons or 'nothing'}){muted}")
         return code
     finally:
         conn.close()

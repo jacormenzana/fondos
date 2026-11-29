@@ -20,9 +20,10 @@ call "%COMMON%" :utf8_on
 :: Uso:  P1P2_monthlyRefresh.bat [--check]
 ::   --check     solo dice si el ciclo toca hoy; no ejecuta ni escribe nada
 ::   -h, --help  esta ayuda
-:: Codigos de salida: 0 OK (ciclo hecho con datos frescos, o nada que hacer) | 100 argumentos invalidos | 101 interprete no encontrado |
-::   105 otra instancia en ejecucion | 106 driver PostgreSQL bloqueado | 1-99 = RC propagado (6 = ciclo RC 0 pero los datos siguen viejos,
-::   otros = el paso que fallo) | 102-107 propios del ciclo P1+P2, propagados.
+:: Codigos de salida: 0 OK (ciclo hecho con datos frescos, nada que hacer, o datos aun viejos antes de los dos ultimos dias del mes con el DRAFT
+::   del mes ya hecho: la fila dice STALE y se reintenta al dia siguiente) | 100 argumentos invalidos | 101 interprete no encontrado |
+::   105 otra instancia en ejecucion | 106 driver PostgreSQL bloqueado | 1-99 = RC propagado (6 = ciclo RC 0 pero los datos siguen viejos en los
+::   dos ultimos dias del mes o sin DRAFT del mes, otros = el paso que fallo) | 102-107 propios del ciclo P1+P2, propagados.
 :: ============================================================
 
 :: -- Configuracion --------------------------------------------------------------

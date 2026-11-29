@@ -141,7 +141,7 @@ def test_status_in_the_window_with_fresh_data_says_nothing_to_do(fake):
 
 @pytest.mark.parametrize("rc, nav, want_status, want_exit", [
     (0, date(2026, 11, 24), "OK", 0),
-    (0, date(2026, 11, 19), "STALE", M.EXIT_STILL_STALE),
+    (0, date(2026, 11, 19), "STALE", 0),                   # day 26, DRAFT captured: an early STALE is recorded and muted
     (104, date(2026, 11, 19), "FAILED", 0),
 ])
 def test_record_writes_one_row_with_the_outcome(fake, rc, nav, want_status, want_exit):
@@ -233,7 +233,10 @@ def test_fresh_dates_with_an_unfinished_calculation_run_the_cycle_again(fake):
 def test_a_cycle_that_ends_0_without_a_full_p2_run_is_recorded_stale(fake):
     fake["newest"] = {"nav_p10": date(2026, 11, 24), "harvest": date(2026, 11, 25)}
     fake["stamps"] = (_t(21), None)
-    assert M.main(["record", "--rc", "0"]) == M.EXIT_STILL_STALE
+    assert M.main(["record", "--rc", "0"]) == 0                                     # day 26: muted
+    assert fake["conn"].sql[0][1][1] == "STALE"
+    fake["today"], fake["conn"] = date(2026, 11, 29), _Conn()
+    assert M.main(["record", "--rc", "0"]) == M.EXIT_STILL_STALE                    # day 29 of 30: alerts
 
 
 def test_a_cycle_that_crosses_midnight_into_the_new_month_is_judged_for_that_months_build(fake):
@@ -259,3 +262,47 @@ def test_a_full_run_is_one_that_processed_the_active_universe():
     (sql, params) = c.calls[-1]
     assert "RUN_SUMMARY" in sql and params == (math.ceil(2000 * P3_MIN_UNIFORM_METRICS_SHARE),)       # a 40-fund sample run is not a full run
     assert "processed=" in sql and "' skipped=" in sql and "defl_skipped" not in sql                  # FND-0448: cache hits count as covered (real rows: *_pg)
+
+
+# ------------------------------------------------------------------------- the STALE alerting rule (owner 2026-11-28, ticket logs 3194/3195)
+@pytest.mark.parametrize("today, captured, want", [
+    (date(2026, 11, 26), True, False),        # early in the window, DRAFT captured: muted
+    (date(2026, 11, 28), True, False),
+    (date(2026, 11, 29), True, True),         # last two days of a 30-day month
+    (date(2026, 11, 30), True, True),
+    (date(2026, 12, 29), True, False),        # 31-day month: 30 and 31 alert, 29 does not
+    (date(2026, 12, 30), True, True),
+    (date(2026, 12, 31), True, True),
+    (date(2027, 2, 26), True, False),         # February, 28 days
+    (date(2027, 2, 27), True, True),
+    (date(2028, 2, 27), True, False),         # leap February, 29 days
+    (date(2028, 2, 28), True, True),
+    (date(2027, 1, 2), False, True),          # the month's DRAFT is missing: alerts whatever the day (days 1-4 included)
+    (date(2027, 1, 15), False, True),
+    (date(2027, 1, 2), True, False),
+])
+def test_a_stale_alerts_only_on_the_last_two_days_or_while_the_drafts_missing(today, captured, want):
+    assert M.stale_alerts(today, captured) is want
+
+
+@pytest.mark.parametrize("rc, reasons, alert, want", [
+    (0, ["nav_p10 ..."], False, ("STALE", 0)),
+    (0, ["nav_p10 ..."], True, ("STALE", M.EXIT_STILL_STALE)),
+    (0, [], True, ("OK", 0)),
+    (104, ["nav_p10 ..."], False, ("FAILED", 0)),          # a failed cycle alerts through the launcher's own code, never muted here
+])
+def test_outcome_with_the_alerting_rule(rc, reasons, alert, want):
+    assert M.outcome(rc, reasons, alert) == want
+
+
+@pytest.mark.parametrize("today, captured, want_exit", [
+    (date(2026, 11, 27), True, 0),
+    (date(2026, 11, 30), True, M.EXIT_STILL_STALE),
+    (date(2026, 12, 2), False, M.EXIT_STILL_STALE),       # the cycle ran outside the window because this month has no DRAFT
+])
+def test_record_alerts_by_the_rule_and_always_writes_stale(fake, today, captured, want_exit):
+    fake["today"], fake["captured"] = today, captured
+    fake["newest"] = {"nav_p10": date(2026, 11, 1), "harvest": date(2026, 11, 25)}        # stale for any judge day
+    assert M.main(["record", "--rc", "0"]) == want_exit
+    (_sql, (_step, status, message)), = fake["conn"].sql
+    assert status == "STALE" and json.loads(message)["alert"] is (want_exit != 0)
