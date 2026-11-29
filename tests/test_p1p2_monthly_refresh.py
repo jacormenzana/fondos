@@ -258,3 +258,4 @@ def test_a_full_run_is_one_that_processed_the_active_universe():
     assert M.p2_stamps(c) == (_t(8), _t(21))
     (sql, params) = c.calls[-1]
     assert "RUN_SUMMARY" in sql and params == (math.ceil(2000 * P3_MIN_UNIFORM_METRICS_SHARE),)       # a 40-fund sample run is not a full run
+    assert "processed=" in sql and "' skipped=" in sql and "defl_skipped" not in sql                  # FND-0448: cache hits count as covered (real rows: *_pg)

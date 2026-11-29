@@ -98,12 +98,16 @@ def newest_dates(conn, today: date) -> dict:
 
 
 def p2_stamps(conn) -> tuple:
-    """(newest NAV row written, newest full successful P2 run). A full run processed at least P3_MIN_UNIFORM_METRICS_SHARE of the active universe with NAV, so a sample or a one-fund backfill is not one."""
+    """(newest NAV row written, newest full successful P2 run). A full run COVERED at least P3_MIN_UNIFORM_METRICS_SHARE of the active universe with NAV, so a sample
+    or a one-fund backfill is not one. Covered = processed + skipped (errors excluded, FND-0448 fix 2026-11-30): `skipped` is a cache hit (the fingerprint says the
+    NAV is unchanged, so the stored metrics are current) or a fund deliberately left without metrics (no NAV, invalid NAV, too short, no EUR view). Counting
+    `processed` alone made a cache-served run after a NAV re-stamp (2026-11-28: processed=0 skipped=3746) look like no run, a false STALE / exit 6.
+    The pattern for skipped starts with a space so it never reads `defl_skipped=`; a message without `processed=` is never a full run."""
     from shared.config import P3_MIN_UNIFORM_METRICS_SHARE
     nav_write = conn.execute("SELECT MAX(ingested_at) FROM fund_nav_monthly").fetchone()[0]
     active = conn.execute("SELECT COUNT(DISTINCT n.isin) FROM fund_nav_monthly n JOIN fund_master fm ON fm.isin = n.isin WHERE fm.in_current_universe = 1").fetchone()[0]
     full_run = conn.execute("SELECT MAX(created_at) FROM p2_pipeline_log WHERE step = 'RUN_SUMMARY' AND status = 'OK' "
-                            "AND COALESCE(substring(message from 'processed=([0-9]+)')::int, -1) >= %s",
+                            "AND substring(message from 'processed=([0-9]+)')::int + COALESCE(substring(message from ' skipped=([0-9]+)')::int, 0) >= %s",
                             (math.ceil(int(active) * P3_MIN_UNIFORM_METRICS_SHARE),)).fetchone()[0]
     return nav_write, full_run
 
