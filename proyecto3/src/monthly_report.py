@@ -33,7 +33,6 @@ except ImportError:
     raise ImportError("openpyxl no instalado. Ejecuta: pip install openpyxl")
 
 from proyecto3.src.regime_classifier import RegimeClassifier
-from proyecto3.src.backtesting import Backtester
 from shared.config import REPORT_DIRS, MAX_NON_EUR_UNHEDGED_WEIGHT, MAX_PORTFOLIO_CASH_WEIGHT, PORTFOLIO_TARGET_SPREAD
 from shared.config import P3_FUND_NAV_MAX_AGE_DAYS, REPORT_RECONCILIATION_ENABLED, REPORT_RECONCILIATION_TOLERANCE_BP   # FND-0428
 from shared.config import P3_REPORT_P1_QUALITY_ENABLED   # FND-0456: report-only column of doubtful P1 quality (OFF until the R6 verdict)
@@ -766,77 +765,28 @@ def _build_regimen(ws, clf):
     _autofit(ws)
 
 
+BACKTEST_WITHDRAWN_TITLE = "BACKTESTING -- INVALIDO: cifras retiradas (FND-0469)"
+BACKTEST_WITHDRAWN_LINES = (
+    "Las cifras que esta hoja mostraba eran incorrectas y se han retirado (2026-11-29).",
+    "Se calculaban con las metricas y puntuaciones actuales (look-ahead), un unico regimen aparecia como GLOBAL",
+    "y el objetivo IPC+M3 de hoy se aplicaba a todo el historico.",
+    "Se sustituyen por el backtest point-in-time. No usar versiones anteriores de esta hoja para decidir.",
+)
+
+
 def _build_backtesting(ws, conn):
-    """Hoja 3 — Resumen del backtesting."""
+    """Hoja 3 -- cifras retiradas (FND-0469, fase 0): ningun numero hasta que el backtest point-in-time las sustituya."""
     ws.sheet_view.showGridLines = False
 
     ws.merge_cells(f"A1:{get_column_letter(9)}1")
-    ws["A1"] = "BACKTESTING -- Validacion historica del modelo (2005-2026)"
+    ws["A1"] = BACKTEST_WITHDRAWN_TITLE
     ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = TITLE_FILL
+    ws["A1"].fill = _fill("721C24")
     ws["A1"].alignment = _center()
 
-    bt = Backtester(conn)
-    results = bt.run(start_date="2005-01-01")
-
-    ws.cell(3, 1, "RESUMEN POR REGIMEN (horizonte 12 meses)").font = _font(bold=True, size=11)
-    # Calcular objetivo IPC+M3 historico
-    obj = _get_objetivo_ipc_m3(conn)
-    obj_anual = obj["objetivo_anual"] if obj["objetivo_anual"] else 0.06
-
-    # Añadir columna vs objetivo al results
-    results["vs_objetivo"] = results["ret_12m"] - obj_anual
-
-    headers = ["Regimen", "Meses", "Cartera 12m %",
-               "Benchmark 12m %", "Exceso bench pp",
-               "Objetivo IPC+M3 %", "Exceso objetivo pp",
-               "Hit vs bench %", "Hit vs objetivo %"]
-    _apply_header(ws, headers, row=4)
-
-    for regime in results["regime"].unique():
-        sub = results[results["regime"] == regime]
-        valid = sub[["ret_12m", "bench_12m", "excess_12m", "vs_objetivo"]].dropna()
-        if valid.empty:
-            continue
-        r_idx = ws.max_row + 1
-        vals = [
-            regime,
-            len(sub),
-            f"{valid['ret_12m'].mean()*100:+.1f}%",
-            f"{valid['bench_12m'].mean()*100:+.1f}%",
-            f"{valid['excess_12m'].mean()*100:+.1f}pp",
-            f"{obj_anual*100:.1f}%",
-            f"{valid['vs_objetivo'].mean()*100:+.1f}pp",
-            f"{(valid['excess_12m'] > 0).mean()*100:.0f}%",
-            f"{(valid['vs_objetivo'] > 0).mean()*100:.0f}%",
-        ]
-        for c_idx, val in enumerate(vals, 1):
-            cell = ws.cell(r_idx, c_idx, val)
-            cell.font = _font(size=10)
-        bg, _ = REGIME_COLORS.get(regime, ("FFFFFF", "000000"))
-        ws.cell(r_idx, 1).fill = _fill(bg)
-
-    # Global
-    r_idx = ws.max_row + 2
-    ws.cell(r_idx, 1, "GLOBAL").font = _font(bold=True, size=10)
-    valid_all = results[["ret_12m", "bench_12m", "excess_12m"]].dropna()
-    if not valid_all.empty:
-        ws.cell(r_idx, 2, len(results))
-        ws.cell(r_idx, 3, f"{valid_all['ret_12m'].mean()*100:+.1f}%").font = _font(bold=True, size=10)
-        ws.cell(r_idx, 4, f"{valid_all['bench_12m'].mean()*100:+.1f}%").font = _font(bold=True, size=10)
-        ws.cell(r_idx, 5, f"{valid_all['excess_12m'].mean()*100:+.1f}pp").font = _font(bold=True, size=10, color="155724")
-        ws.cell(r_idx, 6, f"{obj_anual*100:.1f}%").font = _font(bold=True, size=10)
-        vs_obj_all = valid_all["ret_12m"] - obj_anual
-        ws.cell(r_idx, 7, f"{vs_obj_all.mean()*100:+.1f}pp").font = _font(bold=True, size=10,
-            color="155724" if vs_obj_all.mean() > 0 else "721C24")
-        ws.cell(r_idx, 8, f"{(valid_all['excess_12m'] > 0).mean()*100:.0f}%").font = _font(bold=True, size=10)
-        ws.cell(r_idx, 9, f"{(vs_obj_all > 0).mean()*100:.0f}%").font = _font(bold=True, size=10)
-
-    ws.cell(r_idx + 2, 1,
-            "Nota: backtesting simple con look-ahead bias. "
-            "Las metricas usan datos completos hasta la fecha de calculo.").font = _font(size=9, color="888780")
-
-    _autofit(ws)
+    for r_idx, line in enumerate(BACKTEST_WITHDRAWN_LINES, 3):
+        ws.cell(r_idx, 1, line).font = _font(size=10, color="721C24")
+    ws.column_dimensions["A"].width = 110
 
 
 def _rotation_plan_from_notes(notes_json) -> list[dict] | None:
