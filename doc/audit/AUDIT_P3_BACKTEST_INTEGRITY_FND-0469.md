@@ -21,6 +21,10 @@ R6, FND-0438: ticket only), **P** PIT instrument (owner decision), **L** latent,
 - `p3_pit_backtest.py --no-cache`: identical to the cached table on every month and column (CSV rounding only), so the cache holds nothing stale.
 - Draft report (NO PRODUCCION): all four gates passed, 615 s, 1.9 GB peak.
 - No selection module changed (`git diff` from `b689e82`).
+- Delivered as `9c460cf`: full local receipt PASS (8,516 passed, 0 failed). Warm-cache report run on the clean tree: 112 s, 1.9 GB, gates passed. A cold run
+  (new NAV, as on 12-01) takes about 10 minutes.
+- Survivorship counts differ by definition: this audit counts raw rows (48 of 3,753 end before 2026-09); the sheet counts the funds of the PIT NAV panel whose
+  last value is more than 60 days before the data end (53 of 3,739 on this run).
 
 ## 1. Findings
 
