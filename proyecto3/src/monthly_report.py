@@ -186,7 +186,9 @@ def _build_portada(ws, conn, clf, scenario_id, is_production=True):
         ("", ""),
         ("REGIMEN MACRO", r.regime),
         ("SEMAFORO", sem.color),
-        ("IPC medio EU+ES", _txt(r.ipc_yoy_avg, "{:.1f}%", 100)),
+        # owner decision 2026-11-29: the regime's IPC input (forward-filled, the legs available) is a different quantity from the objective's
+        # IPC below (both legs at the last common month); they differ when ES and EU publish on different dates
+        ("IPC medio EU+ES (régimen)", _txt(r.ipc_yoy_avg, "{:.1f}%", 100)),
         ("CLI Eurozona", _txt(r.cli_eu, "{:.1f}")),
         ("Tipo deposito BCE", _txt(r.rate_deposit, "{:.2f}%")),
         ("Petroleo YoY", _txt(r.oil_yoy, "{:+.1f}%", 100)),

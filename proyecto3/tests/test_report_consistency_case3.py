@@ -212,6 +212,12 @@ def test_the_cover_prints_a_zero_as_a_value_and_dates_the_objective(monkeypatch)
     mr._build_portada(ws, _NoSql(), clf, "sid", True)
     cells = {ws.cell(r, 1).value: ws.cell(r, 2).value for r in range(1, ws.max_row + 1)}
     assert cells["Tipo deposito BCE"] == "0.00%" and cells["Petroleo YoY"] == "+0.0%"
+    # owner decision 2026-11-29: the regime input and the objective's IPC carry different labels (two quantities, one label before)
+    labels = [ws.cell(r, 1).value for r in range(1, ws.max_row + 1)]
+    assert labels.count("IPC medio EU+ES (régimen)") == 1 and labels.count("IPC medio EU+ES") == 1
+    assert labels.index("IPC medio EU+ES (régimen)") < labels.index("OBJETIVO MINIMO ANUAL") < labels.index("IPC medio EU+ES")
+    assert cells["IPC medio EU+ES (régimen)"] == "0.0%"
+    assert cells["IPC medio EU+ES"] == f"{clf.current_objective()['ipc_yoy'] * 100:.1f}%"
     assert cells["OBJETIVO MINIMO ANUAL"] == "IPC y M3 a 2026-09"
     snap = clf.current_objective()
     assert cells["Objetivo IPC+M3"].startswith(f"{snap['objetivo_anual'] * 100:.1f}% anual")
