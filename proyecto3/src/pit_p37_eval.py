@@ -17,7 +17,7 @@ import pandas as pd
 
 from proyecto3.src import pit_benchmarks as B
 from proyecto3.src import pit_p35a_eval as E
-from proyecto3.src.pit_backtest import monthly_turnover, portfolio_returns, series_stats
+from proyecto3.src.pit_backtest import monthly_turnover, net_of_turnover, portfolio_returns, series_stats
 from proyecto3.src.pit_cost_check import fee_cost_series
 
 DD_CAP = -0.15
@@ -37,7 +37,7 @@ def pool_series(W: pd.DataFrame, R1: pd.DataFrame, cash: pd.Series, entry: pd.Se
     gross, _ = portfolio_returns(W, R1, cash)
     turnover = monthly_turnover(W)
     cost, _miss = fee_cost_series(W, entry, exit_, default_entry, default_exit)
-    return pd.DataFrame({"gross": gross, "turnover": turnover, "net25": gross - bps / 1e4 * turnover, "netfee": gross - cost})
+    return pd.DataFrame({"gross": gross, "turnover": turnover, "net25": net_of_turnover(gross, turnover, bps), "netfee": gross - cost})
 
 
 def pool_comparison(champion_ann: float, draw_anns) -> dict:

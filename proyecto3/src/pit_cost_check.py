@@ -10,14 +10,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from proyecto3.src.pit_backtest import series_stats
+from proyecto3.src.pit_backtest import net_of_turnover, series_stats
 
 DEFAULT_GRID_BPS = (25.0, 50.0, 100.0, 200.0)
 
 
 def net_series(gross: pd.Series, turnover: pd.Series, bps: float) -> pd.Series:
-    """Monthly net return at `bps` per side of traded notional: gross - bps/1e4 x turnover (the chained-series convention of pit_backtest.assemble_table)."""
-    return gross - bps / 1e4 * turnover
+    """Monthly net return at `bps` per side of traded notional: gross - bps/1e4 x turnover (pit_backtest.net_of_turnover, the one chained-series cost)."""
+    return net_of_turnover(gross, turnover, bps)
 
 
 def grid_stats(gross: pd.Series, turnover: pd.Series, cash: pd.Series, bps_grid=DEFAULT_GRID_BPS) -> dict:

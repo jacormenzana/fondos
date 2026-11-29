@@ -36,6 +36,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from proyecto3.src.backtest_inference import sharpe_ratio
 from proyecto3.src.backtesting import FORWARD_WINDOWS, _blend_to_master
 from proyecto3.src.pit_candidates import DEFAULT_MAX_STALE_DAYS, asof_snapshot
 from proyecto3.src.portfolio_engine import DEFAULT_CONSTRAINTS, cash_weight, select_and_weight
@@ -240,32 +241,66 @@ def portfolio_returns(W: pd.DataFrame, R: pd.DataFrame, cash_ret: pd.Series,
     return pd.Series(np.round(total, 6), index=W.index), pd.Series(share, index=W.index)
 
 
+def _sub_weights(hist: pd.DataFrame, t) -> "dict | None":
+    """The regime sub-portfolio weights in force at `t` (last regime row on or before it), or None before the history starts."""
+    pos = hist.index.searchsorted(t, side="right") - 1
+    if pos < 0:
+        return None
+    h = hist.iloc[pos]
+    return dict(zip(SUB_NAMES, (float(h["weight_defensive"]), float(h["weight_balanced"]), float(h["weight_dynamic"]))))
+
+
+def pool_weights(scores: pd.DataFrame, regime_hist: pd.DataFrame, at: pd.DatetimeIndex, fx_exposed: "pd.Series | None" = None,
+                 exposed_budget: "float | None" = None) -> pd.DataFrame:
+    """THE eligible pool (Case 1, 2026-11-29: one definition for the free benchmark, the costed pool of 3_Backtesting and the studies):
+    master weights (dates x isin, NaN = not held), equal weight over the ELIGIBLE funds of every sub-portfolio, blended by the regime
+    sub-weights. Its return goes through portfolio_returns like the portfolio's, so a pool fund without a usable forward NAV leaves its
+    weight in cash exactly as a held fund does (F14). A fund eligible in two sub-portfolios is held in both (a pool has no exclusion rule);
+    a sub-portfolio with no eligible fund leaves its weight unallocated (cash). Dates with no scores or no regime row give an empty portfolio.
+
+    With `exposed_budget` (the mandate-matched pool of pit_benchmarks) the exposed funds of a sub-portfolio carry at most `exposed_budget`
+    of its weight: the exposed weight is scaled down to the budget and the remainder is shared equally by the non-exposed funds; with no
+    non-exposed fund the remainder stays unallocated (cash), as the construction does."""
+    hist = regime_hist.sort_index()
+    by_date = dict(tuple(scores[scores["eligible"]].groupby("as_of"))) if len(scores) else {}
+    rows = {}
+    for t in at:
+        sub_w = _sub_weights(hist, t)
+        if t not in by_date or sub_w is None:
+            rows[t] = {}
+            continue
+        held: dict = {}
+        for sub, sw in sub_w.items():
+            isins = by_date[t].loc[by_date[t]["subportfolio"] == sub, "isin"].unique()
+            n = len(isins)
+            if n == 0 or sw <= 0:
+                continue
+            w = pd.Series(1.0 / n, index=isins)
+            if exposed_budget is not None and fx_exposed is not None:
+                exposed = fx_exposed.reindex(isins, fill_value=False).to_numpy(dtype=bool)
+                if exposed.any() and exposed.mean() > exposed_budget + 1e-12:
+                    w[exposed] = exposed_budget / exposed.sum()
+                    w[~exposed] = (1.0 - exposed_budget) / (~exposed).sum() if (~exposed).any() else 0.0
+            for isin, x in w.items():
+                held[isin] = held.get(isin, 0.0) + sw * float(x)
+        rows[t] = held
+    return pd.DataFrame.from_dict(rows, orient="index").reindex(at)
+
+
 def pool_benchmark(scores: pd.DataFrame, R: pd.DataFrame, cash_ret: pd.Series, regime_hist: pd.DataFrame,
                    at: pd.DatetimeIndex) -> pd.Series:
-    """Regime-weighted blend of the equal-weighted eligible pool of each sub-portfolio (N3). A sub-portfolio with
-    no eligible fund (or no usable return) puts its weight in cash. NaN where nothing is observable."""
-    hist = regime_hist.sort_index()
-    out = pd.Series(np.nan, index=at)
-    by_date = dict(tuple(scores[scores["eligible"]].groupby("as_of"))) if len(scores) else {}
-    for t in at:
-        pos = hist.index.searchsorted(t, side="right") - 1
-        if t not in by_date or pos < 0 or t not in R.index:
-            continue
-        h = hist.iloc[pos]
-        weights = dict(zip(SUB_NAMES, (h["weight_defensive"], h["weight_balanced"], h["weight_dynamic"])))
-        total, used = 0.0, 0.0
-        c = cash_ret.get(t, 0.0)
-        c = 0.0 if pd.isna(c) else float(c)
-        for sub, sw in weights.items():
-            pool = by_date[t][by_date[t]["subportfolio"] == sub]["isin"].unique()
-            rets = R.loc[t].reindex(pool).dropna()
-            if len(rets):
-                total += sw * float(rets.mean())
-                used += sw
-            else:
-                total += sw * c
-        out[t] = round(total, 6) if used > 0 else np.nan
-    return out
+    """Regime-weighted blend of the equal-weighted eligible pool of each sub-portfolio (N3), frictionless: pool_weights through
+    portfolio_returns (Case 1, 2026-11-29). Until then this re-averaged each sub-portfolio over the funds that HAD a forward return, while
+    the portfolio and the costed pool leave a missing fund's weight in cash: on 2026-11-29 'Pool sin costes' and 'Pool con costes' of
+    3_Backtesting differed by up to 6.8 bp more than the 25 bp charge in 7 windows. A sub-portfolio with no eligible fund (or no usable
+    return) puts its weight in cash. NaN where nothing is observable."""
+    return portfolio_returns(pool_weights(scores, regime_hist, at), R.reindex(pd.DatetimeIndex(at)), cash_ret)[0]
+
+
+def net_of_turnover(gross: pd.Series, turnover: pd.Series, bps: float) -> pd.Series:
+    """THE chained-series cost (Case 1: one formula for the portfolio, the costed pool and the cost studies): monthly gross return minus
+    `bps` per side x traded notional (sum |dw|, monthly_turnover)."""
+    return gross - bps / 1e4 * turnover
 
 
 # ============================================================
@@ -349,7 +384,7 @@ def assemble_table(prep: PreparedBacktest, tx_cost_bps: float = 0.0, entry_sides
     if 1 in prep.windows:
         turnover = monthly_turnover(prep.W)
         out["turnover"] = turnover.to_numpy()
-        out["net_turnover_1m"] = (out["gross_1m"] - tx_cost_bps / 1e4 * turnover).to_numpy()
+        out["net_turnover_1m"] = net_of_turnover(out["gross_1m"], pd.Series(turnover.to_numpy(), index=out.index), tx_cost_bps).to_numpy()
     out.attrs["tx_cost_bps"], out.attrs["entry_sides"] = tx_cost_bps, entry_sides
     return out
 
@@ -406,7 +441,9 @@ def series_stats(returns: pd.Series, cash_returns: "pd.Series | None" = None, pe
     benchmark): geometric annual return, annual volatility (std ddof=1 * sqrt(12), as P2), Sharpe and max drawdown.
     Sharpe = mean(monthly return - monthly cash return) / std(...) * sqrt(12): excess over what the cash leg actually
     earned each month (ECB deposit rate, negative periods included) instead of one flat rate for the whole history.
-    Without cash_returns it is the zero-rate Sharpe. NaN-safe: months without a return are dropped."""
+    Without cash_returns it is the zero-rate Sharpe. NaN-safe: months without a return are dropped.
+    The Sharpe is backtest_inference.sharpe_ratio (Case 1, 2026-11-29): the verdict line of 3_Backtesting prints that function's value and
+    the chained table printed this one's, two formulas for one figure; now one (same flat-series floor, FLAT_SD_FLOOR)."""
     r = returns.dropna()
     n = len(r)
     if n < 2:
@@ -415,8 +452,7 @@ def series_stats(returns: pd.Series, cash_returns: "pd.Series | None" = None, pe
     ann_return = float(cum.iloc[-1] ** (periods_per_year / n) - 1.0)
     vol = float(r.std(ddof=1) * np.sqrt(periods_per_year))
     ex = r - (cash_returns.reindex(r.index).fillna(0.0) if cash_returns is not None else 0.0)
-    sd = float(ex.std(ddof=1))
-    sharpe = float(ex.mean() / sd * np.sqrt(periods_per_year)) if sd > 1e-10 else np.nan    # flat series: float noise is not volatility
+    sharpe = sharpe_ratio(ex.to_numpy(dtype=float), None, periods_per_year)
     max_dd = float((cum / cum.cummax() - 1.0).min())
     return {"n_months": n, "ann_return": ann_return, "ann_vol": vol, "sharpe": sharpe, "max_drawdown": max_dd}
 

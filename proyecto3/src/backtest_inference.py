@@ -42,8 +42,13 @@ def stationary_bootstrap_indices(n: int, n_boot: int, mean_block: float = 6.0, s
     return idx
 
 
+# Below this monthly standard deviation a series is flat: float noise is not volatility (one floor for every Sharpe of the backtest
+# report: pit_backtest.series_stats delegates here since Case 1, 2026-11-29; it used 1e-10 and this module 1e-12).
+FLAT_SD_FLOOR = 1e-10
+
+
 def sharpe_ratio(returns, cash=None, periods_per_year: int = 12) -> float:
-    """Annualised mean(excess) / std(excess); NaN for a flat or too short series."""
+    """Annualised mean(excess) / std(excess, ddof=1); NaN for a flat (sd <= FLAT_SD_FLOOR) or too short (< 3 months) series."""
     r = np.asarray(returns, dtype=float)
     if cash is not None:
         r = r - np.asarray(cash, dtype=float)
@@ -51,14 +56,14 @@ def sharpe_ratio(returns, cash=None, periods_per_year: int = 12) -> float:
     if len(r) < 3:
         return float("nan")
     sd = r.std(ddof=1)
-    return float(r.mean() / sd * np.sqrt(periods_per_year)) if sd > 1e-12 else float("nan")
+    return float(r.mean() / sd * np.sqrt(periods_per_year)) if sd > FLAT_SD_FLOOR else float("nan")
 
 
 def _sharpe_rows(excess: np.ndarray, idx: np.ndarray, periods_per_year: int) -> np.ndarray:
     s = excess[idx]                                                    # (n_boot, n)
     sd = s.std(axis=1, ddof=1)
     with np.errstate(divide="ignore", invalid="ignore"):
-        return np.where(sd > 1e-12, s.mean(axis=1) / sd * np.sqrt(periods_per_year), np.nan)
+        return np.where(sd > FLAT_SD_FLOOR, s.mean(axis=1) / sd * np.sqrt(periods_per_year), np.nan)
 
 
 def paired_sharpe_difference(a: pd.Series, b: pd.Series, cash: "pd.Series | None" = None, n_boot: int = 2000,

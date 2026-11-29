@@ -82,25 +82,12 @@ def _finish(rows: dict, at: pd.DatetimeIndex) -> "tuple[pd.DataFrame, pd.Series]
 def pool_weights(scores: pd.DataFrame, regime_hist: pd.DataFrame, at: pd.DatetimeIndex) -> "tuple[pd.DataFrame, pd.Series]":
     """Equal weight over the ELIGIBLE funds of each sub-portfolio, sub-portfolios blended with the date's regime weights (the rule of
     `pit_backtest.pool_benchmark`, now as investable weights). A fund eligible in two sub-portfolios holds both weights. A sub-portfolio
-    with no eligible fund leaves its weight unallocated (cash). Pass `static_regime_hist(hist)` for B-STATIC."""
-    hist = regime_hist.sort_index()
-    by_date = dict(tuple(scores[scores["eligible"]].groupby("as_of"))) if len(scores) else {}
-    rows = {}
-    for t in at:
-        sw = _sub_weights_at(hist, t)
-        if t not in by_date or sw is None:
-            rows[t] = {}
-            continue
-        day = by_date[t]
-        row: dict = {}
-        for sub, w in sw.items():
-            pool = day.loc[day["subportfolio"] == sub, "isin"].unique()
-            if len(pool) == 0 or w <= 0:
-                continue
-            for isin in pool:
-                row[isin] = row.get(isin, 0.0) + w / len(pool)
-        rows[t] = row
-    return _finish(rows, at)
+    with no eligible fund leaves its weight unallocated (cash). Pass `static_regime_hist(hist)` for B-STATIC.
+    Case 1 (2026-11-29): the weights are the engine's one pool (pit_backtest.pool_weights); this adds the unallocated cash share."""
+    from proyecto3.src.pit_backtest import pool_weights as _engine_pool_weights
+    W = _engine_pool_weights(scores, regime_hist, pd.DatetimeIndex(at))
+    held = W.notna().any(axis=1)
+    return W, (1.0 - W.sum(axis=1, min_count=1)).where(held)
 
 
 # ============================================================

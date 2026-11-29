@@ -782,6 +782,7 @@ def _run_backtest(conn, scenario_id, score_version: str = "v1") -> dict:
     inputs = ctx["inputs"]
     data_end = last_complete_month_end(inputs.nav.index.max())
     pool = _btr.pool_costed(run.scores, ctx["hist"], inputs.nav, inputs.rate, table.index, ctx["max_stale_days"])
+    _btr.check_pool_parity(table, pool)                                # Case 1: 'Pool sin costes' and 'Pool con costes' are one pool
     unlagged = RegimeClassifier(conn)                                  # no publication lags: what was REALISED over each window
     realised_end = _btr.last_common_month(unlagged._macro)
     realised = _btr.realised_objective(unlagged.absolute_target_annual(), table.index, realised_end)

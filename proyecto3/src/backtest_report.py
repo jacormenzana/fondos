@@ -25,8 +25,8 @@ import numpy as np
 import pandas as pd
 
 from proyecto3.src.backtest_inference import drawdown_probability, effective_sample_size, paired_sharpe_difference
-from proyecto3.src.pit_backtest import build_weights, cash_index, forward_returns, portfolio_returns, series_stats
-from proyecto3.src.pit_benchmarks import benchmark_series, pool_weights
+from proyecto3.src.pit_backtest import build_weights, cash_index, forward_returns, pool_weights, portfolio_returns, series_stats
+from proyecto3.src.pit_benchmarks import benchmark_series
 from shared.objective import OBJECTIVE_INPUTS, last_common_month as _last_common_month
 
 PIT_REPORT_START = "2005-01-31"
@@ -81,8 +81,9 @@ def realised_objective(unlagged_annual: pd.Series, at: pd.DatetimeIndex, last_re
 
 def pool_costed(scores: pd.DataFrame, regime_hist: pd.DataFrame, nav: pd.DataFrame, rate, at: pd.DatetimeIndex, max_stale_days: int,
                 bps: float = PIT_REPORT_TX_COST_BPS) -> dict:
-    """The equal-weighted eligible pool charged like the portfolio: {'ret_12m': entry cost once per window, 'net_1m': chained series net of its own turnover}
-    (the convention of pit_benchmarks, the project's costed comparison). The pool in `bench_*` of the table pays nothing."""
+    """The equal-weighted eligible pool charged like the portfolio: {'ret_12m': entry cost once per window, 'net_1m': chained series net of its own turnover,
+    'free_12m': the same pool at no cost}. One pool (pit_backtest.pool_weights) through the engine's return and cost layer, so 'free_12m' IS the table's
+    frictionless `bench_12m` (check_pool_parity) and free minus costed is the cost charge alone (Case 1, 2026-11-29)."""
     W = pool_weights(scores, regime_hist, at)
     grid = pd.date_range(at.min(), at.max() + pd.offsets.MonthEnd(HORIZON_MONTHS), freq=pd.offsets.MonthEnd())
     cidx = cash_index(rate, grid)
@@ -95,7 +96,23 @@ def pool_costed(scores: pd.DataFrame, regime_hist: pd.DataFrame, nav: pd.DataFra
             out["net_1m"] = benchmark_series(W, R, cash, bps)["net"]
         else:
             out["ret_12m"] = portfolio_returns(W, R, cash, tx_cost=bps / 1e4)[0]
+            out["free_12m"] = portfolio_returns(W, R, cash)[0]
     return out
+
+
+POOL_PARITY_TOLERANCE = 1e-6     # the engine rounds every window return to 6 decimals (portfolio_returns): 0.01 bp
+
+
+def check_pool_parity(table: pd.DataFrame, pool: dict) -> None:
+    """[GATE:BT_SAMPLE_PARITY] 'Pool sin costes' (the table's bench_12m) and 'Pool con costes' are ONE pool: the frictionless pool recomputed beside the costed
+    one must equal the table's on every month, to the engine's rounding. Before Case 1 they were two definitions (6.8 bp apart beyond the cost)."""
+    free = pool["free_12m"].reindex(table.index)
+    bench = table["bench_12m"]
+    both = free.notna() & bench.notna()
+    _gate("BT_SAMPLE_PARITY", bool((free.notna() == bench.notna()).all()),
+          f"the free pool is defined on {int(free.notna().sum())} months, the table's bench_12m on {int(bench.notna().sum())}")
+    gap = float((free[both] - bench[both]).abs().max()) if both.any() else 0.0
+    _gate("BT_SAMPLE_PARITY", gap <= POOL_PARITY_TOLERANCE, f"the free pool differs from the table's bench_12m by up to {gap * 1e4:.2f} bp")
 
 
 @dataclass
@@ -173,8 +190,12 @@ def chain_statistics(table: pd.DataFrame, pool_net_1m: pd.Series, dd_cap: float)
     pool = pool_net_1m.reindex(port.index)
     _gate("BT_SAMPLE_PARITY", bool(pool.notna().all()), f"the costed pool covers {int(pool.notna().sum())} of {len(port)} chained months")
     cash = table["cash_ret_1m"].reindex(port.index)
-    return {"portfolio": series_stats(port, cash), "pool": series_stats(pool, cash),
-            "sharpe_diff": paired_sharpe_difference(port, pool, cash),
+    stats_port, stats_pool, diff = series_stats(port, cash), series_stats(pool, cash), paired_sharpe_difference(port, pool, cash)
+    # Case 1: the verdict line prints diff's Sharpes and the chained table prints series_stats'; one figure, so they must be the same number
+    for name, a, b in (("portfolio", stats_port["sharpe"], diff["sharpe_a"]), ("pool", stats_pool["sharpe"], diff["sharpe_b"])):
+        _gate("BT_SAMPLE_PARITY", (np.isnan(a) and np.isnan(b)) or abs(a - b) <= 1e-12, f"{name} Sharpe {a} in the table vs {b} in the verdict")
+    return {"portfolio": stats_port, "pool": stats_pool,
+            "sharpe_diff": diff,
             "dd_cap": dd_cap, "dd_probability": drawdown_probability(port.to_numpy(), horizon=DD_HORIZON_MONTHS, threshold=-dd_cap),
             "n_eff": effective_sample_size((port - cash).to_numpy())}
 

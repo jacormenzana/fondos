@@ -26,7 +26,8 @@ import numpy as np
 import pandas as pd
 
 from proyecto3.src.backtest_inference import stationary_bootstrap_indices
-from proyecto3.src.pit_backtest import SUB_NAMES, build_weights, monthly_turnover, portfolio_returns
+from proyecto3.src.pit_backtest import SUB_NAMES, build_weights, monthly_turnover, net_of_turnover, portfolio_returns
+from proyecto3.src.pit_backtest import _sub_weights, pool_weights   # noqa: F401 -- Case 1 (2026-11-29): the pool is defined once, in the engine; re-exported here
 from proyecto3.src.portfolio_engine import DEFAULT_CONSTRAINTS
 
 HOLD_BAND = 1.0e6     # incumbent bonus multiplier of R1: a held fund outranks every non-held candidate of a random score in (0, 1)
@@ -36,46 +37,8 @@ PERIODS = 12
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
 # weights
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
-def _sub_weights(hist: pd.DataFrame, t) -> "dict | None":
-    pos = hist.index.searchsorted(t, side="right") - 1
-    if pos < 0:
-        return None
-    h = hist.iloc[pos]
-    return dict(zip(SUB_NAMES, (float(h["weight_defensive"]), float(h["weight_balanced"]), float(h["weight_dynamic"]))))
-
-
-def pool_weights(scores: pd.DataFrame, regime_hist: pd.DataFrame, at: pd.DatetimeIndex, fx_exposed: "pd.Series | None" = None,
-                 exposed_budget: "float | None" = None) -> pd.DataFrame:
-    """Master weights (dates x isin, NaN = not held) of the equal-weighted ELIGIBLE pool of every sub-portfolio, blended by the regime sub-weights.
-
-    Without `exposed_budget` this is the pool that pit_backtest.pool_benchmark averages (no constraint), here as weights so that it can be costed. With it
-    (the mandate-matched pool) the exposed funds of a sub-portfolio carry at most `exposed_budget` of its weight: the exposed weight is scaled down to the budget and
-    the remainder is shared equally by the non-exposed funds; with no non-exposed fund the remainder stays unallocated (cash), as the construction does. A fund eligible in
-    two sub-portfolios is held in both (a pool has no exclusion rule). Dates with no scores or no regime row give an empty portfolio."""
-    hist = regime_hist.sort_index()
-    by_date = dict(tuple(scores[scores["eligible"]].groupby("as_of"))) if len(scores) else {}
-    rows = {}
-    for t in at:
-        sub_w = _sub_weights(hist, t)
-        if t not in by_date or sub_w is None:
-            rows[t] = {}
-            continue
-        held: dict = {}
-        for sub, sw in sub_w.items():
-            isins = by_date[t].loc[by_date[t]["subportfolio"] == sub, "isin"].unique()
-            n = len(isins)
-            if n == 0 or sw == 0:
-                continue
-            w = pd.Series(1.0 / n, index=isins)
-            if exposed_budget is not None and fx_exposed is not None:
-                exposed = fx_exposed.reindex(isins, fill_value=False).to_numpy(dtype=bool)
-                if exposed.any() and exposed.mean() > exposed_budget + 1e-12:
-                    w[exposed] = exposed_budget / exposed.sum()
-                    w[~exposed] = (1.0 - exposed_budget) / (~exposed).sum() if (~exposed).any() else 0.0
-            for isin, x in w.items():
-                held[isin] = held.get(isin, 0.0) + sw * float(x)
-        rows[t] = held
-    return pd.DataFrame.from_dict(rows, orient="index").reindex(at)
+# pool_weights (the equal-weighted eligible pool, optionally mandate-matched with `exposed_budget`) and _sub_weights live in pit_backtest since
+# Case 1 (2026-11-29): one pool for pit_backtest.pool_benchmark, the costed pool of 3_Backtesting and this module.
 
 
 def random_selection_weights(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.DataFrame, at: pd.DatetimeIndex, seed: int, persistent: bool,
@@ -119,7 +82,7 @@ def benchmark_series(W: pd.DataFrame, R1: pd.DataFrame, cash_ret1: pd.Series, bp
     """Monthly gross return, turnover and net return (gross - bps/1e4 x turnover, the chained-series convention of pit_backtest.assemble_table) of a weight matrix."""
     gross, _ = portfolio_returns(W, R1, cash_ret1)
     turnover = monthly_turnover(W)
-    return pd.DataFrame({"gross": gross, "turnover": turnover, "net": gross - bps / 1e4 * turnover})
+    return pd.DataFrame({"gross": gross, "turnover": turnover, "net": net_of_turnover(gross, turnover, bps)})
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
