@@ -820,25 +820,34 @@ RF_OPEN_ENDED_ARTICLE_GUARD_ENABLED: bool = False
 # FND-0459 (2026-11-28): derive_credit_quality also reads the high-yield name token written without a space ('highyield'). OFF by owner order: the selection freeze holds until
 # the R6 verdict is recorded on FND-0438. Replayed read-only on the live store it moves 2 Renta Fija Flexible funds from Mixed to High Yield (1 active, not held on 2026-11-27), which brings
 # that fund under the Defensiva high-yield exclusion of P3. Read at call time by classify_utils; it takes effect at the next P1 pass after it is turned ON. Rollback = False.
-CREDIT_QUALITY_HIGHYIELD_TOKEN_ENABLED: bool = False
+# ON by owner order 2026-11-30 ('Execute recommendation 2': P3 inputs may change before R6; the R6 reading records it, FND-0438 log).
+CREDIT_QUALITY_HIGHYIELD_TOKEN_ENABLED: bool = True
 # FND-0458 (2026-11-28): detect_kid_format (proyecto1/core/cost_format_router.py) also counts the English UCITS cost signals 'ongoing charges' and 'one-off charges'. OFF by owner order
 # (selection freeze until the R6 verdict on FND-0438). Replayed read-only on the stored texts: 70 documents UNKNOWN -> UCITS_KIID (68 of the 71 active OK funds of the ticket), no other
 # format changes and no PRIIPs KID flips. It reaches the stored cost attributes only through the cost recompute (scripts/launch/p1_cost_recompute.py) or a re-download, not a plain P1
 # pass, and those attributes are P3 cost inputs. Rollback = False.
-KID_FORMAT_EN_UCITS_COST_SIGNALS_ENABLED: bool = False
+# ON by owner order 2026-11-30 (as above); the stored attributes follow after the cost recompute.
+KID_FORMAT_EN_UCITS_COST_SIGNALS_ENABLED: bool = True
 # FND-0462 (1) (2026-11-28): Liquidity_Profile is filled with the DEALING FREQUENCY read from the KIID (Daily / Weekly / Bi-Weekly / Monthly) instead of the legacy
 # settlement code (T0..T10+). Replayed read-only on the 2,943 active texts: the 201 'T5' funds read Daily, 4 funds Weekly, the rest Daily or not stated; where nothing is
 # stated the stored value stays (COALESCE). Neither P2 nor P3 reads the column. ON by owner order 2026-11-28 ('Flip T5'): takes effect at the next P1 pass. Read at call time by kiid_parser. Rollback = False
 # (values already written stay until a re-run).
 KIID_DEALING_FREQUENCY_ENABLED: bool = True
+# FND-0460 (2026-11-30): Derivatives_Usage is the PURPOSE the KIID states (None / Hedging Only / Investment / Both), read from the sentence that mentions the derivatives
+# (kiid_parser._detect_derivatives_purpose); no purpose stated = NULL. OFF = the legacy YES / NO / LIMITED detector, YES mapped to a purpose chosen from Fund_Nature
+# (classify_utils MIG-3) and 'None' stored when nothing was detected (pipeline default, against P#10). Neither P2 nor P3 reads the column. ON by owner order 2026-11-30
+# ('Execute recommendation 1'). New values reach the stored rows at the next P1 pass; the stored imputed values are cleared only by the one-shot replay
+# scripts/mig/fondos/fnd0460_derivatives_usage_replay.py (COALESCE never clears). Read at call time by kiid_parser and pipeline. Rollback = False (values already written stay).
+DERIVATIVES_USAGE_PURPOSE_TEXT_ENABLED: bool = True
 # FND-0456 (2026-11-28), two switches, both OFF by owner order until the R6 verdict on FND-0438:
 # - P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED: P1 writes the two quality signals it now loses as fund_data_quality_issues rows: a low-confidence nature
 #   (today only an ingestion_log row) and the SRRI LOW_CONFLICT base level (today a WARN flag with no detail row). It moves Data_Quality_Flag
 #   OK -> WARN for the funds with a low-confidence nature (35 on 2026-11-27). Nothing in P3 reads either today.
 # - P3_REPORT_P1_QUALITY_ENABLED: the monthly report (1_Cartera) gains a last column saying why a held fund's P1 quality is doubtful
 #   (shared/p1_quality.py). Report only (owner ruling 2026-11-28): it never gates, ranks or excludes a fund.
-P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED: bool = False
-P3_REPORT_P1_QUALITY_ENABLED: bool = False
+# Both ON by owner order 2026-11-30 ('Execute recommendation 2'): the rows appear at the next P1 pass, the column at the next report.
+P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED: bool = True
+P3_REPORT_P1_QUALITY_ENABLED: bool = True
 DATA_SUSPECT_MIN_DEV: float = 50.0
 # MIN_FLAGGED_METRICS 8 -> 4 -> 2 (owner orders 2026-11-08, WS3 recalibration). The 8 came from raw alarm counts; measured on the live panel with ADEQUATE samples only, the most any fund had was 5, so 8 never fired.
 # The 4 was set while stale regime rows were still stored; after the FND-0401 cleanup (applied 2026-11-08) the live panel has 2 funds with an adequate extreme metric: ES0116848013 with 2 and IE00B3L10570 with 1, so 4 would be dead code.

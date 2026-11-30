@@ -206,7 +206,7 @@ import re
 
 from core.io import get_kiid_for_isin
 from core.benchmark_normalizer import merge_benchmark_sources
-from core.kiid_parser import parse_kiid_generic, detect_wrong_kiid_document, resolve_stuck_wrong_doc
+from core.kiid_parser import parse_kiid_generic, detect_wrong_kiid_document, resolve_stuck_wrong_doc, _derivatives_purpose_on
 from core import dq_signals as _dq_signals   # FND-0456: P1 quality signals as DQ detail rows (switch P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED)
 from core.classify_utils import (
     detect_strategy        as _detect_strategy,
@@ -2159,8 +2159,9 @@ def run_block(
                     fund_master_record["Investment_Focus"] = "Broad"
                 # Alternativo, Estructurado, Restantes: no asignar default (semantica ambigua)
 
-            # Derivatives_Usage: default NO si no detectado (P12)
-            if not fund_master_record.get("Derivatives_Usage"):
+            # Derivatives_Usage: default NO si no detectado (P12). FND-0460: with DERIVATIVES_USAGE_PURPOSE_TEXT_ENABLED
+            # nothing detected stays NULL ("not discovered", P#10): the text, not a default, says 'None'.
+            if not fund_master_record.get("Derivatives_Usage") and not _derivatives_purpose_on():
                 fund_master_record["Derivatives_Usage"] = "NO"
 
             # Leverage_Used: default NO si no detectado (P13)

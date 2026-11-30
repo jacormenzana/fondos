@@ -32,13 +32,13 @@ def test_compact_token_moves_only_when_the_switch_is_on(nature, off, on):
     assert cu.derive_credit_quality(nature, COMPACT, hy_compact_token=True) == on
 
 
-def test_default_follows_the_config_switch_and_ships_off(monkeypatch):
+def test_default_follows_the_config_switch_and_is_on(monkeypatch):
     import shared.config as cfg
-    assert cfg.CREDIT_QUALITY_HIGHYIELD_TOKEN_ENABLED is False, "the switch ships OFF (selection freeze until the R6 verdict)"
-    assert cu.derive_credit_quality("Renta Fija Flexible", COMPACT) == "Mixed"
-    monkeypatch.setattr(cfg, "CREDIT_QUALITY_HIGHYIELD_TOKEN_ENABLED", True, raising=False)
+    assert cfg.CREDIT_QUALITY_HIGHYIELD_TOKEN_ENABLED is True, "ON by owner order 2026-11-30"
     monkeypatch.setattr(cu, "_cfg_catalog", cfg, raising=False)
     assert cu.derive_credit_quality("Renta Fija Flexible", COMPACT) == "High Yield"
+    monkeypatch.setattr(cfg, "CREDIT_QUALITY_HIGHYIELD_TOKEN_ENABLED", False, raising=False)
+    assert cu.derive_credit_quality("Renta Fija Flexible", COMPACT) == "Mixed"          # rollback
 
 
 @pytest.mark.parametrize("enabled", [False, True])

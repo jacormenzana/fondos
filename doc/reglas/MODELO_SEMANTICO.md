@@ -806,7 +806,7 @@ INTER-3 emite WARN solo en las colas: `Conservador` con SRRI ≥ 6, `Moderado` c
 
 | Atributo | Marco | Referencia |
 |----------|-------|-----------|
-| `Derivatives_Usage` | Directiva UCITS (2009/65/EC) Art. 50; ESMA Guidelines on ETFs / gestión de riesgo | `None` = sin derivados; `Hedging Only` = cobertura FX/tipos solo; `Investment` = generación de alfa; `Both` = ambos usos |
+| `Derivatives_Usage` | Directiva UCITS (2009/65/EC) Art. 50; ESMA Guidelines on ETFs / gestión de riesgo | `None` = sin derivados; `Hedging Only` = cobertura FX/tipos solo; `Investment` = generación de alfa; `Both` = ambos usos. Propósito leído de la frase del KIID que menciona los derivados (`DERIVATIVES_USAGE_PURPOSE_TEXT_ENABLED`, FND-0460: cobertura, reducción de riesgo o costes y gestión eficiente = lado cobertura; fines de inversión, exposición, ingresos = lado inversión); sin propósito declarado = NULL, nunca imputado desde `Fund_Nature` |
 | `Leverage_Used` | Nota de apalancamiento KIID UCITS; AIFMD (para AIFs) Art. 25 | Binario: `Yes` / `No` |
 
 ### G. Atributos operacionales

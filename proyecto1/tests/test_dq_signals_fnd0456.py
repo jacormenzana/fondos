@@ -19,12 +19,12 @@ if _CORE_DIR not in sys.path:
 import dq_signals as ds  # noqa: E402
 
 
-def test_switch_ships_off_and_is_read_at_call_time(monkeypatch):
+def test_switch_is_on_and_is_read_at_call_time(monkeypatch):
     import shared.config as cfg
-    assert cfg.P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED is False, "ships OFF (selection freeze until the R6 verdict)"
-    assert ds.detail_rows_on() is False
-    monkeypatch.setattr(cfg, "P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED", True, raising=False)
+    assert cfg.P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED is True, "ON by owner order 2026-11-30"
     assert ds.detail_rows_on() is True
+    monkeypatch.setattr(cfg, "P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED", False, raising=False)
+    assert ds.detail_rows_on() is False                                                 # rollback
     assert ds.detail_rows_on(False) is False and ds.detail_rows_on(True) is True
 
 

@@ -44,8 +44,8 @@ def test_loader_returns_only_the_doubtful_funds():
     assert pq.p1_quality_notes(_Conn([]), []) == {}
 
 
-def test_report_column_ships_off_and_is_wired_only_behind_the_switch():
-    assert cfg.P3_REPORT_P1_QUALITY_ENABLED is False, "ships OFF (owner order 2026-11-28)"
+def test_report_column_is_on_and_is_wired_only_behind_the_switch():
+    assert cfg.P3_REPORT_P1_QUALITY_ENABLED is True, "ON by owner order 2026-11-30"
     from proyecto3.src import monthly_report as mr
     src = Path(mr.__file__).read_text(encoding="utf-8")
     fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "_build_cartera")

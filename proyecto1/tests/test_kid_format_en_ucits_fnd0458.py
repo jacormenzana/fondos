@@ -48,9 +48,9 @@ def test_each_new_signal_counts_once(phrase):
     assert R._count_ucits_signals(phrase, en_cost_signals=True) - R._count_ucits_signals(phrase, en_cost_signals=False) == 1
 
 
-def test_default_follows_the_config_switch_and_ships_off(monkeypatch):
+def test_default_follows_the_config_switch_and_is_on(monkeypatch):
     import shared.config as cfg
-    assert cfg.KID_FORMAT_EN_UCITS_COST_SIGNALS_ENABLED is False, "the switch ships OFF (selection freeze until the R6 verdict)"
-    assert R.detect_kid_format(EN_UCITS) == "UNKNOWN"
-    monkeypatch.setattr(cfg, "KID_FORMAT_EN_UCITS_COST_SIGNALS_ENABLED", True, raising=False)
+    assert cfg.KID_FORMAT_EN_UCITS_COST_SIGNALS_ENABLED is True, "ON by owner order 2026-11-30"
     assert R.detect_kid_format(EN_UCITS) == "UCITS_KIID"
+    monkeypatch.setattr(cfg, "KID_FORMAT_EN_UCITS_COST_SIGNALS_ENABLED", False, raising=False)
+    assert R.detect_kid_format(EN_UCITS) == "UNKNOWN"                                    # rollback

@@ -861,12 +861,18 @@ def parse_kiid_generic(
     # PASO 4 — Derivatives_Usage
     # -------------------------------------------------
 
-    val = _detect_derivatives_usage(kiid_text, result.get("Language"))
+    # FND-0460: with DERIVATIVES_USAGE_PURPOSE_TEXT_ENABLED the purpose stated by the text (None / Hedging Only /
+    # Investment / Both); None when the text states no purpose. OFF = the legacy YES / NO / LIMITED detector.
+    _du_purpose = _derivatives_purpose_on()
+    if _du_purpose:
+        val = _detect_derivatives_purpose(kiid_text, result.get("Language"))
+    else:
+        val = _detect_derivatives_usage(kiid_text, result.get("Language"))
     if val is not None:
         result["Derivatives_Usage"] = val
         result["Inference_Trace"] = _append_trace(
             result["Inference_Trace"],
-            f"DERIVATIVES_TEXT[{result.get('Language')}]"
+            f"{'DERIVATIVES_PURPOSE_TEXT' if _du_purpose else 'DERIVATIVES_TEXT'}[{result.get('Language')}]"
         )
 
     # -------------------------------------------------
@@ -1523,6 +1529,100 @@ def _detect_derivatives_usage(text: str, language: Optional[str]) -> Optional[st
                 return "YES"
 
     return None
+
+
+# FND-0460: Derivatives_Usage is the PURPOSE of the derivatives (DOMAIN_VALUES: None / Hedging Only / Investment / Both). The legacy
+# detector above answers "does it use them?" (YES / NO / LIMITED) and classify_utils used to turn YES into a purpose chosen from
+# Fund_Nature, while the pipeline stored 'None' when nothing was detected (against P#10). This detector reads the purpose from the
+# sentence that mentions the derivatives (bounded to _DERIV_HALF chars each side, R-6) and returns None when the text states none.
+# Hedging side: hedging, risk or cost reduction, efficient portfolio management (EPM is not an investment purpose). Investment side:
+# investment purposes, gaining exposure, generating income or growth, arbitrage. Both sides stated = 'Both'.
+_DERIV_MENTION = re.compile(r"\bderivados?\b|\bderivatives?\b")          # not the Spanish adjective 'derivada(s) de' ("arising from")
+_DERIV_NO_EXTRA = [
+    r"\bno\s+incluye\s+(?:instrumentos\s+)?derivados\b",
+    r"\bno\s+(?:podr[aá]|puede)\s+(?:utilizar|emplear|usar|invertir\s+en)\s+(?:instrumentos\s+)?derivados\b",
+    r"\bwill\s+not\s+(?:use|invest\s+in)\s+(?:financial\s+)?derivatives\b",
+]
+_DERIV_NO_EXCEPTION = re.compile(r"^[^.;]{0,60}\b(?:salvo|excepto|except|other\s+than|m[aá]s\s+que|distint[oa]s?\s+de)\b")
+_DERIV_SKIP_SENTENCE = re.compile(r"\bnocional|\bnotional")               # how leverage is measured (sum of notionals): no purpose stated
+_DERIV_HEDGE = [re.compile(p) for p in (
+    r"\bhedg(?:e|es|ing)\b", r"\bcubri(?:r|rse|endo)\b", r"\bcobertura\b", r"\bproteger(?:se)?\b",
+    r"\breduc(?:ir|e|ci[oó]n\s+de)\s+(?:el\s+|los\s+|del\s+|diversos\s+|distintos\s+)?(?:riesgos?|costes?)",
+    r"\bto\s+reduce\s+(?:the\s+)?(?:risks?|costs?)", r"\b(?:risk|cost)s?\s+(?:or\s+cost\s+)?reduction\b",
+    r"\bgesti[oó]n\s+(?:m[aá]s\s+)?(?:efica(?:z|ces)|eficiente)\b",
+    r"\bgestion(?:ar|arse)\s+(?:la\s+cartera\s+|el\s+fondo\s+)?de\s+(?:manera|forma|modo)\s+(?:m[aá]s\s+)?(?:eficiente|efica[zc])\b",
+    r"\befficient\s+portfolio\s+management\b", r"\bmanage\s+the\s+fund\s+more\s+efficiently\b",
+    r"\bgestionar\s+(?:el\s+)?(?:perfil\s+de\s+)?riesgo\b", r"\bto\s+manage\s+(?:the\s+)?risk\b",
+)]
+_DERIV_INVEST = [re.compile(p) for p in (
+    r"\b(?:fines|prop[oó]sitos?|objeto|finalidad|a\s+efectos)\s+de\s+inversi[oó]n\b",
+    r"\bfines\s+de\s+[^.;]{0,80}\b(?:y|e|o)\s+(?:de\s+)?inversi[oó]n\b",
+    r"\b(?:obtener|obteniendo|lograr|tomar|aumentar|incrementar|conseguir|ganar)\s+(?:una\s+)?exposici[oó]n\b",
+    r"\bcomo\s+parte\s+de\s+(?:su|la)\s+(?:estrategia|pol[ií]tica)\s+de\s+inversi[oó]n\b",
+    r"\bobtener\s+(?:beneficios|ganancias)\b", r"\bganancias\s+de\s+inversi[oó]n\b", r"\bpara\s+invertir\b",
+    r"\bgenerar\s+(?:ingresos|rendimientos?|crecimiento|capital|rentabilidad)\b", r"\barbitraje\b", r"\bexponer\s+la\s+cartera\b",
+    r"\buso:\s*[^.]{0,40}\binversi[oó]n\b", r"\ben\s+vez\s+de\s+(?:hacerlo\s+)?directamente\b",
+    r"\binvestment\s+purposes?\b", r"\bfor\s+investment\b", r"\bto\s+(?:gain|obtain|achieve|take)\s+(?:indirect\s+)?exposure\b",
+    r"\bgenerate\s+(?:additional\s+)?(?:capital|income|growth|returns?)\b", r"\binstead\s+of\s+(?:investing\s+)?directly\b",
+)]
+_DERIV_NEG_BEFORE = re.compile(r"\b(?:no|not|nunca|never)\b[^.;]{0,40}$")
+_DERIV_HALF = 300
+
+
+def _derivatives_none_stated(t: str) -> bool:
+    """True when the text says the fund uses no derivatives, and the sentence carries no 'except ...' clause."""
+    for rx in (*ES_DERIVATIVES_NO, *EN_DERIVATIVES_NO, *_DERIV_NO_EXTRA):
+        for m in re.finditer(rx, t):
+            if not _DERIV_NO_EXCEPTION.search(t[m.end():m.end() + 80]):
+                return True
+    return False
+
+
+_DERIV_EXCEPTION_WORD = re.compile(r"\b(?:salvo|excepto|except|other\s+than|m[aá]s\s+que)\b")
+
+
+def _derivatives_purpose_hit(patterns, sentence: str) -> bool:
+    """A purpose pattern found in the sentence and not negated ("no ... con fines de inversión"); "no ... salvo ..." lifts the negation."""
+    for rx in patterns:
+        for m in rx.finditer(sentence):
+            neg = _DERIV_NEG_BEFORE.search(sentence[max(0, m.start() - 45):m.start()])
+            if not neg or _DERIV_EXCEPTION_WORD.search(neg.group(0)):
+                return True
+    return False
+
+
+def _detect_derivatives_purpose(text: str, language: Optional[str] = None) -> Optional[str]:
+    """'None' | 'Hedging Only' | 'Investment' | 'Both' as the KIID text states it; None when it states no purpose (P#10)."""
+    if not text:
+        return None
+    t = " ".join(text.lower().split())
+    if _derivatives_none_stated(t):
+        return "None"
+    hedge = invest = False
+    for m in _DERIV_MENTION.finditer(t):
+        lo, hi = max(0, m.start() - _DERIV_HALF), min(len(t), m.end() + _DERIV_HALF)
+        a, b = t.rfind(". ", lo, m.start()), t.find(". ", m.end(), hi)
+        sentence = t[(a + 2 if a >= 0 else lo):(b if b >= 0 else hi)]
+        if _DERIV_SKIP_SENTENCE.search(sentence):
+            continue
+        hedge = hedge or _derivatives_purpose_hit(_DERIV_HEDGE, sentence)
+        invest = invest or _derivatives_purpose_hit(_DERIV_INVEST, sentence)
+    if hedge and invest:
+        return "Both"
+    if hedge:
+        return "Hedging Only"
+    if invest:
+        return "Investment"
+    return None
+
+
+def _derivatives_purpose_on() -> bool:
+    """FND-0460 switch `DERIVATIVES_USAGE_PURPOSE_TEXT_ENABLED` (shared/config.py). Read at call time; a config that cannot be imported = OFF."""
+    try:
+        from shared import config as _cfg
+    except ImportError:
+        return False
+    return bool(getattr(_cfg, "DERIVATIVES_USAGE_PURPOSE_TEXT_ENABLED", False))
 
 
 # =================================================
