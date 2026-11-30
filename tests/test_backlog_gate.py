@@ -22,6 +22,7 @@ for _p in (str(ROOT), str(ROOT / "scripts" / "gov" / "backlog")):
 
 import commit_msg_gate as hook  # noqa: E402
 from shared import backlog_gate as g  # noqa: E402
+from _git_bash import git_bash  # noqa: E402
 
 NONCE = "ab" * 16
 TREE = "1" * 40
@@ -210,7 +211,7 @@ def test_main_never_blocks_on_a_usage_error_or_an_internal_error(tmp_path, capsy
 
 # ---------------------------------------------------------------- the installed hooks, in a throwaway repository
 
-BASH = shutil.which("bash")
+BASH = git_bash()     # FND-0474: never the WSL launcher that cmd.exe or PowerShell may find first on PATH
 
 
 @pytest.fixture

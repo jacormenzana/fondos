@@ -2,21 +2,22 @@
 
 Owner order 2026-11-14: (1) only the TWO newest dates are kept, each by its newest complete set, on the computer AND on the external disk;
 (2) a running work cycle always wins: no backup starts while the cycle lock is held. The scripts run for real under bash with scratch folders and a stub
-for the dump command; no Postgres, no WSL, no Task Scheduler. They skip when `bash` is the WSL launcher (run them from Git Bash, like the receipt does).
+for the dump command; no Postgres, no WSL, no Task Scheduler. They run with the GNU bash of tests/_git_bash.py (never the WSL launcher, FND-0474) and skip only when there is none.
 """
 import os
-import shutil
 import subprocess
 import time
 from pathlib import Path
 
 import pytest
 
+from _git_bash import git_bash
+
 BACKUP = Path(__file__).resolve().parents[1] / "scripts" / "mnt" / "backup"
 ROTATING = BACKUP / "backup_rotating.sh"
 GUARD = BACKUP.parent / "lib" / "cycle_guard.sh"
-BASH = shutil.which("bash")
-usable = bool(BASH) and not any(x in BASH.lower() for x in ("windowsapps", "\\system32\\"))
+BASH = git_bash()
+usable = bool(BASH)
 pytestmark = pytest.mark.skipif(not usable, reason="needs a GNU bash (Git Bash); the WSL launcher cannot see Windows temp paths")
 
 STUB = """#!/bin/bash

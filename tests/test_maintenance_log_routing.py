@@ -20,11 +20,12 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from _git_bash import git_bash
 
 _ROOT = Path(__file__).resolve().parent.parent
 _MNT = _ROOT / "scripts" / "mnt"
@@ -74,10 +75,10 @@ def test_pg_capacity_csv_follows_the_resolved_dir():
 
 
 def _bash() -> str:
-    for cand in (shutil.which("bash"), r"C:\Program Files\Git\bin\bash.exe"):
-        if cand and Path(cand).exists():
-            return cand
-    pytest.fail("bash not found: the routing behaviour test must run (install Git Bash or enable WSL)")
+    bash = git_bash()     # FND-0474: a GNU bash, never the WSL launcher (it cannot run lib/common.sh on Windows paths)
+    if not bash:
+        pytest.fail("no GNU bash found: the routing behaviour test must run (install Git for Windows)")
+    return bash
 
 
 def _posix(p: Path) -> str:

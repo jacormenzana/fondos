@@ -21,6 +21,7 @@ import commit_msg_gate as hook  # noqa: E402
 import gate_adjudicate as adj  # noqa: E402
 import pre_push_gate as pp  # noqa: E402
 import preflight_check as pre  # noqa: E402
+from _git_bash import git_bash  # noqa: E402
 
 NONCE = "ab" * 16
 TREE = "1" * 40
@@ -189,7 +190,7 @@ def test_preflight_queue_lines_and_the_alerta_exit():
 
 # ---------------------------------------------------------------- the installed hooks, in a throwaway repository
 
-BASH = shutil.which("bash")
+BASH = git_bash()     # FND-0474: never the WSL launcher that cmd.exe or PowerShell may find first on PATH
 STUB_CONFIG = 'BACKLOG_COLLISION_GATE_MODE = "BLOCK"\nBACKLOG_REQUIRE_TICKET_ENABLED = False\n'
 STUB_CLIENT = ('def collision_state(ceiling, scoped=False):\n    return {"mode": "BLOCK"}\n\n'
                'def gate_undecided(tickets, scoped=False):\n    return [{"a": "FND-0001", "b": "FND-0002", "age_hours": 7}] if "FND-0001" in tickets else []\n')
