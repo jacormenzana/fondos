@@ -698,12 +698,10 @@ _MAX_CALC_DATE_QUERY = """
     {isin_filter}
 """
 
-# SCALAR_EQUALS_TIMESERIES (2026-09-13): per-(metric,window) queries, each a
-# clean prefix match on idx_fmts_mwr_isin_date (~3s, ~25 combos ≈ 70-90s
-# total) — verified empirically that combining all 5 metrics x 5 windows into
-# one IN-list query still rides the index but does ~25x the work in one call
-# (120s for 184k rows); per-combo calls are equivalent total work, cleaner to
-# reason about, and let each combo report independently.
+# FND-0473 (2026-11-30, timing profile of a FULL p2 run on the live store): the two timeseries reads below were run once per (metric, window), 25 times
+# each, and took 262 of the run's 390 s, mostly random heap reads (the index has no source_rows / batch_id). fund_metric_timeseries is partitioned by
+# metric, so they now run ONCE PER METRIC over all its windows (one partition read instead of five) and the caller splits the rows by window_label; every
+# per-(metric, window) check, finding and skip is unchanged. Measured per metric: summary ~13-21 s (was ~31 s), latest ~4 s (was ~21 s).
 _SCALAR_TIMESERIES_METRICS = ("vol_ann", "max_dd", "return_ann", "sharpe", "sortino")
 # B7 (FND-0129, 2026-09-28): derived from shared.config.ROLLING_WINDOWS (P#11/R-1) instead of a
 # hardcoded tuple literal. No behaviour change today -- ROLLING_WINDOWS has no 1m/3m/6m keys;
@@ -715,16 +713,17 @@ _SCALAR_TIMESERIES_WINDOWS = tuple(ROLLING_WINDOWS.keys())
 # value_real, see db/pg/30_gold.sql) — v_fund_metric_timeseries_long reconstructs the pre-pivot
 # long shape this audit still needs, losslessly.
 _TS_LATEST_QUERY = """
-    SELECT t.isin, t.real_flag, t.value AS ts_value, t.date
+    SELECT t.isin, t.real_flag, t.value AS ts_value, t.date, t.{window} AS window_label
     FROM v_fund_metric_timeseries_long t
     JOIN (
-        SELECT isin, real_flag, MAX(date) AS max_date
+        SELECT isin, real_flag, {window} AS window_label, MAX(date) AS max_date
         FROM v_fund_metric_timeseries_long
-        WHERE metric = ? AND {window} = ?
+        WHERE metric = ? AND {window} = ANY(?)
         {isin_filter}
-        GROUP BY isin, real_flag
-    ) latest ON latest.isin = t.isin AND latest.real_flag = t.real_flag AND latest.max_date = t.date
-    WHERE t.metric = ? AND t.{window} = ?
+        GROUP BY isin, real_flag, {window}
+    ) latest ON latest.isin = t.isin AND latest.real_flag = t.real_flag AND latest.window_label = t.{window} AND latest.max_date = t.date
+    WHERE t.metric = ? AND t.{window} = ANY(?)
+    ORDER BY t.{window}, t.isin, t.real_flag
 """
 
 
@@ -788,12 +787,20 @@ def _scalar_window_cpi_table(
     return scalar_window_cpi(rows, nav_dates, ipc, window_ends)[keys + ["window_cpi_ann", "window_cpi_cum"]]
 
 
-def _fetch_latest_timeseries_snapshot(
-    conn: "psycopg.Connection", metric: str, window: str, isins: Sequence[str] | None = None,
-) -> pd.DataFrame:
+def _fetch_latest_timeseries_by_window(
+    conn: "psycopg.Connection", metric: str, windows: Sequence[str], isins: Sequence[str] | None = None,
+) -> dict:
+    """{window: frame (isin, real_flag, ts_value, date)} of the latest point of every series of `metric`, for every window in `windows`, from ONE read of
+    the metric's partition (FND-0473). A window with no rows maps to an empty frame with the same columns."""
     isin_filter, isin_params = _isin_filter(conn, isins, "isin")
     query = _sql(conn, _TS_LATEST_QUERY, isin_filter=isin_filter)
-    return _df(conn, query, (metric, window, *isin_params, metric, window))
+    windows = list(windows)
+    frame = _df(conn, query, (metric, windows, *isin_params, metric, windows))
+    out = {}
+    for window in windows:
+        part = frame[frame["window_label"] == window] if not frame.empty else frame
+        out[window] = part.drop(columns=["window_label"]).reset_index(drop=True)
+    return out
 
 
 # v27 pivot: same reason as _TS_LATEST_QUERY above — reads the long-shape compatibility view.
@@ -805,11 +812,13 @@ _TS_SERIES_SUMMARY_QUERY = """
            MIN(date) AS min_date, MAX(date) AS max_date,
            COUNT(DISTINCT date) AS n_dates, COUNT(*) AS n_rows,
            COUNT(*) FILTER (WHERE batch_id IS NULL) AS n_null_batch,
-           COUNT(*) FILTER (WHERE value IS NOT NULL AND source_rows < ?) AS n_below_min_obs
+           COUNT(*) FILTER (WHERE value IS NOT NULL AND source_rows < ?) AS n_below_min_obs,
+           {window} AS window_label
     FROM v_fund_metric_timeseries_long
-    WHERE metric = ? AND {window} = ?
+    WHERE metric = ? AND {window} = ANY(?)
     {isin_filter}
-    GROUP BY isin, real_flag
+    GROUP BY {window}, isin, real_flag
+    ORDER BY {window}, isin, real_flag
 """
 
 
@@ -1018,8 +1027,12 @@ def _run_timeseries_integrity(
     dup_applicable = dup_violating = 0           # D1 (FND-0392): series examined / series with n_rows > n_distinct_dates, over every (metric, window)
     series_isins: set = set()                    # FND-0467 L-8: the funds that have rolling series at all
     for metric in _SCALAR_TIMESERIES_METRICS:
+        by_window: dict = {window: [] for window in _SCALAR_TIMESERIES_WINDOWS}       # FND-0473: one read per metric, split by window
+        for row in conn.execute(summary_query, (MIN_NAV_ROWS, metric, list(_SCALAR_TIMESERIES_WINDOWS), *isin_params)).fetchall():
+            row = tuple(row)
+            by_window.setdefault(row[8], []).append(row[:8])
         for window in _SCALAR_TIMESERIES_WINDOWS:
-            rows = conn.execute(summary_query, (MIN_NAV_ROWS, metric, window, *isin_params)).fetchall()
+            rows = by_window[window]
             if universe is not None:
                 rows = [row for row in rows if row[0] in universe]
             if not rows:
@@ -1685,8 +1698,9 @@ def run_p2_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = None)
         run.skip("REAL_EQUALS_NOMINAL", KIND_EMPTY, "BLOCK2 REAL_EQUALS_NOMINAL: no metric has overlapping nominal/real rows")
 
     for metric in _SCALAR_TIMESERIES_METRICS:
+        latest_by_window = _fetch_latest_timeseries_by_window(conn, metric, _SCALAR_TIMESERIES_WINDOWS, isins=isins)   # FND-0473
         for window in _SCALAR_TIMESERIES_WINDOWS:
-            ts_raw = _fetch_latest_timeseries_snapshot(conn, metric, window, isins=isins)
+            ts_raw = latest_by_window[window]
             if not ts_raw.empty:             # before build_snapshot: a fund outside the universe must not set a slice's max date either
                 ts_raw = ts_raw[ts_raw["isin"].isin(universe)]
             if ts_raw.empty:

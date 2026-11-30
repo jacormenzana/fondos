@@ -214,12 +214,14 @@ def test_scalar_vs_timeseries_has_both_cases_and_names_its_funds():
 
 
 class _SeriesConn:
-    """Summary rows (isin, real_flag, min_date, max_date, n_dates, n_rows, n_null_batch, n_below_min_obs) for every (metric, window)."""
+    """Summary rows (isin, real_flag, min_date, max_date, n_dates, n_rows, n_null_batch, n_below_min_obs) for every (metric, window).
+    FND-0473: one call per metric with every window in params[2]; each row comes back tagged with its window_label."""
     def __init__(self, rows):
         self.rows = rows
 
-    def execute(self, *_a, **_k):
-        return SimpleNamespace(fetchall=lambda: list(self.rows))
+    def execute(self, _sql, params=(), *_a, **_k):
+        windows = params[2]
+        return SimpleNamespace(fetchall=lambda: [row + (w,) for w in windows for row in self.rows])
 
 
 def test_timeseries_duplicate_and_gap_have_both_cases_and_name_their_funds():

@@ -25,13 +25,16 @@ _spec.loader.exec_module(runner)
 # ---------------------------------------------------------------- D-01: the timeseries blocks see the current universe only
 
 class _SeriesConn:
-    """Summary rows (isin, real_flag, min_date, max_date, n_dates, n_rows, n_null_batch, n_below_min_obs) for every (metric, window)."""
+    """Summary rows (isin, real_flag, min_date, max_date, n_dates, n_rows, n_null_batch, n_below_min_obs) for every (metric, window).
+    FND-0473: one call per metric with every window in params[2]; each row comes back tagged with its window_label."""
 
     def __init__(self, rows):
         self.rows = rows
+        self.calls = []
 
-    def execute(self, *_a, **_k):
-        rows = self.rows
+    def execute(self, _sql, params=(), *_a, **_k):
+        self.calls.append(params)
+        rows = [row + (w,) for w in params[2] for row in self.rows]
         return type("Cursor", (), {"fetchall": lambda self: list(rows)})()
 
 
@@ -269,3 +272,38 @@ def test_an_undeflated_return_cum_is_a_blocking_finding_once_eligible():
     rule = P2_PAIRS["REAL_EQUALS_NOMINAL"]
     result = compare_pairs(_cum_pivot([0.05] * 10, [0.02] * 10, deflated=False), "return_cum_nominal", "return_cum_real", rule)
     assert result.n_eligible == 10 and result.n_matches == 10 and result.triggered
+
+
+# ---------------------------------------------------------------- FND-0473: one partition read per metric, split by window
+
+def test_the_series_summary_is_read_once_per_metric_for_every_window():
+    conn = _SeriesConn([("IN", 0, "2020-01-31", "2020-03-31", 3, 3, 0, 0)])
+    run = runner.AuditRun(domain="p2_metrics")
+    runner._run_timeseries_integrity(run, conn, universe={"IN"})
+    assert [p[1] for p in conn.calls] == list(runner._SCALAR_TIMESERIES_METRICS)
+    assert all(list(p[2]) == list(runner._SCALAR_TIMESERIES_WINDOWS) for p in conn.calls)
+    assert not run.skips                                                    # every (metric, window) got its rows back
+
+
+class _LatestConn:
+    """The latest-point query: rows (isin, real_flag, ts_value, date, window_label) for the windows in params[1]."""
+
+    def __init__(self, rows):
+        self.rows, self.calls = rows, []
+
+    def execute(self, _sql, params=(), *_a, **_k):
+        self.calls.append(params)
+        rows = [r for r in self.rows if r[4] in params[1]]
+        return type("Cursor", (), {"description": [("isin",), ("real_flag",), ("ts_value",), ("date",), ("window_label",)],
+                                   "fetchall": lambda self: list(rows)})()
+
+
+def test_the_latest_points_are_read_once_and_split_by_window():
+    rows = [("A", 0, 0.1, "2026-10-31", "rolling_1y"), ("A", 1, 0.08, "2026-10-31", "rolling_1y"), ("B", 0, 0.3, "2026-09-30", "rolling_3y")]
+    conn = _LatestConn(rows)
+    got = runner._fetch_latest_timeseries_by_window(conn, "vol_ann", ("rolling_1y", "rolling_2y", "rolling_3y"))
+    assert len(conn.calls) == 1 and conn.calls[0][0] == "vol_ann" and conn.calls[0][2] == "vol_ann"
+    assert list(got) == ["rolling_1y", "rolling_2y", "rolling_3y"]
+    assert list(got["rolling_1y"].columns) == ["isin", "real_flag", "ts_value", "date"] and len(got["rolling_1y"]) == 2
+    assert got["rolling_2y"].empty and list(got["rolling_2y"].columns) == ["isin", "real_flag", "ts_value", "date"]
+    assert got["rolling_3y"]["isin"].tolist() == ["B"]
