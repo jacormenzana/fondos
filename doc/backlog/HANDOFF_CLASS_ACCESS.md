@@ -27,8 +27,13 @@ Start the next session from this file. Run the pre-flight first (`python scripts
     - Merge rule (`merge_kid_terms`): `Not_Stated` fills only a NULL and never erases a value; no text changes nothing; WRONG_DOC is never evaluated; the minimum and its unit move as a pair.
     - **Replay (read-only, live KID texts):** Phase A's 5 restrictions with identical labels, and 294 of 294 of its KID minimums (the earlier "293" was a miscount).
     - **Owner ruling 2026-12-01, done:** the pattern also reads the English word order ("institutional / professional investors|clients"). Replay: 6 hits, Phase A's 5 with identical labels plus LU0573573127 (Institutional Only); the 294 minimums are unchanged.
-  - **Owner action pending (blocks the first live sync):** `python scripts\mig\fondos\migrate_fund_distributor_terms.py --apply` did NOT take effect. At 21:3x the table was absent and all four roles existed, so it ended in a dry run, RC 2 (vault string not injected), RC 3 (cycle lock) or RC 1 (rolled back). Re-run it at a real console and read its last line, then do the same with `migrate_fund_master_kid_access_terms.py --apply`. Apply the second migration before any re-apply of `db/pg_bi_compat/bi_compat.sql`, which now names the new columns. Until both are applied, step 7 of the harvest warns (RC 2) and writes nothing.
-  - **First live fill after the migration:** `python proyecto1\harvest\p1_factsheet_sync.py --sync`, about 6 min of downloads plus the parse. It is an agent-runnable harvest run (standing OK) or the next `P1_harvestFunds.bat`.
+  - **Live (2026-12-01):** both migrations applied. The first fill ran 21:49-22:36 and wrote 2,942 rows.
+    - Rows: 2,938 `ok`, 4 conflicts (FR0010830844, FR0011088657, FR0014002LE9, LU2098119287), 671 over the 10,000 cap. The canary matches 12 of 12 on the stored rows.
+    - The 22:52 re-run applied the widened restriction rule: 6 restrictions and 294 KID minimums in `fund_master`. The steady state works: 0 downloads, 12 canary checks.
+  - **Open finding (performance, awaiting the owner):** downloads take 6.4 min, but the pdfplumber parse took 41 min (about 4.3 s per document). Every document comes due on the same day every 30 days.
+    - Measured fix, read-only on 300 documents: PyMuPDF picks the pages, and pdfplumber reads only page 1 and the class-table page, plus any later page naming another ISIN (fallback: all pages). No field differs; 2.1 s per document, about 18 min for a full refresh.
+    - Plain PyMuPDF text breaks the parser (headers lost), so it is not an option. Validate on all 2,942 before shipping.
+  - **Minor finding:** pdfplumber misses the printed date on 3 documents (IE00BLP5S460, LU0397155978, LU1046545411), which therefore carry `as_of_source='download'`.
 - **Parser root cause found and fixed:** duplicate own rows in DB's class table (59 factsheets: dealing-currency variants or "... ACC FR" registrations).
   - Rows in the header's currency are read first.
   - Rows that would give different verdicts are a `conflict`.
