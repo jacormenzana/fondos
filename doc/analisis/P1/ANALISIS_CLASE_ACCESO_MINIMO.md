@@ -38,7 +38,7 @@ P1 recorded no minimum investment, no investor restriction and no share-class de
 - **Expiry:** a factsheet older than 120 days keeps its last verdict (flagged stale), so expiry never re-admits an excluded class.
 - **FX:** nominal. The trailing-3-month rule differs on 2 classes only.
 - **Shares (`SHR`):** 234 classes, 209 of them at 1 share. DB's factsheet prints no price per share, so the value uses today's stored NAV as a flagged proxy; no NAV means unknown.
-- **Investor restriction:** recorded and reported, **not** filtered on. Of the 5 explicit KID hits, LU2471066774 is a clean-class condition ("institutional and retail advised by intermediaries"), and the other 4 are already excluded by their minimum or not eligible.
+- **Investor restriction:** recorded and reported, **not** filtered on. Of the 5 explicit KID hits found in Phase A (6 since the English-order ruling of 2026-12-01), LU2471066774 is a clean-class condition ("institutional and retail advised by intermediaries"), and the other 4 are already excluded by their minimum or not eligible.
 - **Applied entry fee:** report only, 2 cases.
 
 ## Impact (filter ON, 2026-11-30)
@@ -56,7 +56,7 @@ P1 recorded no minimum investment, no investor restriction and no share-class de
   - The canary values were confirmed against the parser on 2026-12-01: 12 of 12 match, and coverage is 2,942 of 2,942.
 - **S3:** KID terms (`investor_restriction`, `kid_min_initial`, `kid_min_ccy`) written in the factsheet step, not in `pipeline.py`. `Not_Stated` means evaluated and none found; NULL means never evaluated; an informative value is never erased by `Not_Stated`.
   - Built 2026-12-01 with the Phase A rules verbatim: the replay reproduces the 5 restrictions and 294 of 294 KID minimums.
-  - Known gap: the English order "institutional investors" is not read; it misses one KID (LU0573573127). The restriction is report-only, so this awaits an owner ruling.
+  - Owner ruling 2026-12-01: the English word order ("institutional investors") is read too. That adds exactly LU0573573127, so there are 6 restriction hits, still report-only.
 - **S4:** `shared/class_access.py`, one predicate (the effective verdict after the sibling rule) and one sibling search.
   - Used read-only now: the report's access view and the promotion printout.
   - Used as the P3 filter behind `P3_CLASS_ACCESS_ENABLED` (OFF), live and PIT.

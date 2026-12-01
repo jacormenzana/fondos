@@ -20,10 +20,12 @@ def test_restrictions_as_phase_a_labelled_them():
     # LU2471066774: a clean-class condition, still labelled Institutional Only (recorded, never filtered on)
     lu = "El producto está reservado para inversores institucionales e inversores minoristas asesorados por intermediarios"
     assert investor_restriction(lu)[0] == INSTITUTIONAL
-    # Known gap of the Phase A rule, kept verbatim: the English order (adjective before noun) is not read. Universe-wide it misses one KID
-    # (LU0573573127, 2026-12-01); recorded in the decision record for an owner ruling, not changed here.
-    assert investor_restriction("This share class is available only to institutional investors.") is None
+    # Owner ruling 2026-12-01: the English order (adjective before noun) is read too; universe-wide it adds exactly LU0573573127.
+    assert investor_restriction("The A Classes are exclusively offered to Institutional Investors subscribing for a minimum")[0] == INSTITUTIONAL
+    assert investor_restriction("This share class is available only to institutional clients.")[0] == INSTITUTIONAL
+    assert investor_restriction("Reserved for professional investors within the meaning of MiFID.")[0] == PROFESSIONAL
     assert investor_restriction("Shares are reserved for investors institutional only")[0] == INSTITUTIONAL
+    assert investor_restriction("Suitable for retail and institutional investors.") is None            # no exclusivity word
 
 
 def test_no_restriction_without_the_exclusivity_word_or_beyond_the_window():

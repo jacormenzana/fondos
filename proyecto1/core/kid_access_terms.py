@@ -7,11 +7,13 @@ kid_access_terms.py -- the access terms a KID states in its own text: investor r
     # {'investor_restriction': 'Institutional Only' | 'Professional Only' | 'Not_Stated' | None,
     #  'kid_min_initial': float | None, 'kid_min_ccy': 'EUR' | 'USD' | ... | 'SHR' | 'Not_Stated' | None}
 
-Pure: no database, no file, no network (R-7). Rules are the Phase A ones (2026-11-30, `doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`), kept verbatim so
-the replay reproduces Phase A: 5 explicit restrictions and the explicit KID minimums cross-checked against DB (291 of 294 verdicts agree).
+Pure: no database, no file, no network (R-7). Rules are the Phase A ones (2026-11-30, `doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`) plus one owner-ruled
+widening (2026-12-01): the English word order "institutional / professional investors|clients" is read too. Replay over the live KID texts: Phase A's 5
+restrictions plus LU0573573127 (6), and the 294 explicit KID minimums cross-checked against DB unchanged (291 of 294 verdicts agree).
   * Minimum: the first amount with a currency or a share unit within 140 characters after a minimum-investment anchor (ES / EN / DE / FR wording; R-6
     bounded window). "1 millon" multiplies; a share unit is 'SHR'.
-  * Restriction: an exclusivity word, then within 60 characters "institutional investors" or "professional clients/investors" (bounded window).
+  * Restriction: an exclusivity word, then within 60 characters institutional or professional investors / clients, in either word order
+    (bounded window, never across a full stop).
     It is RECORDED and REPORTED, never filtered on (CLASS_ACCESS_RESTRICTION_FILTER_ENABLED OFF): LU2471066774 states "institutional investors and
     retail investors advised by intermediaries", a clean-class condition, and still reads Institutional Only.
   * Sentinels (P#10): 'Not_Stated' = the text was read and states nothing; None = no text (never evaluated). kid_min_initial is None whenever
@@ -32,8 +34,10 @@ ANCHOR = re.compile(r"(?i)(inversi[oó]n|suscripci[oó]n|aportaci[oó]n|importe)
                     r"minimum\s+(?:initial\s+)?(?:investment|subscription)(?:\s+amount)?|mindest(?:anlage|zeichnung|erstanlage)\w*|(?:investissement|souscription)\s+(?:initial\s+)?minim\w*")
 NUM = re.compile(r"(?i)(\d{1,3}(?:[.\s,]\d{3})+|\d+(?:[.,]\d+)?)\s*(mill(?:ón|ones|on|ions?)|mio\.?|mn)?\s*(€|eur(?:os?)?\b|usd|\$|gbp|£|chf|participaci[oó]n\w*|acci[oó]n\w*|shares?|units?)")
 RESTRICT = re.compile(r"(?i)(reservad[ao]s?|exclusivamente|únicamente|solo|sólo|only|exclusively|solely|restricted to|reserved for|r[ée]serv[ée]e?s?|exclusivement|uniquement|ausschlie(?:ß|ss)lich|nur)"
-                      r"\s[^.\n]{0,60}?(?:(inversores|inversionistas|investors|investisseurs|anleger)\s+(institucionales|institutional|institutionnels|institutionelle)|"
-                      r"(clientes|clients|inversores|investors|investisseurs)\s+(profesionales|professional|professionnels))")
+                      r"\s[^.\n]{0,60}?(?:(?P<inst>(?:inversores|inversionistas|investors|investisseurs|anleger)\s+(?:institucionales|institutional|institutionnels|institutionelle)|"
+                      r"institutional\s+(?:investors|clients))|"
+                      r"(?P<prof>(?:clientes|clients|inversores|investors|investisseurs)\s+(?:profesionales|professional|professionnels)|"
+                      r"professional\s+(?:investors|clients)))")
 _UNIT = {"€": "EUR", "$": "USD", "£": "GBP"}
 
 
@@ -63,7 +67,7 @@ def investor_restriction(text: Optional[str]) -> Optional[tuple]:
     m = RESTRICT.search(text)
     if not m:
         return None
-    label = PROFESSIONAL if m.group(5) else INSTITUTIONAL
+    label = PROFESSIONAL if m.group("prof") else INSTITUTIONAL
     return label, text[max(0, m.start() - 40): m.end() + 60].replace("\n", " ")
 
 
