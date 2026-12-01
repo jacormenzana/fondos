@@ -1,0 +1,78 @@
+# Handoff: share-class access package (FND-0475)
+
+Start the next session from this file. Run the pre-flight first (`python scripts/gov/repo/preflight_check.py --mine <your files>`). **Develop on Opus** (owner condition): check `/model`; `.claude/settings.local.json` pins `opusplan`, which develops on Sonnet.
+
+## State (2026-12-01, HEAD `693f120`)
+- **Ticket FND-0475** is open: REQ / MEDIUM, close condition `tests_pass` (id 237), session `FND_20261201_DEV_CLASS_ACCESS`. Side-finding log lines are on FND-0444 (name-key splits) and FND-0438 (R6 timing).
+- **Plan:** owner-approved revision 3 with amendments M-1..M-4 and S-1..S-3. It lives in the session plan file. Its decision record is `doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`; keep it rewritten in place.
+- **Done:**
+  - S0 records: ticket, analysis doc, catalogue document-types block in `proyecto1/AGENTS.md`;
+  - S2 part 1: `proyecto1/harvest/fmdb_parser.py` (pure) and `proyecto1/tests/test_fmdb_parser.py` (11 tests pass). Policy scanners: 210 pass.
+- **Parser root cause found and fixed:** duplicate own rows in DB's class table (59 factsheets: dealing-currency variants or "... ACC FR" registrations).
+  - Rows in the header's currency are read first.
+  - Rows that would give different verdicts are a `conflict`.
+  - Replay over 2,942 texts: header vs row disagreements fall from 44 to 2, with 4 conflicts left: Tikehau SF LU2098119287, Amundi I FR0010830844, Ostrum N FR0014002LE9, and FR0011088657 (share-count case).
+- **Evidence:** `out/audit/class_access/` (Phase A report and CSVs, git-ignored). The Phase A scratch scripts and the text cache were in a session scratchpad and may be gone. After S1, `--reparse-local` rebuilds from `C:\data\fondos\ficha_db\`.
+- **December DRAFT:** `cartera_shock_energetico_202612_b20261201200453`, built at 20:05 and verified. Nothing in this package touches P3 selection while `P3_CLASS_ACCESS_ENABLED` is OFF.
+
+## Standing orders
+- **Owner rulings:**
+  - cap 10,000 nominal;
+  - the DB minimum binds;
+  - hard filter;
+  - clean status alone never excludes;
+  - `FACTSHEET_SYNC_ENABLED` ON (automatic refresh in the default harvest);
+  - the P3 filter stays OFF until the R6 verdict, after a full PIT ON-vs-OFF re-baseline.
+- **Investor restriction is recorded and reported, never filtered on** (`CLASS_ACCESS_RESTRICTION_FILTER_ENABLED` OFF). 1 of the 5 KID hits (LU2471066774) is a clean-class condition.
+- **Do not touch** `proyecto1/core/pipeline.py`, `proyecto1/harvest/p1_kiid_sync.py` (import its helpers only) or `fund_characterizer.py`.
+- **Controls:**
+  - AST check after every Python edit, targeted tests, policy scanners after the last edit (`shared.delivery_receipt.POLICY_TESTS`);
+  - commit with explicit paths (`git commit -F <file> -- <paths>`), `Refs: FND-0475` in the last paragraph with `Co-Authored-By`;
+  - **one full receipt** at the package's last commit (`delivery_attest.py --scope full`, in the background, with a WSL keepalive), then `Closes: FND-0475`.
+- **Backlog writes:** `FONDOS_ACTOR=agent:claude-opus-5-5` on every one.
+- **Never** read the R6 forward-shadow comparison fields. Never print DSN passwords. Never touch `SKILL.md` (another session's file).
+- **The owner applies DDL:** the two `scripts/mig/fondos/migrate_*.py --apply` runs. The agent ships them with a dry-run default.
+
+## Next slices (in order)
+1. **S2 part 2, storage.**
+   - `db/migrations/<date>_fund_distributor_terms.sql` plus `scripts/mig/fondos/migrate_fund_distributor_terms.py`. Same pattern as `migrate_fund_master_geography_source.py`, but CREATE TABLE.
+   - PK `(isin, distributor, as_of)`, all NOT NULL; `as_of_source` (printed / download).
+   - Columns `min_initial`, `min_ccy`, `min_source` (own_row / header / conflict), `hdr_min`, `row_min`, `entry_applied_pct`, `class_code`, `name_stem`, `parse_status`, `last_seen_at`, `doc_href`.
+   - Grants: DML to `fondos_app`, SELECT to `fondos_ro` and `superset_ro`.
+   - `shared/class_access.py`: `load_latest_terms(conn)` (one row per ISIN, tested) and the **canary**.
+2. **S1, download** (`proyecto1/harvest/p1_factsheet_sync.py`).
+   - Active ISINs only. One href per ISIN (EN, then ES, then href) from the latest harvest, `cod_sus = 'FMDB'`.
+   - 3 workers at 0.2 s; reuse `p1_kiid_sync._download_with_retry` / `_validate_pdf`.
+   - Refresh judged from the stored `last_seen_at` (30 days for the eligible pool and siblings, 60 for the rest), never from the file date. A disk copy newer than its row is re-parsed with no HTTP.
+   - Modes `--dry-run` / `--sync [--limit N]` / `--retire-orphans` / `--reparse-local`.
+   - The canary runs before commit: 1 mismatch warns; ≥ 2, or coverage < 98%, withhold the upsert.
+   - Add the step to `P1_harvestFunds.bat` (`NORMAS_BATCH.md` first): its own RC, a warning only, after the shrink gate.
+3. **S3, KID terms** (`proyecto1/core/kid_access_terms.py`, pure).
+   - Write the three `fund_master` columns from the stored KID text of all active ISINs, in the factsheet step.
+   - Upsert `COALESCE(NULLIF(new,'Not_Stated'), old, new)`; empty text stays NULL.
+   - OLD-vs-NEW replay must reproduce Phase A's 5 restriction hits (labelled) and its 293 KID minimums.
+4. **S4, predicate and its two uses** (`shared/class_access.py`).
+   - `access_verdicts(conn, run_date)` returns the effective verdict after the sibling rule. Order: restriction (switch OFF), minimum vs cap, KID tie-break. Stale keeps its verdict.
+   - `best_accessible_sibling`.
+   - The read-only access view in `monthly_report.py` (`1_Cartera`) and in the `p3_promote_scenario.py` printout.
+   - The P3 filter behind `P3_CLASS_ACCESS_ENABLED`, at `fund_scorer.py` (frame around line 418, `check_hard_filters` around line 817) and `pit_inputs.load_attributes` (around line 74).
+   - The `class_access_health` line; `scripts/audit/p3/class_access_switch_diff.py`.
+5. **S5, close:** docs (`SCHEMA_REFERENCE.md`, `MODELO_SEMANTICO.md`, root and `proyecto3/AGENTS.md` pointers), the switch registry (`sync_agents_md.py --write`), the full receipt, then `Closes:`.
+
+## Canary: what DB prints for the 12 documentarily checked classes (parse fidelity, not truth)
+| ISIN | Expected `min_initial` / `min_ccy` / `min_source` |
+|---|---|
+| LU0690374029 Fundsmith I | 5,000,000 EUR own_row |
+| LU0690375182 Fundsmith T | 2,000 EUR own_row |
+| IE00B8JDQ960 PIMCO Income I | 5,000,000 USD own_row |
+| IE00B8N0MW85 PIMCO Income E | 1,000 USD own_row |
+| LU0474963815 Pictet ST MM EUR J | 50,000,000 EUR own_row |
+| LU1663960265 DWS TFC | 0 EUR own_row |
+| FR0000989626 Groupama Trésorerie IC | 0 EUR own_row |
+| LU0572586674 Alken AR Europe I | 0 EUR own_row |
+| LU1761538575 MFS Prudent Capital W1 | 0 EUR own_row |
+| LU1331971769 Eleva AR Europe A1 | 1 SHR own_row |
+| LU2098119287 Tikehau SF | None, conflict |
+| LU1811365029 iShares EM Gov Bond D2 | 5,000 USD own_row (a DB data error; the KID tie-break makes it unknown) |
+
+Confirm each value against the first real parse before freezing the canary.
