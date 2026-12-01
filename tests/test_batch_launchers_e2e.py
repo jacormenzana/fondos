@@ -47,7 +47,7 @@ _PY_TOOLS = [
     "scripts/launch/p3_freshness_check.py", "scripts/launch/p1p2_cycle_report.py",
     "scripts/audit/stat/run_statistical_audit.py", "scripts/audit/p2/beta_shift_audit.py",
     "scripts/audit/p2/shadow_reconciliation.py", "proyecto1/tools/audit_benchmark_consistency.py",
-    "proyecto1/run_block.py", "proyecto1/harvest/p1_db_harvest.py", "proyecto1/harvest/p1_kiid_sync.py",
+    "proyecto1/run_block.py", "proyecto1/harvest/p1_db_harvest.py", "proyecto1/harvest/p1_kiid_sync.py", "proyecto1/harvest/p1_factsheet_sync.py",
     "proyecto1/core/fund_family_builder.py", "proyecto1/src/analysis/export_p1.py",
     "proyecto1/src/loaders/benchmark_loader.py", "proyecto2/src/discovery/macro_discovery.py",
     "proyecto2/src/discovery/nav_discovery.py", "proyecto2/src/analysis/export_metrics.py",
@@ -513,7 +513,8 @@ def test_monthly_refresh_runs_the_p1p2_cycle_when_due_and_records_after(tree):
     assert lines[0] == "p1p2_monthly_refresh status", lines
     assert "run_pipeline" in tree.tools() and "nav_discovery" in tree.tools()                    # P2 recomputed on refreshed NAV
     assert lines[-1] == "p1p2_monthly_refresh record --rc 0", lines
-    assert not [ln for ln in lines if "--sync" in ln or "--retire-orphans" in ln], lines         # harvest read-only
+    assert not [ln for ln in lines if ln.startswith("p1_kiid_sync") and ("--sync" in ln or "--retire-orphans" in ln)], lines   # KIID read-only
+    assert "p1_factsheet_sync --sync" in lines                                                   # DB factsheets refresh by default (FND-0475)
 
 
 def test_monthly_refresh_does_nothing_when_not_due(tree):
@@ -956,3 +957,30 @@ def test_the_cycle_launcher_reports_the_draft_it_just_built(tree):
 def test_report_launcher_rejects_scenario_without_an_id(tree):
     assert tree.run("P3_generateReport", "--scenario").returncode == 100
     assert not [x for x in tree.lines() if x.startswith("generate_report")]
+
+
+# ─── P1_harvestFunds: the DB factsheet step (FND-0475) ───────────────────────────────────────────
+
+def test_harvest_refreshes_factsheets_after_the_gate_even_without_flags(tree):
+    r = tree.run("P1_harvestFunds")
+    assert r.returncode == 0, r.stdout + r.stderr
+    t = tree.tools()
+    assert t.index("harvest_gate") < t.index("p1_factsheet_sync")
+    assert "p1_factsheet_sync --sync" in tree.lines()
+
+
+def test_a_failed_factsheet_step_is_only_a_warning(tree):
+    r = tree.run("P1_harvestFunds", STUB_RC_P1_FACTSHEET_SYNC="3")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "AVISO" in r.stdout
+
+
+def test_a_failed_gate_skips_the_factsheet_step(tree):
+    r = tree.run("P1_harvestFunds", STUB_RC_HARVEST_GATE="5")
+    assert r.returncode == 5
+    assert "p1_factsheet_sync" not in tree.tools()
+
+
+def test_retire_orphans_also_archives_factsheet_copies(tree):
+    assert tree.run("P1_harvestFunds", "--retire-orphans").returncode == 0
+    assert "p1_factsheet_sync --sync --retire-orphans" in tree.lines()

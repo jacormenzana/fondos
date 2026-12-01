@@ -12,7 +12,8 @@ search (S4) will live here too, so the report, the promotion printout and the P3
 The canary checks PARSE FIDELITY, not truth: it holds what DB's factsheet prints for 12 share classes whose documents were read by hand on
 2026-11-30 (Phase A, `doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`). iShares D2 (LU1811365029) is a known DB data error kept on purpose: the
 canary expects what DB prints; the KID tie-break (S4) is what makes it unknown. One mismatch warns; two or more, or a parse coverage below
-CANARY_MIN_COVERAGE, withhold the run's upsert (a template change must not overwrite good terms with bad ones).
+CANARY_MIN_COVERAGE on a run of at least CANARY_COVERAGE_MIN_N documents, withhold the run's upsert (a template change must not overwrite good
+terms with bad ones).
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from typing import Optional
 TABLE = "silver.fund_distributor_terms"
 DISTRIBUTOR_DB = "DB"
 CANARY_MIN_COVERAGE = 0.98
+CANARY_COVERAGE_MIN_N = 50          # below this many documents the coverage is reported, not gated (the canary alone judges a small run)
 CANARY_WARN_AT, CANARY_WITHHOLD_AT = 1, 2
 _TOL = 1e-6
 
@@ -81,13 +83,21 @@ def canary_mismatch(isin: str, terms: Optional[dict]) -> Optional[str]:
     return "; ".join(diffs) or None
 
 
+def is_covered(terms: Optional[dict]) -> bool:
+    """The parser found the document's minimum statement: own row, header or a conflict between them (a conflict is a successful read whose
+    verdict is unknown). Phase A: 2,942 of 2,942 texts. A hyphen-only or unreadable document is not covered. Pure."""
+    return bool(terms) and terms.get("min_source") in ("own_row", "header", "conflict")
+
+
 def canary_check(parsed: dict, n_attempted: int) -> dict:
     """Judge one run. `parsed` = {isin: parse result} for every document parsed this run; `n_attempted` = documents the run tried to parse
-    (the coverage denominator). A canary ISIN absent from `parsed` is reported as `not_checked`, not as a mismatch (a `--limit` run, or a class
-    that left the catalogue); the sync parses the canary documents on every run, so absence there is visible. Pure.
-    Returns {verdict, coverage, n_ok, n_attempted, mismatches: {isin: reason}, not_checked: [isin]}."""
-    n_ok = sum(1 for t in parsed.values() if t and t.get("parse_status") == "ok")
+    (the coverage denominator). Coverage = covered / attempted (is_covered); it gates only from CANARY_COVERAGE_MIN_N documents up, so a small
+    daily refresh is judged by the canary alone. A canary ISIN absent from `parsed` is reported as `not_checked`, not as a mismatch (a class that
+    left the catalogue); the sync parses the canary documents on every run, so absence there is visible. Pure.
+    Returns {verdict, coverage, coverage_gated, n_ok, n_attempted, mismatches: {isin: reason}, not_checked: [isin]}."""
+    n_ok = sum(1 for t in parsed.values() if is_covered(t))
     coverage = (n_ok / n_attempted) if n_attempted else 0.0
+    gated = n_attempted >= CANARY_COVERAGE_MIN_N
     mismatches, not_checked = {}, []
     for isin in CANARY:
         if isin not in parsed:
@@ -96,10 +106,11 @@ def canary_check(parsed: dict, n_attempted: int) -> dict:
         why = canary_mismatch(isin, parsed[isin])
         if why:
             mismatches[isin] = why
-    if len(mismatches) >= CANARY_WITHHOLD_AT or coverage < CANARY_MIN_COVERAGE:
+    if not n_attempted or len(mismatches) >= CANARY_WITHHOLD_AT or (gated and coverage < CANARY_MIN_COVERAGE):
         verdict = "withhold"
     elif len(mismatches) >= CANARY_WARN_AT:
         verdict = "warn"
     else:
         verdict = "ok"
-    return {"verdict": verdict, "coverage": coverage, "n_ok": n_ok, "n_attempted": n_attempted, "mismatches": mismatches, "not_checked": not_checked}
+    return {"verdict": verdict, "coverage": coverage, "coverage_gated": gated, "n_ok": n_ok, "n_attempted": n_attempted,
+            "mismatches": mismatches, "not_checked": not_checked}

@@ -14,9 +14,14 @@ call "%COMMON%" :utf8_on
 ::   4. p1_kiid_sync.py --dry-run         delta: KIID por descargar / PDFs huerfanos
 ::   5. p1_kiid_sync.py --sync            descarga de KIID nuevos          (solo con --sync)
 ::   6. p1_kiid_sync.py --retire-orphans  archiva PDFs huerfanos           (solo con --retire-orphans)
+::   7. p1_factsheet_sync.py --sync      fichas mensuales DB (FMDB): minimo de acceso por clase (FND-0475)
+::                                       SIEMPRE tras la puerta; FACTSHEET_SYNC_ENABLED decide dentro. Es un AVISO:
+::                                       su RC (3 = retenido por el canario) nunca cambia el RC del harvest.
+::                                       Con --retire-orphans archiva tambien las fichas huerfanas.
 ::
-:: Por defecto (sin flags) NO descarga ni archiva nada: ejecuta 1-4 y deja el delta en el log para
-:: revisarlo (proyecto1/AGENTS.md exige revisar el informe antes de sincronizar).
+:: Por defecto (sin flags) NO descarga ni archiva ningun KIID: ejecuta 1-4 y deja el delta en el log para
+:: revisarlo (proyecto1/AGENTS.md exige revisar el informe antes de sincronizar). El paso 7 refresca las
+:: fichas DB vencidas tambien sin flags (orden del propietario 2026-12-01); no toca el universo ni KIID_Status.
 ::
 :: PUERTA (paso 3): los scripts de harvest salen con RC 0 aunque el catalogo cargado sea erroneo, y
 :: --retire-orphans trata como baja cualquier KIID local ausente del ULTIMO harvest: un catalogo
@@ -115,6 +120,7 @@ set RC3=SALTADO
 set RC4=SALTADO
 set RC5=SALTADO
 set RC6=SALTADO
+set RC7=SALTADO
 
 pushd "%ROOT%"
 
@@ -194,6 +200,16 @@ if "!RUN_RETIRE!"=="1" (
     echo --- PASO 6/6: omitido (sin --retire-orphans^) -------------- >> "%LOG%"
 )
 
+:: -- PASO 7: fichas mensuales DB (FND-0475), AVISO: no cambia FINAL_RC --------
+set FS_ARGS=--sync
+if "!RUN_RETIRE!"=="1" set FS_ARGS=--sync --retire-orphans
+echo [%time%] PASO 7/7: fichas mensuales DB (minimo de acceso por clase^)
+echo. >> "%LOG%"
+echo --- PASO 7/7: p1_factsheet_sync !FS_ARGS! ------------------ >> "%LOG%"
+"%PYTHON%" -u -X utf8 "%HARVEST%\p1_factsheet_sync.py" !FS_ARGS! >> "%LOG%" 2>&1
+set RC7=!ERRORLEVEL!
+if !RC7! NEQ 0 echo [AVISO] Fichas DB: RC=!RC7! - 3 = retenido por el canario. El harvest sigue. Ver %LOG%
+
 :fin
 popd
 call "%COMMON%" :standby_restore
@@ -201,12 +217,12 @@ call "%COMMON%" :standby_restore
 call "%COMMON%" :get_time STAMP2 yyyyMMdd_HHmmss
 echo. >> "%LOG%"
 echo ============================================================ >> "%LOG%"
-echo  P1 Harvest -- Fin: %STAMP2% (RC1=!RC1! RC2=!RC2! RC3=!RC3! RC4=!RC4! RC5=!RC5! RC6=!RC6!^) >> "%LOG%"
+echo  P1 Harvest -- Fin: %STAMP2% (RC1=!RC1! RC2=!RC2! RC3=!RC3! RC4=!RC4! RC5=!RC5! RC6=!RC6! RC7=!RC7!^) >> "%LOG%"
 echo ============================================================ >> "%LOG%"
 
 echo.
 if !FINAL_RC! NEQ 0 (
-    echo [%STAMP2%] P1 Harvest -- Fin ERROR (RC1=!RC1! RC2=!RC2! RC3=!RC3! RC4=!RC4! RC5=!RC5! RC6=!RC6!^)
+    echo [%STAMP2%] P1 Harvest -- Fin ERROR (RC1=!RC1! RC2=!RC2! RC3=!RC3! RC4=!RC4! RC5=!RC5! RC6=!RC6! RC7=!RC7!^)
     echo   Ultimas lineas del log:
     call "%COMMON%" :tail "%LOG%" 15
 ) else (

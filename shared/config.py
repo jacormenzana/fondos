@@ -539,6 +539,16 @@ P3_DATA_HOLDS: dict = {}
 UNIVERSE_NAV_QUARANTINE_ENABLED: bool = True
 UNIVERSE_NAV_QUARANTINE_DAYS: int = 180
 UNIVERSE_NAV_QUARANTINE_RECENT_CHECK_DAYS: int = 30
+# Share-class access (FND-0475, owner rulings 2026-12-01; doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md). proyecto1/harvest/p1_factsheet_sync.py, run by the default
+# P1_harvestFunds.bat after the shrink gate, refreshes DB's monthly factsheet (catalogue codSus FMDB) of every active ISIN into silver.fund_distributor_terms: a document is
+# re-downloaded once its stored row is FACTSHEET_REFRESH_DAYS_PRIORITY days old for the eligible pool and its siblings, FACTSHEET_REFRESH_DAYS for the rest (never judged by the
+# file date). It never touches the universe or KIID_Status. CLASS_ACCESS_MIN_CAP is the owner's access cap (nominal, in the minimum's own currency); the parser uses it to tell
+# a verdict-changing disagreement (a conflict) from a harmless one, so a change of the cap needs `p1_factsheet_sync.py --reparse-local`. Rollback = False: the step reports and
+# writes nothing; the stored terms stay.
+FACTSHEET_SYNC_ENABLED: bool = True
+FACTSHEET_REFRESH_DAYS_PRIORITY: int = 30
+FACTSHEET_REFRESH_DAYS: int = 60
+CLASS_ACCESS_MIN_CAP: float = 10_000.0
 # Unattended cost recompute (owner directive 2026-11-04, Directive D-0): scripts/launch/p1_cost_recompute.py --if-changed OLD NEW, the call the owner's deploy watcher makes for
 # every origin/master move, runs run_block --recompute-costs, the costs audit (--persist) and certifies the OPEN cost incidents by itself when OLD..NEW touched the cost
 # extraction code and NEW was not processed yet. It is a 12-minute WRITE job on the live store, so it ships OFF: the owner flips it once after reading one dry run

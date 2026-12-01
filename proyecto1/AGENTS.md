@@ -76,7 +76,7 @@ opt in to the mutating phases — default is read-only on the PDFs). Audits: `P1
 | `cod_sus` | Document | Used by the harvest |
 |---|---|---|
 | `KIID` | KIID / DFI (one row per language) | downloaded by `p1_kiid_sync.py`; drives the universe and the KIID lifecycle |
-| `FMDB` | DB monthly factsheet (Allfunds template, EN and ES): minimum investment, DB's applied fees, class table | being added by FND-0475 (`doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`): parsed by the pure `harvest/fmdb_parser.py`; the download step (`p1_factsheet_sync.py`) will never touch the universe or `KIID_Status` |
+| `FMDB` | DB monthly factsheet (Allfunds template, EN and ES): minimum investment, DB's applied fees, class table | FND-0475 (`doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`): `harvest/p1_factsheet_sync.py` (step 7 of `P1_harvestFunds.bat`, a warning only) refreshes the due copies, parses them with the pure `harvest/fmdb_parser.py`, runs the canary and writes `silver.fund_distributor_terms`; it never touches the universe or `KIID_Status` |
 | `FGES` | manager factsheet | not downloaded (validation source only) |
 | `AIMA` | DIPC (repeats DB's Allfunds data) | not downloaded |
 | `MECO` | CNMV marketing memorandum (no class data) | not downloaded |
@@ -85,7 +85,7 @@ opt in to the mutating phases — default is read-only on the PDFs). Audits: `P1
 
 **Storage:**
 Active: `C:\data\fondos\kiid\{ISIN}.pdf` · Retired: `C:\data\fondos\kiid_retired\YYYYMMDD\{ISIN}.pdf`
-DB factsheets (FND-0475, once the download step lands): active `C:\data\fondos\ficha_db\{ISIN}.pdf` (latest copy only) · retired `C:\data\fondos\ficha_db_retired\YYYYMMDD\{ISIN}.pdf` (never deleted)
+DB factsheets (FND-0475): active `C:\data\fondos\ficha_db\{ISIN}.pdf` (latest copy only) · retired `C:\data\fondos\ficha_db_retired\YYYYMMDD\{ISIN}.pdf` (never deleted)
 PDFs and `Raw_KIID_Text` (in `fund_kiid_metadata`) are **never deleted**.
 
 `kiid_lifecycle` table — one row per lifecycle period per ISIN:

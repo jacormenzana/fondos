@@ -11,7 +11,8 @@ call "%COMMON%" :utf8_on
 ::   0. preflight                   p1p2_state.py preflight (BD alcanzable, DSN owner, disco)
 ::   1. auditoria P1 PRE            P1_audit --persist --run-id pre_<sello>_costs (costes + benchmarks B1-B7). Si no es
 ::                                  valida (fallo o INCOMPLETA) no se toca nada: RC 107 (--allow-no-baseline lo avisa y sigue)
-::   2. harvest                     P1_harvestFunds.bat (solo lectura de PDF salvo --harvest-sync / --harvest-retire)
+::   2. harvest                     P1_harvestFunds.bat (KIID: solo lectura salvo --harvest-sync / --harvest-retire;
+::                                  fichas DB: refresco automatico de las vencidas, FND-0475)
 ::   3. benchmarks                  P1_refreshBenchmarks.bat
 ::   4. pipeline P1                 P1_discoverAllFunds.bat
 ::   5. auditoria P1 POST           P1_audit --persist --run-id post_<sello>_costs --compare-to pre_<sello>_costs (informativa)

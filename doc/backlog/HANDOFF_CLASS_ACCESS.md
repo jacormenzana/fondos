@@ -2,15 +2,28 @@
 
 Start the next session from this file. Run the pre-flight first (`python scripts/gov/repo/preflight_check.py --mine <your files>`). **Develop on Opus** (owner condition): check `/model`; `.claude/settings.local.json` pins `opusplan`, which develops on Sonnet.
 
-## State (2026-12-01, HEAD `693f120`)
+## State (2026-12-01, after S2 part 2 `f78d673` and S1)
 - **Ticket FND-0475** is open: REQ / MEDIUM, close condition `tests_pass` (id 237), session `FND_20261201_DEV_CLASS_ACCESS`. Side-finding log lines are on FND-0444 (name-key splits) and FND-0438 (R6 timing).
 - **Plan:** owner-approved revision 3 with amendments M-1..M-4 and S-1..S-3. It lives in the session plan file. Its decision record is `doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`; keep it rewritten in place.
 - **Done:**
   - S0 records: ticket, analysis doc, catalogue document-types block in `proyecto1/AGENTS.md`;
   - S2 part 1: `proyecto1/harvest/fmdb_parser.py` (pure) and `proyecto1/tests/test_fmdb_parser.py` (11 tests pass). Policy scanners: 210 pass.
   - S2 part 2 (2026-12-01): `silver.fund_distributor_terms` is one marked block (`-- BEGIN/END fund_distributor_terms`) in `db/pg/20_silver.sql`. There is no copy in `db/migrations/`: the hermetic runner builds from `db/pg/`, and `scripts/mig/fondos/migrate_fund_distributor_terms.py` runs that same block (P#11). The migration is registered in `shared/owner_vault.OWNER_TOOLS`. The table adds `doc_lang` (EN/ES, needed to re-parse a disk copy). `shared/class_access.py` holds `load_latest_terms`, `terms_table_present` and the canary (`canary_check`). Tests: `tests/test_class_access.py` and `tests/test_class_access_pg.py`.
-  - **Canary frozen:** all 12 values below were confirmed with the committed parser on the Phase A texts. Coverage was 2,938 of 2,943 `ok` (99.83%); the 4 conflicts are `min_unknown`.
-  - **Owner action pending:** `python scripts\mig\fondos\migrate_fund_distributor_terms.py` (dry run), then `--apply`, at a real console. It is needed before the first S1 `--sync`.
+  - **Canary frozen:** all 12 values below were confirmed with the committed parser on the Phase A texts.
+    - Coverage counts a document as covered when the parser found its minimum statement (`min_source` set, conflicts included): 2,942 of 2,942.
+    - It is gated only from 50 documents up. A run of the 12 canary documents alone (Tikehau is `min_unknown` by design) would otherwise always withhold.
+  - S1 (2026-12-01): `proyecto1/harvest/p1_factsheet_sync.py` and step 7 of `P1_harvestFunds.bat` (warning only, after the gate, `--retire-orphans` passed through).
+    - Switch and constants: `FACTSHEET_SYNC_ENABLED`, `FACTSHEET_REFRESH_DAYS_PRIORITY` / `FACTSHEET_REFRESH_DAYS`, `CLASS_ACCESS_MIN_CAP` in `shared/config.py` (registry regenerated).
+    - Tests: `proyecto1/tests/test_factsheet_sync.py`, `test_factsheet_sync_pg.py`, the launcher e2e.
+    - Live dry run: 2,942 targets, 941 in the priority pool, all to download.
+    - One live GET confirmed that FMDB is served as `application/pdf`, so the KIID download helpers apply.
+  - **S1 decisions for the S5 docs:**
+    - (a) The priority pool reads P3's latest `gold.fund_scores` from P1. The read is fail-soft and only orders the refresh, so it is a third bounded backward read. Document it beside the two in root `AGENTS.md`, or drop it for one 30-day cadence if the owner prefers; the difference is about 3 min of downloads a month.
+    - (b) An unreadable document (`empty_text`) never replaces a stored row (P#1). A re-parse of the same document date replaces the row, because the row is a per-document parse, like `SRRI_Visual`. Record this in `PRINCIPIOS_DISENO.md` P#1 or `MODELO_SEMANTICO.md`.
+    - (c) Log codes `NORM-010..013` and `ERROR-004..007` (`p1_factsheet_sync.py`) need a §4.12 table in `NORMAS_IMPLEMENTACION.md`.
+    - (d) The report goes to `proyecto1/log/factsheet_sync_report_*.json`; check its retention entry.
+  - **Owner action pending (blocks the first live sync):** `python scripts\mig\fondos\migrate_fund_distributor_terms.py` (dry run), then `--apply`, at a real console. Until then step 7 of the harvest warns with RC 2 and writes nothing.
+  - **First live fill after the migration:** `python proyecto1\harvest\p1_factsheet_sync.py --sync`, about 6 min of downloads plus the parse. It is an agent-runnable harvest run (standing OK) or the next `P1_harvestFunds.bat`.
 - **Parser root cause found and fixed:** duplicate own rows in DB's class table (59 factsheets: dealing-currency variants or "... ACC FR" registrations).
   - Rows in the header's currency are read first.
   - Rows that would give different verdicts are a `conflict`.
@@ -38,13 +51,7 @@ Start the next session from this file. Run the pre-flight first (`python scripts
 
 ## Next slices (in order)
 1. ~~S2 part 2, storage~~: done (see State).
-2. **S1, download** (`proyecto1/harvest/p1_factsheet_sync.py`).
-   - Active ISINs only. One href per ISIN (EN, then ES, then href) from the latest harvest, `cod_sus = 'FMDB'`.
-   - 3 workers at 0.2 s; reuse `p1_kiid_sync._download_with_retry` / `_validate_pdf`.
-   - Refresh judged from the stored `last_seen_at` (30 days for the eligible pool and siblings, 60 for the rest), never from the file date. A disk copy newer than its row is re-parsed with no HTTP.
-   - Modes `--dry-run` / `--sync [--limit N]` / `--retire-orphans` / `--reparse-local`.
-   - The canary runs before commit: 1 mismatch warns; ≥ 2, or coverage < 98%, withhold the upsert.
-   - Add the step to `P1_harvestFunds.bat` (`NORMAS_BATCH.md` first): its own RC, a warning only, after the shrink gate.
+2. ~~S1, download~~: done (see State).
 3. **S3, KID terms** (`proyecto1/core/kid_access_terms.py`, pure).
    - Write the three `fund_master` columns from the stored KID text of all active ISINs, in the factsheet step.
    - Upsert `COALESCE(NULLIF(new,'Not_Stated'), old, new)`; empty text stays NULL.

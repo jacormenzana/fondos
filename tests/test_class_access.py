@@ -39,7 +39,19 @@ def test_all_match_is_ok():
     parsed = {**_all_canary_ok(), **_filler(988)}
     r = ca.canary_check(parsed, n_attempted=len(parsed))
     assert r["verdict"] == "ok" and r["mismatches"] == {} and r["not_checked"] == []
-    assert r["coverage"] == pytest.approx(999 / 1000)               # the Tikehau conflict is min_unknown
+    assert r["coverage"] == 1.0 and r["coverage_gated"]             # the Tikehau conflict is a successful read: covered
+
+
+def test_a_canary_only_run_is_ok_and_coverage_is_not_gated():
+    r = ca.canary_check(_all_canary_ok(), n_attempted=12)
+    assert r["verdict"] == "ok" and not r["coverage_gated"]
+    small = {**_all_canary_ok(), "LU9999999999": {"parse_status": "min_unknown", "min_source": None}}
+    assert ca.canary_check(small, n_attempted=14)["verdict"] == "ok"   # 13 of 14 covered, below the gate's minimum size
+
+
+def test_covered_means_a_minimum_statement_was_found():
+    assert ca.is_covered({"min_source": "conflict"}) and ca.is_covered({"min_source": "header"})
+    assert not ca.is_covered({"min_source": None, "parse_status": "min_unknown"}) and not ca.is_covered(None)
 
 
 def test_one_mismatch_warns_two_withhold():
@@ -62,7 +74,7 @@ def test_currency_and_source_are_compared():
 
 def test_low_coverage_withholds_even_with_a_clean_canary():
     parsed = {**_all_canary_ok(), **_filler(88)}
-    r = ca.canary_check(parsed, n_attempted=200)                   # 99 ok of 200 attempted
+    r = ca.canary_check(parsed, n_attempted=200)                   # 100 covered of 200 attempted
     assert r["verdict"] == "withhold" and r["coverage"] < ca.CANARY_MIN_COVERAGE
     assert ca.canary_check({}, 0)["verdict"] == "withhold"          # nothing parsed is never ok
 

@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""Pure tests of the factsheet sync's decisions (FND-0475 S1, proyecto1/harvest/p1_factsheet_sync.py). No DB, no network, no files (R-7)."""
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from proyecto1.harvest import p1_factsheet_sync as fs  # noqa: E402
+
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+H = "https://x/getDocumento?codDoc={}&idioma=EN&codSus=FMDB"
+
+
+def _row(days_ago, href=None, isin="LU0000000001"):
+    return {"last_seen_at": NOW - timedelta(days=days_ago), "doc_href": href or H.format(isin), "name_stem": None}
+
+
+def test_pick_documents_prefers_en_then_es_then_href():
+    rows = [("A", "ES", "h-es"), ("A", "EN", "h-en"), ("B", "FR", "h2"), ("B", "ES", "h-es"), ("C", None, "z"), ("C", "DE", "a"),
+            ("D", "EN", ""), (None, "EN", "h")]
+    assert fs.pick_documents(rows) == {"A": ("EN", "h-en"), "B": ("ES", "h-es"), "C": (None, "a")}
+
+
+def test_plan_refresh_decides_from_the_stored_row_not_the_file_date():
+    t = {i: ("EN", H.format(i)) for i in ("N1", "N2", "P1", "R1", "R2", "R3", "HR", "CK", "SK")}
+    stored = {"P1": _row(31, isin="P1"), "R1": _row(45, isin="R1"), "R2": _row(61, isin="R2"), "R3": _row(5, isin="R3"),
+              "HR": _row(1, href="https://x/old"), "CK": _row(3, isin="CK"), "SK": _row(3, isin="SK")}
+    disk = {"N2": NOW - timedelta(days=90),                                 # a copy with no row: re-parse, no HTTP
+            "R3": NOW - timedelta(days=1),                                  # a copy newer than its row (a withheld run): re-parse
+            "R1": NOW - timedelta(days=200),                                # an old file date never forces a download
+            "CK": NOW - timedelta(days=3)}
+    plan = fs.plan_refresh(t, stored, disk, priority={"P1"}, now=NOW, canary=frozenset({"CK"}))
+    assert plan == {"download": ["HR", "N1", "P1", "R2"], "reparse": ["N2", "R3"], "check": ["CK"], "skip": ["R1", "SK"]}
+
+
+def test_priority_takes_the_eligible_pool_and_its_same_sub_fund_siblings():
+    stems = {"E1": "FUNDSMITH EQUITY FUND", "S1": "FUNDSMITH EQUITY FUND", "S2": "FUNDSMITH EQUITY FUND", "O1": "OTHER FUND", "E2": None}
+    mgr = {"E1": "Fundsmith", "S1": "Fundsmith", "S2": "Another manager", "O1": "Fundsmith", "E2": "X"}
+    assert fs.priority_isins({"E1", "E2"}, stems, mgr) == {"E1", "E2", "S1"}
+
+
+def test_terms_row_dates_and_numbers():
+    seen = NOW - timedelta(hours=1)
+    printed = {"isin": "A", "as_of": "2026-11-11", "min_initial": 0.0, "min_ccy": "EUR", "min_source": "own_row", "hdr_min": "MALFORMED",
+               "row_min": 0.0, "entry_applied_pct": None, "class_code": "T", "name_stem": "F", "parse_status": "ok"}
+    r = fs.terms_row(printed, "EN", "h", seen)
+    assert (r["as_of"], r["as_of_source"], r["hdr_min"], r["min_initial"], r["doc_lang"], r["last_seen_at"]) == ("2026-11-11", "printed", None, 0.0, "EN", seen)
+    r = fs.terms_row({**printed, "as_of": None}, None, "h", seen)
+    assert (r["as_of"], r["as_of_source"], r["doc_lang"], r["distributor"]) == ("2026-12-01", "download", None, "DB")
+    assert set(r) == set(fs.COLUMNS)
+
+
+def test_an_unreadable_document_never_replaces_a_stored_row():
+    rows = [{"isin": "A", "parse_status": "empty_text"}, {"isin": "B", "parse_status": "empty_text"}, {"isin": "A2", "parse_status": "min_unknown"}]
+    write, kept = fs.rows_to_write(rows, stored={"A": {}, "A2": {}})
+    assert [r["isin"] for r in write] == ["B", "A2"] and [r["isin"] for r in kept] == ["A"]
+
+
+def test_orphans_are_copies_no_longer_targeted():
+    assert fs.orphans({"A", "B", "C"}, {"A": 1, "D": 1}) == ["B", "C"]
+
+
+def test_cli_refuses_mixed_modes(capsys):
+    import pytest
+    for argv in (["--dry-run", "--sync"], ["--reparse-local", "--sync"], ["--limit", "3"], ["--sync", "--limit", "-1"]):
+        with pytest.raises(SystemExit) as e:
+            fs.main(argv)
+        assert e.value.code == 2
