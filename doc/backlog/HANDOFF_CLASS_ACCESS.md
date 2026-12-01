@@ -2,7 +2,7 @@
 
 Start the next session from this file. Run the pre-flight first (`python scripts/gov/repo/preflight_check.py --mine <your files>`). **Develop on Opus** (owner condition): check `/model`; `.claude/settings.local.json` pins `opusplan`, which develops on Sonnet.
 
-## State (2026-12-01, after S2 part 2 `f78d673` and S1)
+## State (2026-12-01, after S2 part 2 `f78d673`, S1 `bd79962` + `53986e2`, S3)
 - **Ticket FND-0475** is open: REQ / MEDIUM, close condition `tests_pass` (id 237), session `FND_20261201_DEV_CLASS_ACCESS`. Side-finding log lines are on FND-0444 (name-key splits) and FND-0438 (R6 timing).
 - **Plan:** owner-approved revision 3 with amendments M-1..M-4 and S-1..S-3. It lives in the session plan file. Its decision record is `doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`; keep it rewritten in place.
 - **Done:**
@@ -22,7 +22,12 @@ Start the next session from this file. Run the pre-flight first (`python scripts
     - (b) An unreadable document (`empty_text`) never replaces a stored row (P#1). A re-parse of the same document date replaces the row, because the row is a per-document parse, like `SRRI_Visual`. Record this in `PRINCIPIOS_DISENO.md` P#1 or `MODELO_SEMANTICO.md`.
     - (c) Log codes `NORM-010`, `NORM-011`, `NORM-013` and `ERROR-004..007` (`p1_factsheet_sync.py`) need a §4.12 table in `NORMAS_IMPLEMENTACION.md`.
     - (d) The report goes to `proyecto1/log/factsheet_sync_report_*.json`; check its retention entry.
-  - **Owner action pending (blocks the first live sync):** `python scripts\mig\fondos\migrate_fund_distributor_terms.py` (dry run), then `--apply`, at a real console. Until then step 7 of the harvest warns with RC 2 and writes nothing.
+  - S3 (2026-12-01): `proyecto1/core/kid_access_terms.py` (pure, the Phase A rules verbatim) and `sync_kid_terms` in the factsheet step (its own transaction, independent of the canary).
+    - The three `fund_master` columns are one marked `ALTER ... ADD COLUMN IF NOT EXISTS` block in `db/pg/20_silver.sql`, run by `scripts/mig/fondos/migrate_fund_master_kid_access_terms.py` (vault-registered), plus `rename_map` / `bi_compat`.
+    - Merge rule (`merge_kid_terms`): `Not_Stated` fills only a NULL and never erases a value; no text changes nothing; WRONG_DOC is never evaluated; the minimum and its unit move as a pair.
+    - **Replay (read-only, live KID texts):** Phase A's 5 restrictions with identical labels, and 294 of 294 of its KID minimums (the earlier "293" was a miscount).
+    - **Finding for an owner ruling:** the Phase A pattern misses the English word order "institutional investors"; one KID is affected universe-wide (LU0573573127, "A Classes are exclusively offered to Institutional Investors"). It is report-only and pinned by a test. Widening the rule would make 6 hits.
+  - **Owner action pending (blocks the first live sync):** `python scripts\mig\fondos\migrate_fund_distributor_terms.py --apply` did NOT take effect. At 21:3x the table was absent and all four roles existed, so it ended in a dry run, RC 2 (vault string not injected), RC 3 (cycle lock) or RC 1 (rolled back). Re-run it at a real console and read its last line, then do the same with `migrate_fund_master_kid_access_terms.py --apply`. Apply the second migration before any re-apply of `db/pg_bi_compat/bi_compat.sql`, which now names the new columns. Until both are applied, step 7 of the harvest warns (RC 2) and writes nothing.
   - **First live fill after the migration:** `python proyecto1\harvest\p1_factsheet_sync.py --sync`, about 6 min of downloads plus the parse. It is an agent-runnable harvest run (standing OK) or the next `P1_harvestFunds.bat`.
 - **Parser root cause found and fixed:** duplicate own rows in DB's class table (59 factsheets: dealing-currency variants or "... ACC FR" registrations).
   - Rows in the header's currency are read first.
@@ -52,10 +57,7 @@ Start the next session from this file. Run the pre-flight first (`python scripts
 ## Next slices (in order)
 1. ~~S2 part 2, storage~~: done (see State).
 2. ~~S1, download~~: done (see State).
-3. **S3, KID terms** (`proyecto1/core/kid_access_terms.py`, pure).
-   - Write the three `fund_master` columns from the stored KID text of all active ISINs, in the factsheet step.
-   - Upsert `COALESCE(NULLIF(new,'Not_Stated'), old, new)`; empty text stays NULL.
-   - OLD-vs-NEW replay must reproduce Phase A's 5 restriction hits (labelled) and its 293 KID minimums.
+3. ~~S3, KID terms~~: done (see State).
 4. **S4, predicate and its two uses** (`shared/class_access.py`).
    - `access_verdicts(conn, run_date)` returns the effective verdict after the sibling rule. Order: restriction (switch OFF), minimum vs cap, KID tie-break. Stale keeps its verdict.
    - `best_accessible_sibling`.

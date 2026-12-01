@@ -55,6 +55,8 @@ P1 recorded no minimum investment, no investor restriction and no share-class de
   - Coverage is the share of attempted documents whose minimum statement the parser found; a conflict counts as found. It is gated from 50 documents up, so a small refresh is judged by the canary alone.
   - The canary values were confirmed against the parser on 2026-12-01: 12 of 12 match, and coverage is 2,942 of 2,942.
 - **S3:** KID terms (`investor_restriction`, `kid_min_initial`, `kid_min_ccy`) written in the factsheet step, not in `pipeline.py`. `Not_Stated` means evaluated and none found; NULL means never evaluated; an informative value is never erased by `Not_Stated`.
+  - Built 2026-12-01 with the Phase A rules verbatim: the replay reproduces the 5 restrictions and 294 of 294 KID minimums.
+  - Known gap: the English order "institutional investors" is not read; it misses one KID (LU0573573127). The restriction is report-only, so this awaits an owner ruling.
 - **S4:** `shared/class_access.py`, one predicate (the effective verdict after the sibling rule) and one sibling search.
   - Used read-only now: the report's access view and the promotion printout.
   - Used as the P3 filter behind `P3_CLASS_ACCESS_ENABLED` (OFF), live and PIT.

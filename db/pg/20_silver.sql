@@ -98,6 +98,21 @@ COMMENT ON COLUMN silver.fund_master.ongoing_charge_recurrent IS
   'DECIMAL RATIO (0.0075 == 0.75%), while every *_pct / aci_* column on this table is INTEGER '
   'PERCENT. 81 funds were once found 100x off by conflating the two scales — do not unify them.';
 
+-- FND-0475 S3: the access terms the KID states (proyecto1/core/kid_access_terms.py), written by proyecto1/harvest/p1_factsheet_sync.py, never by pipeline.py.
+-- 'Not_Stated' = the KID text was read and states nothing (P#10); NULL = never evaluated (no text). kid_min_initial is NULL unless kid_min_ccy is a real unit
+-- (an ISO currency, or 'SHR' for a share count). investor_restriction is RECORDED and REPORTED, never filtered on (CLASS_ACCESS_RESTRICTION_FILTER_ENABLED OFF).
+-- For a live database the block between the BEGIN/END markers is run by scripts/mig/fondos/migrate_fund_master_kid_access_terms.py --apply (owner role,
+-- dry run by default); the markers are read by that script, keep them. On a fresh database the same ALTER adds the columns after the CREATE above.
+-- BEGIN fund_master_kid_access_terms
+ALTER TABLE silver.fund_master
+    ADD COLUMN IF NOT EXISTS investor_restriction text
+        CHECK (investor_restriction IS NULL OR investor_restriction IN ('Institutional Only','Professional Only','Not_Stated')),
+    ADD COLUMN IF NOT EXISTS kid_min_initial double precision
+        CHECK (kid_min_initial IS NULL OR kid_min_initial >= 0),
+    ADD COLUMN IF NOT EXISTS kid_min_ccy text
+        CHECK (kid_min_ccy IS NULL OR kid_min_ccy = 'Not_Stated' OR kid_min_ccy ~ '^[A-Z]{3}$');
+-- END fund_master_kid_access_terms
+
 -- -----------------------------------------------------------------------------
 -- silver.fund_families — 3,193 rows
 -- -----------------------------------------------------------------------------

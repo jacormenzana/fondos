@@ -56,6 +56,21 @@ def test_an_unreadable_document_never_replaces_a_stored_row():
     assert [r["isin"] for r in write] == ["B", "A2"] and [r["isin"] for r in kept] == ["A"]
 
 
+def test_kid_terms_merge_never_erases_an_informative_value():
+    NS = "Not_Stated"
+    empty = {"investor_restriction": None, "kid_min_initial": None, "kid_min_ccy": None}
+    found = {"investor_restriction": "Professional Only", "kid_min_initial": 100_000.0, "kid_min_ccy": "EUR"}
+    silent = {"investor_restriction": NS, "kid_min_initial": None, "kid_min_ccy": NS}
+    no_text = {"investor_restriction": None, "kid_min_initial": None, "kid_min_ccy": None}
+    assert fs.merge_kid_terms(empty, found) == found
+    assert fs.merge_kid_terms(empty, silent) == silent                     # Not_Stated fills a NULL
+    assert fs.merge_kid_terms(found, silent) == found                      # ... and never erases a value
+    assert fs.merge_kid_terms(found, no_text) == found and fs.merge_kid_terms(empty, no_text) == empty
+    newer = {"investor_restriction": "Institutional Only", "kid_min_initial": 5.0, "kid_min_ccy": "SHR"}
+    assert fs.merge_kid_terms(found, newer) == newer                       # a new stated value replaces, the pair moves together
+    assert fs.merge_kid_terms(silent, found) == found
+
+
 def test_orphans_are_copies_no_longer_targeted():
     assert fs.orphans({"A", "B", "C"}, {"A": 1, "D": 1}) == ["B", "C"]
 

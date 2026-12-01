@@ -121,6 +121,25 @@ def rows_to_write(rows: list, stored: dict) -> tuple:
     return write, kept
 
 
+KID_COLUMNS = ("investor_restriction", "kid_min_initial", "kid_min_ccy")
+
+
+def merge_kid_terms(old: dict, new: dict) -> dict:
+    """The stored KID access terms after one evaluation (P#1 with the P#10 sentinel): an informative value is never erased by 'Not_Stated',
+    'Not_Stated' fills only a NULL, and no text (None) changes nothing. The minimum and its unit move as a pair. Pure."""
+    from proyecto1.core.kid_access_terms import NOT_STATED
+    out = dict(old)
+    r = new.get("investor_restriction")
+    if r is not None and (r != NOT_STATED or old.get("investor_restriction") is None):
+        out["investor_restriction"] = r
+    c = new.get("kid_min_ccy")
+    if c is not None and c != NOT_STATED:
+        out["kid_min_ccy"], out["kid_min_initial"] = c, new.get("kid_min_initial")
+    elif c == NOT_STATED and old.get("kid_min_ccy") is None:
+        out["kid_min_ccy"], out["kid_min_initial"] = NOT_STATED, None
+    return out
+
+
 def orphans(disk_isins, targets) -> list:
     """Disk copies whose ISIN is no longer targeted (left the catalogue or the active universe). Pure."""
     return sorted(set(disk_isins) - set(targets))
@@ -135,6 +154,40 @@ def load_targets(conn) -> dict:
         " WHERE c.cod_sus = 'FMDB' AND c.href IS NOT NULL AND c.href <> ''"
         " AND c.harvest_ts = (SELECT MAX(harvest_ts) FROM bronze.db_document_catalogue)").fetchall()
     return pick_documents([tuple(r) for r in rows])
+
+
+def kid_columns_present(conn) -> bool:
+    return conn.execute(
+        "SELECT count(*) FROM pg_attribute WHERE attrelid = 'silver.fund_master'::regclass AND NOT attisdropped AND attname = ANY(%s)",
+        (list(KID_COLUMNS),)).fetchone()[0] == len(KID_COLUMNS)
+
+
+def sync_kid_terms(conn) -> dict:
+    """S3: evaluate the stored KID text of every active ISIN (WRONG_DOC excluded: its text is another fund's) and write the three fund_master
+    columns where merge_kid_terms changes them. Its own transaction; independent of the factsheet canary. Skipped (logged) until the owner
+    applies scripts/mig/fondos/migrate_fund_master_kid_access_terms.py."""
+    from proyecto1.core.kid_access_terms import kid_access_terms
+    if not kid_columns_present(conn):
+        conn.rollback()
+        log.warning("[NORM-014] KID access columns absent: the owner applies scripts/mig/fondos/migrate_fund_master_kid_access_terms.py --apply; skipped")
+        return {"kid_terms": "skipped_no_columns"}
+    rows = conn.execute(
+        "SELECT fm.isin, km.raw_kiid_text, fm.investor_restriction, fm.kid_min_initial, fm.kid_min_ccy"
+        " FROM silver.fund_master fm JOIN bronze.fund_kiid_metadata km ON km.isin = fm.isin AND km.kiid_class = 1"
+        " WHERE fm.in_current_universe = 1 AND COALESCE(km.kiid_status, '') <> 'WRONG_DOC'").fetchall()
+    changes = []
+    for isin, text, *old_vals in rows:
+        old = dict(zip(KID_COLUMNS, old_vals))
+        merged = merge_kid_terms(old, kid_access_terms(text))
+        if merged != old:
+            changes.append({"isin": isin, **merged})
+    if changes:
+        with conn.cursor() as cur:
+            cur.executemany("UPDATE silver.fund_master SET investor_restriction = %(investor_restriction)s, kid_min_initial = %(kid_min_initial)s,"
+                            " kid_min_ccy = %(kid_min_ccy)s WHERE isin = %(isin)s", changes)
+    conn.commit()
+    log.info("KID access terms: evaluated=%d changed=%d", len(rows), len(changes))
+    return {"kid_evaluated": len(rows), "kid_changed": len(changes)}
 
 
 def disk_index(folder: Path) -> dict:
@@ -293,7 +346,8 @@ def run(args, conn) -> int:
 
 
 def _sync(args, conn, cfg, folder, targets, stored, plan, report) -> int:
-    todo = plan["download"][: args.limit] if args.limit is not None else plan["download"]
+    report.update(sync_kid_terms(conn))
+    todo =plan["download"][: args.limit] if args.limit is not None else plan["download"]
     done, failed = download([(i, targets[i][1]) for i in todo], folder) if todo else ([], [])
     report["downloaded"], report["download_failed"] = len(done), failed
     to_parse = sorted(set(done) | set(plan["reparse"]) | set(plan["check"]))

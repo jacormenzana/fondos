@@ -44,6 +44,7 @@ OWNER_TOOLS = {
     "migrate_fund_master_derived_fee_flags.py": (_OWNER,),   # Package H (FND-0408): the derived fee flags, one transaction
     "migrate_fund_master_geography_source.py": (_OWNER,),    # FND-0441: one additive column
     "migrate_fund_distributor_terms.py": (_OWNER,),          # FND-0475: one new table (silver.fund_distributor_terms) and its grants
+    "migrate_fund_master_kid_access_terms.py": (_OWNER,),    # FND-0475 S3: three additive fund_master columns (KID access terms)
     "p1p2_state.py": (_OWNER,),                              # the cycle launcher's restore point (pg_create_restore_point needs the owner role); without it the cycle runs with a WARN
     # the owner-only backlog role: a human:* identity writes only through it
     "backlog_v3_bootstrap.py": (_HUMAN,), "backlog_step0.py": (_HUMAN,), "close_release.py": (_HUMAN,), "gate_mode.py": (_HUMAN,), "backlog_links.py": (_HUMAN,), "autopilot_mode.py": (_HUMAN,),

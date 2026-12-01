@@ -31,16 +31,16 @@ RC_OK, RC_FAILED, RC_USAGE, RC_REFUSED = 0, 1, 2, 3
 GRANTEES = {"fondos_app": ("SELECT", "INSERT", "UPDATE", "DELETE"), "superset_ro": ("SELECT",), "fondos_ro": ("SELECT",)}
 
 
-def ddl_block(text: str, block: str = BLOCK) -> str:
+def ddl_block(text: str, block: str = BLOCK, must: str = f"CREATE TABLE IF NOT EXISTS {TABLE} (") -> str:
     """The statements between `-- BEGIN <block>` and `-- END <block>`. Pure. Raises when the markers are missing, repeated, or the block
-    no longer creates the table."""
+    no longer holds `must` (scripts/mig/fondos/migrate_fund_master_kid_access_terms.py reuses it with its own block)."""
     rx = re.compile(rf"^-- BEGIN {re.escape(block)}\s*$(.*?)^-- END {re.escape(block)}\s*$", re.S | re.M)
     found = rx.findall(text)
     if len(found) != 1:
         raise ValueError(f"expected exactly one '-- BEGIN/END {block}' block in the DDL file, found {len(found)}")
     body = found[0].strip()
-    if f"CREATE TABLE IF NOT EXISTS {TABLE} (" not in body:
-        raise ValueError(f"the {block} block no longer holds CREATE TABLE IF NOT EXISTS {TABLE}")
+    if must not in body:
+        raise ValueError(f"the {block} block no longer holds {must!r}")
     return body
 
 

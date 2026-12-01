@@ -71,7 +71,10 @@ SELECT
        "in_current_universe" AS "In_Current_Universe",
        "performance_fee_basis" AS "Performance_Fee_Basis",
        "official_fund_name" AS "Official_Fund_Name",
-       "geography_source" AS "Geography_Source"
+       "geography_source" AS "Geography_Source",
+       "investor_restriction" AS "Investor_Restriction",
+       "kid_min_initial" AS "KID_Min_Initial",
+       "kid_min_ccy" AS "KID_Min_Ccy"
 FROM   silver.fund_master;
 GRANT SELECT ON bi_compat.fund_master TO superset_ro;
 

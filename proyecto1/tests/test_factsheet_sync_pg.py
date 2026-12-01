@@ -134,6 +134,54 @@ def test_switch_off_does_nothing(env, monkeypatch):
     assert env["calls"] == [] and _terms(env["conn"]) == {}
 
 
+def _kid(conn, isin, text, status="CACHED"):
+    conn.execute("INSERT INTO bronze.fund_kiid_metadata (isin, kiid_class, raw_kiid_text, kiid_status) VALUES (%s, 1, %s, %s)", (isin, text, status))
+
+
+def _fm_kid(conn, isin):
+    return tuple(conn.execute("SELECT investor_restriction, kid_min_initial, kid_min_ccy FROM silver.fund_master WHERE isin = %s", (isin,)).fetchone())
+
+
+def test_sync_writes_the_kid_access_terms_and_never_erases_them(env):
+    c = env["conn"]
+    _kid(c, PICTET, "Inversión mínima inicial: 50.000.000 EUR. Reservada a clientes profesionales.")
+    _kid(c, TIKEHAU, "Documento sin condiciones de acceso.")
+    _kid(c, OTHER, "Reservada a inversores institucionales. Inversión mínima: 1 participación", status="WRONG_DOC")   # another fund's text
+    c.commit()                                                                     # keep the seed past the sync's own rollback
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    assert _fm_kid(c, PICTET) == ("Professional Only", 50_000_000.0, "EUR")
+    assert _fm_kid(c, TIKEHAU) == ("Not_Stated", None, "Not_Stated")
+    assert _fm_kid(c, OTHER) == (None, None, None)                                 # WRONG_DOC is never evaluated
+    c.execute("UPDATE bronze.fund_kiid_metadata SET raw_kiid_text = 'Nueva versión sin condiciones.' WHERE isin = %s", (PICTET,))
+    c.commit()                                                                     # keep the change past the sync's own rollback
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    assert _fm_kid(c, PICTET) == ("Professional Only", 50_000_000.0, "EUR")       # Not_Stated never erases a stated value
+
+
+def test_kid_step_is_skipped_until_the_columns_exist(env):
+    c = env["conn"]
+    c.execute("ALTER TABLE silver.fund_master DROP COLUMN investor_restriction, DROP COLUMN kid_min_initial, DROP COLUMN kid_min_ccy")
+    c.commit()                                                                     # keep the drop past the sync's own rollback
+    assert not fs.kid_columns_present(c)
+    assert fs.run(_args(sync=True), c) == fs.RC_OK                                 # the factsheet terms are still written
+    assert set(_terms(c)) == {PICTET, TIKEHAU, OTHER}
+
+
+def test_kid_columns_migration_is_idempotent(env):
+    import importlib.util
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("migrate_fund_master_kid_access_terms", root / "scripts" / "mig" / "fondos" / "migrate_fund_master_kid_access_terms.py")
+    mig = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig)
+    c = env["conn"]
+    c.execute("ALTER TABLE silver.fund_master DROP COLUMN investor_restriction, DROP COLUMN kid_min_initial, DROP COLUMN kid_min_ccy")
+    assert mig.missing_columns(c) == list(mig.COLUMNS)
+    ddl = mig.statement(mig.DDL_FILE.read_text(encoding="utf-8"))
+    mig.migrate(c, ddl)
+    mig.migrate(c, ddl)
+    assert mig.missing_columns(c) == []
+
+
 def test_retire_orphans_archives_untargeted_copies(env):
     env["dir"].mkdir(parents=True)
     (env["dir"] / "LU9999999999.pdf").write_bytes(b"%PDF old")
