@@ -23,21 +23,20 @@ def test_pick_documents_prefers_en_then_es_then_href():
 
 
 def test_plan_refresh_decides_from_the_stored_row_not_the_file_date():
-    t = {i: ("EN", H.format(i)) for i in ("N1", "N2", "P1", "R1", "R2", "R3", "HR", "CK", "SK")}
-    stored = {"P1": _row(31, isin="P1"), "R1": _row(45, isin="R1"), "R2": _row(61, isin="R2"), "R3": _row(5, isin="R3"),
+    t = {i: ("EN", H.format(i)) for i in ("N1", "N2", "D1", "R1", "R3", "HR", "CK", "SK")}
+    stored = {"D1": _row(30, isin="D1"), "R1": _row(29, isin="R1"), "R3": _row(5, isin="R3"),
               "HR": _row(1, href="https://x/old"), "CK": _row(3, isin="CK"), "SK": _row(3, isin="SK")}
     disk = {"N2": NOW - timedelta(days=90),                                 # a copy with no row: re-parse, no HTTP
             "R3": NOW - timedelta(days=1),                                  # a copy newer than its row (a withheld run): re-parse
             "R1": NOW - timedelta(days=200),                                # an old file date never forces a download
             "CK": NOW - timedelta(days=3)}
-    plan = fs.plan_refresh(t, stored, disk, priority={"P1"}, now=NOW, canary=frozenset({"CK"}))
-    assert plan == {"download": ["HR", "N1", "P1", "R2"], "reparse": ["N2", "R3"], "check": ["CK"], "skip": ["R1", "SK"]}
+    plan = fs.plan_refresh(t, stored, disk, now=NOW, canary=frozenset({"CK"}), days=30)
+    assert plan == {"download": ["D1", "HR", "N1"], "reparse": ["N2", "R3"], "check": ["CK"], "skip": ["R1", "SK"]}
 
 
-def test_priority_takes_the_eligible_pool_and_its_same_sub_fund_siblings():
-    stems = {"E1": "FUNDSMITH EQUITY FUND", "S1": "FUNDSMITH EQUITY FUND", "S2": "FUNDSMITH EQUITY FUND", "O1": "OTHER FUND", "E2": None}
-    mgr = {"E1": "Fundsmith", "S1": "Fundsmith", "S2": "Another manager", "O1": "Fundsmith", "E2": "X"}
-    assert fs.priority_isins({"E1", "E2"}, stems, mgr) == {"E1", "E2", "S1"}
+def test_the_sync_reads_nothing_from_p2_or_p3():
+    src = Path(fs.__file__).read_text(encoding="utf-8")
+    assert "gold." not in src and "fund_scores" not in src and "fund_metrics" not in src   # owner 2026-12-01: one-way P1 -> P2 -> P3
 
 
 def test_terms_row_dates_and_numbers():

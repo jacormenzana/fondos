@@ -13,14 +13,14 @@ Start the next session from this file. Run the pre-flight first (`python scripts
     - Coverage counts a document as covered when the parser found its minimum statement (`min_source` set, conflicts included): 2,942 of 2,942.
     - It is gated only from 50 documents up. A run of the 12 canary documents alone (Tikehau is `min_unknown` by design) would otherwise always withhold.
   - S1 (2026-12-01): `proyecto1/harvest/p1_factsheet_sync.py` and step 7 of `P1_harvestFunds.bat` (warning only, after the gate, `--retire-orphans` passed through).
-    - Switch and constants: `FACTSHEET_SYNC_ENABLED`, `FACTSHEET_REFRESH_DAYS_PRIORITY` / `FACTSHEET_REFRESH_DAYS`, `CLASS_ACCESS_MIN_CAP` in `shared/config.py` (registry regenerated).
+    - Switch and constants: `FACTSHEET_SYNC_ENABLED`, `FACTSHEET_REFRESH_DAYS` (30, one cadence for all), `CLASS_ACCESS_MIN_CAP` in `shared/config.py` (registry regenerated).
     - Tests: `proyecto1/tests/test_factsheet_sync.py`, `test_factsheet_sync_pg.py`, the launcher e2e.
-    - Live dry run: 2,942 targets, 941 in the priority pool, all to download.
+    - Live dry run: 2,942 targets, all to download.
     - One live GET confirmed that FMDB is served as `application/pdf`, so the KIID download helpers apply.
   - **S1 decisions for the S5 docs:**
-    - (a) The priority pool reads P3's latest `gold.fund_scores` from P1. The read is fail-soft and only orders the refresh, so it is a third bounded backward read. Document it beside the two in root `AGENTS.md`, or drop it for one 30-day cadence if the owner prefers; the difference is about 3 min of downloads a month.
+    - (a) **Owner ruling 2026-12-01:** no P3 read. Every document refreshes every 30 days, so the flow stays one-way. A test asserts that the sync names no `gold.` table.
     - (b) An unreadable document (`empty_text`) never replaces a stored row (P#1). A re-parse of the same document date replaces the row, because the row is a per-document parse, like `SRRI_Visual`. Record this in `PRINCIPIOS_DISENO.md` P#1 or `MODELO_SEMANTICO.md`.
-    - (c) Log codes `NORM-010..013` and `ERROR-004..007` (`p1_factsheet_sync.py`) need a §4.12 table in `NORMAS_IMPLEMENTACION.md`.
+    - (c) Log codes `NORM-010`, `NORM-011`, `NORM-013` and `ERROR-004..007` (`p1_factsheet_sync.py`) need a §4.12 table in `NORMAS_IMPLEMENTACION.md`.
     - (d) The report goes to `proyecto1/log/factsheet_sync_report_*.json`; check its retention entry.
   - **Owner action pending (blocks the first live sync):** `python scripts\mig\fondos\migrate_fund_distributor_terms.py` (dry run), then `--apply`, at a real console. Until then step 7 of the harvest warns with RC 2 and writes nothing.
   - **First live fill after the migration:** `python proyecto1\harvest\p1_factsheet_sync.py --sync`, about 6 min of downloads plus the parse. It is an agent-runnable harvest run (standing OK) or the next `P1_harvestFunds.bat`.

@@ -14,8 +14,8 @@ ficha_db_retired\\YYYYMMDD\\ (never deleted). Terms: silver.fund_distributor_ter
 
 Refresh (decided from the STORED row, never from the file date, except that a disk copy newer than its row is re-parsed with no HTTP):
   no row and no copy -> download; a copy newer than the row (or no row) -> re-parse; the catalogue href changed -> download;
-  row older than FACTSHEET_REFRESH_DAYS_PRIORITY (eligible pool and same-sub-fund siblings) / FACTSHEET_REFRESH_DAYS (the rest) -> download.
-The eligible pool is read from P3's latest gold.fund_scores, fail-soft: it only orders the refresh, it never classifies (no score -> one cadence for all).
+  row older than FACTSHEET_REFRESH_DAYS -> download. One cadence for every document: nothing here reads P2 or P3 (owner 2026-12-01: the one-way
+  P1 -> P2 -> P3 flow is worth more than the ~3 min a month a tiered refresh would save).
 
 Canary (shared/class_access.canary_check): the 12 hand-checked documents are parsed on every run (from disk when not due); one mismatch warns, two, or a
 coverage below 98% on >= 50 documents, WITHHOLD the whole upsert (RC 3). A withheld run's copies stay on disk and are re-parsed by the next run.
@@ -79,8 +79,7 @@ def pick_documents(rows) -> dict:
     return {isin: v[1] for isin, v in best.items()}
 
 
-def plan_refresh(targets: dict, stored: dict, disk: dict, priority: set, now: datetime, *, canary=frozenset(ca.CANARY),
-                 days_priority: int = 30, days_rest: int = 60) -> dict:
+def plan_refresh(targets: dict, stored: dict, disk: dict, now: datetime, *, canary=frozenset(ca.CANARY), days: int = 30) -> dict:
     """The refresh decision per target ISIN. `targets` {isin: (lang, href)}, `stored` {isin: latest row}, `disk` {isin: aware mtime}.
     Returns {download, reparse, check, skip}: sorted ISIN lists. `check` = a canary document that is not due: parsed from disk, never written. Pure."""
     out = {"download": [], "reparse": [], "check": [], "skip": []}
@@ -90,19 +89,13 @@ def plan_refresh(targets: dict, stored: dict, disk: dict, priority: set, now: da
             out["reparse"].append(isin)
         elif row is None or row.get("doc_href") != href:
             out["download"].append(isin)
-        elif now - row["last_seen_at"] >= timedelta(days=days_priority if isin in priority else days_rest):
+        elif now - row["last_seen_at"] >= timedelta(days=days):
             out["download"].append(isin)
         elif isin in canary and mtime is not None:
             out["check"].append(isin)
         else:
             out["skip"].append(isin)
     return out
-
-
-def priority_isins(eligible: set, stem_of: dict, manager_of: dict) -> set:
-    """The eligible pool plus every ISIN of the same sub-fund (same manager and class-table name stem). Pure."""
-    keys = {(manager_of.get(i), stem_of.get(i)) for i in eligible if manager_of.get(i) and stem_of.get(i)}
-    return set(eligible) | {i for i, s in stem_of.items() if s and (manager_of.get(i), s) in keys}
 
 
 def _num(v):
@@ -142,20 +135,6 @@ def load_targets(conn) -> dict:
         " WHERE c.cod_sus = 'FMDB' AND c.href IS NOT NULL AND c.href <> ''"
         " AND c.harvest_ts = (SELECT MAX(harvest_ts) FROM bronze.db_document_catalogue)").fetchall()
     return pick_documents([tuple(r) for r in rows])
-
-
-def load_priority(conn, stored: dict) -> set:
-    """Fail-soft read of P3's latest eligible pool (orders the refresh only): any error -> empty set, logged."""
-    try:
-        eligible = {r[0] for r in conn.execute(
-            "SELECT DISTINCT isin FROM gold.fund_scores WHERE eligible = 1"
-            " AND as_of_date = (SELECT MAX(as_of_date) FROM gold.fund_scores)").fetchall()}
-        manager_of = {r[0]: r[1] for r in conn.execute("SELECT isin, management_company FROM silver.fund_master").fetchall()}
-    except Exception as exc:                                  # the refresh still runs, on one cadence
-        conn.rollback()
-        log.warning("[NORM-012] eligible pool unreadable (%s): every document on the %d-day cadence", type(exc).__name__, _cfg().FACTSHEET_REFRESH_DAYS)
-        return set()
-    return priority_isins(eligible, {i: r.get("name_stem") for i, r in stored.items()}, manager_of)
 
 
 def disk_index(folder: Path) -> dict:
@@ -279,20 +258,18 @@ def run(args, conn) -> int:
     targets = load_targets(conn)
     stored = ca.load_latest_terms(conn) if present else {}
     disk = disk_index(folder)
-    priority = load_priority(conn, stored)
     conn.rollback()                                            # the reads end here; the write is one transaction after the canary
-    report = {"started": now.isoformat(), "targets": len(targets), "stored": len(stored), "on_disk": len(disk), "priority": len(priority)}
+    report = {"started": now.isoformat(), "targets": len(targets), "stored": len(stored), "on_disk": len(disk)}
 
     if args.reparse_local:
         plan = {"download": [], "reparse": sorted(i for i in targets if i in disk), "check": [], "skip": sorted(i for i in targets if i not in disk)}
     else:
-        plan = plan_refresh(targets, stored, disk, priority, now, days_priority=cfg.FACTSHEET_REFRESH_DAYS_PRIORITY,
-                            days_rest=cfg.FACTSHEET_REFRESH_DAYS)
+        plan = plan_refresh(targets, stored, disk, now, days=cfg.FACTSHEET_REFRESH_DAYS)
     lost = orphans(disk, targets)
     report["plan"] = {k: len(v) for k, v in plan.items()}
     report["orphans"] = len(lost)
-    log.info("factsheets: targets=%d stored=%d on_disk=%d priority=%d | download=%d reparse=%d check=%d skip=%d orphans=%d",
-             len(targets), len(stored), len(disk), len(priority), *(len(plan[k]) for k in ("download", "reparse", "check", "skip")), len(lost))
+    log.info("factsheets: targets=%d stored=%d on_disk=%d | download=%d reparse=%d check=%d skip=%d orphans=%d",
+             len(targets), len(stored), len(disk), *(len(plan[k]) for k in ("download", "reparse", "check", "skip")), len(lost))
 
     if not (args.sync or args.reparse_local or args.retire_orphans):
         log.info("DRY RUN: nothing downloaded, parsed or written. --sync applies the plan.")
