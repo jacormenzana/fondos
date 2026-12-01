@@ -267,6 +267,45 @@ CREATE INDEX IF NOT EXISTS ix_lc_isin ON silver.kiid_lifecycle (isin);
 CREATE INDEX IF NOT EXISTS ix_lc_status ON silver.kiid_lifecycle (status);
 
 -- -----------------------------------------------------------------------------
+-- silver.fund_distributor_terms — FND-0475: a distributor's access terms per share class, one row per document date (history kept).
+-- Written by proyecto1/harvest/p1_factsheet_sync.py from DB's monthly factsheet (catalogue codSus FMDB, parsed by harvest/fmdb_parser.py);
+-- read through shared/class_access.load_latest_terms (latest as_of per ISIN). NULL min_initial = unknown (a hyphen, a blank or a conflict),
+-- never 0: only a printed zero is 0. Decision record: doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md.
+-- For a live database the block between the BEGIN/END markers is run by scripts/mig/fondos/migrate_fund_distributor_terms.py --apply
+-- (owner role, dry run by default); the markers are read by that script, keep them.
+-- -----------------------------------------------------------------------------
+-- BEGIN fund_distributor_terms
+CREATE TABLE IF NOT EXISTS silver.fund_distributor_terms (
+    isin               varchar(12)      NOT NULL,
+    distributor        text             NOT NULL CHECK (distributor IN ('DB')),
+    as_of              date             NOT NULL,   -- the document date printed on the title line, else the download date (as_of_source)
+    as_of_source       text             NOT NULL CHECK (as_of_source IN ('printed','download')),
+    min_initial        double precision CHECK (min_initial IS NULL OR min_initial >= 0),
+    min_ccy            text             CHECK (min_ccy IS NULL OR min_ccy ~ '^[A-Z]{3}$'),   -- an ISO currency, or 'SHR' (a share count)
+    min_source         text             CHECK (min_source IS NULL OR min_source IN ('own_row','header','conflict')),
+    hdr_min            double precision,            -- the header's INITIAL value, as printed (evidence)
+    row_min            double precision,            -- the class table's own-row value, as printed (evidence)
+    entry_applied_pct  double precision,            -- the subscription fee the distributor applies (report only)
+    class_code         text,                        -- the quoted class code of the own row ('T', 'I', ...)
+    name_stem          text,                        -- the sub-fund part of the own row's name (the sibling key, with the manager)
+    parse_status       text             NOT NULL CHECK (parse_status IN ('ok','min_unknown','empty_text')),
+    doc_lang           text             CHECK (doc_lang IS NULL OR doc_lang IN ('EN','ES')),   -- number and date formats depend on it
+    doc_href           text,                        -- the catalogue href, verbatim
+    last_seen_at       timestamptz      NOT NULL DEFAULT now(),   -- the last download or re-parse that saw this document: drives the refresh
+
+    CONSTRAINT fund_distributor_terms_pkey PRIMARY KEY (isin, distributor, as_of)
+);
+CREATE INDEX IF NOT EXISTS ix_fdt_latest ON silver.fund_distributor_terms (distributor, isin, as_of DESC);
+GRANT SELECT, INSERT, UPDATE, DELETE ON silver.fund_distributor_terms TO fondos_app;
+GRANT SELECT ON silver.fund_distributor_terms TO superset_ro;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fondos_ro') THEN
+        EXECUTE 'GRANT SELECT ON silver.fund_distributor_terms TO fondos_ro';
+    END IF;
+END $$;
+-- END fund_distributor_terms
+
+-- -----------------------------------------------------------------------------
 -- Superset label view — plain VIEW, not a matview (3,726 rows; materializing adds a refresh
 -- dependency for no gain). See plan §P4 "Views ported".
 -- -----------------------------------------------------------------------------

@@ -8,6 +8,9 @@ Start the next session from this file. Run the pre-flight first (`python scripts
 - **Done:**
   - S0 records: ticket, analysis doc, catalogue document-types block in `proyecto1/AGENTS.md`;
   - S2 part 1: `proyecto1/harvest/fmdb_parser.py` (pure) and `proyecto1/tests/test_fmdb_parser.py` (11 tests pass). Policy scanners: 210 pass.
+  - S2 part 2 (2026-12-01): `silver.fund_distributor_terms` is one marked block (`-- BEGIN/END fund_distributor_terms`) in `db/pg/20_silver.sql`. There is no copy in `db/migrations/`: the hermetic runner builds from `db/pg/`, and `scripts/mig/fondos/migrate_fund_distributor_terms.py` runs that same block (P#11). The migration is registered in `shared/owner_vault.OWNER_TOOLS`. The table adds `doc_lang` (EN/ES, needed to re-parse a disk copy). `shared/class_access.py` holds `load_latest_terms`, `terms_table_present` and the canary (`canary_check`). Tests: `tests/test_class_access.py` and `tests/test_class_access_pg.py`.
+  - **Canary frozen:** all 12 values below were confirmed with the committed parser on the Phase A texts. Coverage was 2,938 of 2,943 `ok` (99.83%); the 4 conflicts are `min_unknown`.
+  - **Owner action pending:** `python scripts\mig\fondos\migrate_fund_distributor_terms.py` (dry run), then `--apply`, at a real console. It is needed before the first S1 `--sync`.
 - **Parser root cause found and fixed:** duplicate own rows in DB's class table (59 factsheets: dealing-currency variants or "... ACC FR" registrations).
   - Rows in the header's currency are read first.
   - Rows that would give different verdicts are a `conflict`.
@@ -34,12 +37,7 @@ Start the next session from this file. Run the pre-flight first (`python scripts
 - **The owner applies DDL:** the two `scripts/mig/fondos/migrate_*.py --apply` runs. The agent ships them with a dry-run default.
 
 ## Next slices (in order)
-1. **S2 part 2, storage.**
-   - `db/migrations/<date>_fund_distributor_terms.sql` plus `scripts/mig/fondos/migrate_fund_distributor_terms.py`. Same pattern as `migrate_fund_master_geography_source.py`, but CREATE TABLE.
-   - PK `(isin, distributor, as_of)`, all NOT NULL; `as_of_source` (printed / download).
-   - Columns `min_initial`, `min_ccy`, `min_source` (own_row / header / conflict), `hdr_min`, `row_min`, `entry_applied_pct`, `class_code`, `name_stem`, `parse_status`, `last_seen_at`, `doc_href`.
-   - Grants: DML to `fondos_app`, SELECT to `fondos_ro` and `superset_ro`.
-   - `shared/class_access.py`: `load_latest_terms(conn)` (one row per ISIN, tested) and the **canary**.
+1. ~~S2 part 2, storage~~: done (see State).
 2. **S1, download** (`proyecto1/harvest/p1_factsheet_sync.py`).
    - Active ISINs only. One href per ISIN (EN, then ES, then href) from the latest harvest, `cod_sus = 'FMDB'`.
    - 3 workers at 0.2 s; reuse `p1_kiid_sync._download_with_retry` / `_validate_pdf`.
@@ -75,4 +73,4 @@ Start the next session from this file. Run the pre-flight first (`python scripts
 | LU2098119287 Tikehau SF | None, conflict |
 | LU1811365029 iShares EM Gov Bond D2 | 5,000 USD own_row (a DB data error; the KID tie-break makes it unknown) |
 
-Confirm each value against the first real parse before freezing the canary.
+Confirmed on 2026-12-01 against the committed parser (Phase A texts) and frozen in `shared/class_access.CANARY`. S1 must parse these 12 documents on every run, `--limit` runs included, so the canary is never `not_checked`.

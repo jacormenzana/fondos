@@ -51,6 +51,8 @@ P1 recorded no minimum investment, no investor restriction and no share-class de
 ## Build (Phase B, plan revision 3, owner-approved 2026-12-01)
 - **S1:** factsheet sync in the harvest. Active copies in `C:\data\fondos\ficha_db\`, retired ones in `C:\data\fondos\ficha_db_retired\YYYYMMDD\`; `FACTSHEET_SYNC_ENABLED`; refresh decided from the stored row, never from the file date.
 - **S2:** pure parser, `silver.fund_distributor_terms`, and a semantic canary on the 12 checked classes. One mismatch warns; two, or coverage below 98%, withhold the run's upsert.
+  - The table keeps one row per document date. Its DDL is a single block in `db/pg/20_silver.sql`.
+  - Coverage is the share of attempted documents that parse `ok`. The canary values were confirmed against the parser on 2026-12-01: 12 of 12 match, and coverage is 99.83%.
 - **S3:** KID terms (`investor_restriction`, `kid_min_initial`, `kid_min_ccy`) written in the factsheet step, not in `pipeline.py`. `Not_Stated` means evaluated and none found; NULL means never evaluated; an informative value is never erased by `Not_Stated`.
 - **S4:** `shared/class_access.py`, one predicate (the effective verdict after the sibling rule) and one sibling search.
   - Used read-only now: the report's access view and the promotion printout.
