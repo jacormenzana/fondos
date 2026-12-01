@@ -71,8 +71,21 @@ HTTP policy: 3 retries (1s/2s/4s backoff), timeout 15s. 429 does NOT retry.
 `harvest_gate.py` between the report and any download/archive; `--sync`, `--retire-orphans`, `--full`
 opt in to the mutating phases — default is read-only on the PDFs). Audits: `P1_audit.bat`, `P2_audit.bat`.
 
+**Document types in `catalogo.xml` (`db_document_catalogue.cod_sus`, verified 2026-11-30; hrefs are used verbatim, never built):**
+
+| `cod_sus` | Document | Used by the harvest |
+|---|---|---|
+| `KIID` | KIID / DFI (one row per language) | downloaded by `p1_kiid_sync.py`; drives the universe and the KIID lifecycle |
+| `FMDB` | DB monthly factsheet (Allfunds template, EN and ES): minimum investment, DB's applied fees, class table | being added by FND-0475 (`doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`): parsed by the pure `harvest/fmdb_parser.py`; the download step (`p1_factsheet_sync.py`) will never touch the universe or `KIID_Status` |
+| `FGES` | manager factsheet | not downloaded (validation source only) |
+| `AIMA` | DIPC (repeats DB's Allfunds data) | not downloaded |
+| `MECO` | CNMV marketing memorandum (no class data) | not downloaded |
+| `LIIC`, `LFII` | prospectus, statutes, annual and semi-annual reports: one code for several documents, so `link_label` tells them apart (`Folleto Completo`, `Estatutos o Reglamentos`, `Informe Anual`, `Informe Semestral`) | not downloaded |
+| `CARA`, `CCA`, `ISSF` | cover sheet and rare types | not downloaded |
+
 **Storage:**
 Active: `C:\data\fondos\kiid\{ISIN}.pdf` · Retired: `C:\data\fondos\kiid_retired\YYYYMMDD\{ISIN}.pdf`
+DB factsheets (FND-0475, once the download step lands): active `C:\data\fondos\ficha_db\{ISIN}.pdf` (latest copy only) · retired `C:\data\fondos\ficha_db_retired\YYYYMMDD\{ISIN}.pdf` (never deleted)
 PDFs and `Raw_KIID_Text` (in `fund_kiid_metadata`) are **never deleted**.
 
 `kiid_lifecycle` table — one row per lifecycle period per ISIN:

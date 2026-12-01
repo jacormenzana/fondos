@@ -1,0 +1,64 @@
+# Share-class access: minimum investment, investor restriction, class designation (FND-0475)
+
+One page, rewritten in place (working method, root `AGENTS.md`). Ticket: `FND-0475`. Evidence: `out/audit/class_access/` (Phase A report and its CSV/JSON files, git-ignored).
+
+## Problem
+P1 recorded no minimum investment, no investor restriction and no share-class designation. So P3 can select a class the owner cannot buy at Deutsche Bank Spain (REQ-22, "cheapest **accessible** class"). On 2026-11-30, 10 of the 30 PRODUCTION classes had a DB minimum above 10,000.
+
+## Owner rulings
+- Cap 10,000, nominal in the minimum's own currency.
+- The DB minimum binds: no omnibus waiver is assumed.
+- P3 applies it as a hard filter.
+- Clean status alone never excludes, because DB sometimes offers the clean class directly.
+- The filter ships OFF. Switch-on is an owner order timed against R6 (`PREREG_P3_7`): after its verdict, or with a declared non-counted month.
+
+## Source: DB's monthly factsheet (catalogue `codSus = FMDB`)
+- Every active ISIN has an FMDB entry in `catalogo.xml` (EN and ES copies; Allfunds template). The header gives INITIAL / SUBSEQUENT with a currency or `SHRS`, the subscription fee DB applies, and a "classes registered in Spain" table of name, ISIN, currency, type, minimums and six fee columns.
+- DB's DIPC (`AIMA`) repeats the same Allfunds data and the CNMV memorandum (`MECO`) has no class data, so neither is an independent source.
+- The manager factsheet (`FGES`) and the prospectus (`LIIC` "Folleto Completo") are validation sources only.
+
+## Phase A result (2026-11-30, read-only): GO
+| Criterion | Result |
+|---|---|
+| Parse coverage ≥ 98% | 2,942 of 2,943 active ISINs (99.97%) |
+| ≥ 90% verdict agreement with independent documents | 12 hard classes by document: 11 agree under the KID tie-break rule; iShares D2 (LU1811365029) is a DB data error (prospectus Class D = USD 100,000, DB 5,000). KID cross-check 291/293; manager factsheets 439/440 same-class comparisons |
+| Zero false sub-fund links (30-factsheet sample) | 0. The class-table **name stem** (the text before the quoted class code) beats the official-name key, which splits 34 name couples (logged on FND-0444) |
+| Every disagreement explained | Yes: header vs row (44, 10 verdict-changing), KID vs DB (2), manager factsheet vs DB (16) |
+
+## Rules adopted from the evidence
+- **Values:** a hyphen or blank is unknown, and only a printed zero is 0. 938 classes print 0, mostly retail codes, and every source checked agrees.
+- **Duplicate own rows (found 2026-12-01, the root cause of most Phase A "header vs row" disagreements):** DB's class table lists the same ISIN more than once in 59 factsheets. The rows are either dealing-currency variants (HSBC Indian Equity AC: USD/EUR 5,000, SGD/PLN/GBP 50,000) or a second registration ("… ACC FR"). Phase A's parser kept the first row.
+  - The rule now looks first at rows in the currency DB's header states.
+  - Rows that agree are one row. A `-` duplicate is ignored. For share counts, the highest is kept.
+  - Rows that would give **different verdicts** are a `conflict` (unknown). The header was right in 2 of the 3 such cases (Tikehau SF €100, Amundi I 200,000) and wrong in 1 (Ostrum N: header 0, manager 500,000), so it does not settle them.
+  - Replay over the 2,942 cached texts: header vs row disagreements fall from 44 to 2; 4 conflicts remain (Tikehau SF, Amundi I FR0010830844, Ostrum N FR0014002LE9, one share-count case); no other verdict changes.
+- **Own row vs header:** a verdict-changing disagreement is a `conflict`, which makes the minimum unknown.
+- **KID tie-break:** an explicit KID minimum that gives a different verdict makes DB's minimum unknown. Universe-wide this catches exactly the 2 real DB errors found, Tikehau SF row and iShares D2.
+- **Unknown:** excluded only when the same sub-fund (same manager plus name stem) has an accessible class. Otherwise eligible and flagged.
+- **Expiry:** a factsheet older than 120 days keeps its last verdict (flagged stale), so expiry never re-admits an excluded class.
+- **FX:** nominal. The trailing-3-month rule differs on 2 classes only.
+- **Shares (`SHR`):** 234 classes, 209 of them at 1 share. DB's factsheet prints no price per share, so the value uses today's stored NAV as a flagged proxy; no NAV means unknown.
+- **Investor restriction:** recorded and reported, **not** filtered on. Of the 5 explicit KID hits, LU2471066774 is a clean-class condition ("institutional and retail advised by intermediaries"), and the other 4 are already excluded by their minimum or not eligible.
+- **Applied entry fee:** report only, 2 cases.
+
+## Impact (filter ON, 2026-11-30)
+- **Eligible pool:** 238 of 939 funds inaccessible. 81 families are lost with no accessible substitute.
+- **PRODUCTION:** 10 of 30 inaccessible.
+  - 7 have an accessible sibling; 3 of those are eligible today: Fundsmith T, DWS TFC, JPM VNAV D.
+  - The filter also removes the DWS FC + TFC double holding. The DWS prospectus independently reserves "F" classes for professional investors in Spain.
+- **Return cost:** not measured. It needs the full PIT ON vs OFF run, which is the owner's re-baseline before switch-on. The PIT run applies today's terms at every past date and reports its unknown share (classes retired in the past have no factsheet).
+
+## Build (Phase B, plan revision 3, owner-approved 2026-12-01)
+- **S1:** factsheet sync in the harvest. Active copies in `C:\data\fondos\ficha_db\`, retired ones in `C:\data\fondos\ficha_db_retired\YYYYMMDD\`; `FACTSHEET_SYNC_ENABLED`; refresh decided from the stored row, never from the file date.
+- **S2:** pure parser, `silver.fund_distributor_terms`, and a semantic canary on the 12 checked classes. One mismatch warns; two, or coverage below 98%, withhold the run's upsert.
+- **S3:** KID terms (`investor_restriction`, `kid_min_initial`, `kid_min_ccy`) written in the factsheet step, not in `pipeline.py`. `Not_Stated` means evaluated and none found; NULL means never evaluated; an informative value is never erased by `Not_Stated`.
+- **S4:** `shared/class_access.py`, one predicate (the effective verdict after the sibling rule) and one sibling search.
+  - Used read-only now: the report's access view and the promotion printout.
+  - Used as the P3 filter behind `P3_CLASS_ACCESS_ENABLED` (OFF), live and PIT.
+
+## Out of scope
+- An entry-fee rule.
+- Clean-class labelling.
+- A fee tie-break inside a family.
+- Prospectus or manager-factsheet parsing in production.
+- Repairing the official-name key (FND-0444).
