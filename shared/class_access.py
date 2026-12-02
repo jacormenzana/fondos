@@ -319,14 +319,28 @@ def access_view(conn, isins, run_date, cap: float, restriction_filter: bool = Fa
     return out
 
 
-def health_line(effective: dict, active, draft=()) -> str:
+def health_line(effective: dict, active, draft=(), failing=None) -> str:
     """The one-line `class_access_health` of a P3 build (report-only, never blocks): the active universe's verdicts and the DRAFT's classes that
-    cannot be bought. `active` = today's universe; `draft` = the DRAFT's ISINs. Pure."""
+    cannot be bought. `active` = today's universe; `draft` = the DRAFT's ISINs; `failing` = factsheet_failing() (None: store absent, not shown). Pure."""
     h = health_counts({i: v for i, v in effective.items() if i in active})
     bad = sorted(i for i in draft if i in effective and effective[i]["verdict"] != ACCESSIBLE)
     return (f"class_access_health (report-only) | active: accessible {h['accessible']}, inaccessible {h['inaccessible']}, unknown {h['unknown']} "
             f"(conflict {h['conflict']}, kid_disagrees {h['kid_disagrees']}), stale {h['stale']}, excluded with the filter ON {h['excluded']} | "
-            f"DRAFT: {len(bad)} of {len(tuple(draft))} not accessible" + (f" ({', '.join(bad)})" if bad else ""))
+            f"DRAFT: {len(bad)} of {len(tuple(draft))} not accessible" + (f" ({', '.join(bad)})" if bad else "")
+            + (f" | factsheet downloads failing {FAILING_RUNS}+ runs: {len(failing)}" + (f" ({', '.join(failing[:10])})" if failing else "")
+               if failing is not None else ""))
+
+
+FAILING_RUNS = 3                    # consecutive failed factsheet downloads from which the sync's report and class_access_health warn
+
+
+def factsheet_failing(conn, min_fails: int = FAILING_RUNS):
+    """Sorted ISINs whose factsheet download failed `min_fails` runs in a row (control.factsheet_sources, FND-0475 S1b); None while the store
+    is absent. Read-only."""
+    if not conn.execute("SELECT to_regclass('control.factsheet_sources') IS NOT NULL").fetchone()[0]:
+        return None
+    return [r[0] for r in conn.execute("SELECT isin FROM control.factsheet_sources WHERE distributor = %s AND status = 'NOT_FOUND'"
+                                       " AND fail_count >= %s ORDER BY isin", (DISTRIBUTOR_DB, min_fails)).fetchall()]
 
 
 def health_counts(effective: dict) -> dict:

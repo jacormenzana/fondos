@@ -81,13 +81,15 @@ def test_plan_from_state_one_case_per_rule():
     t = {i: ("EN", H.format(i)) for i in ids}
     sources = {"FRC": _src("FORCE_REFRESH", isin="FRC"), "RET": _src("RETIRED", isin="RET"), "HREF": _src(href="https://x/old"),
                "OLD": _src(days_ago=30, isin="OLD"), "NF": _src("NOT_FOUND", days_ago=2, isin="NF"), "EMP": _src("EMPTY_TEXT", isin="EMP"),
-               "WH": _src(isin="WH"), "CAN": _src(isin="CAN"), "SK": _src(isin="SK")}
+               "WH": _src(isin="WH"), "CAN": _src(isin="CAN"), "SK": _src(isin="SK"), "EMW": _src("EMPTY_TEXT", isin="EMW")}
+    t["EMW"] = ("EN", H.format("EMW"))
     seen = NOW - timedelta(days=1)
-    text_seen = {"WH": seen, "CAN": seen, "SK": seen, "EMP": seen}
-    terms_seen = {"WH": seen - timedelta(days=1), "CAN": seen, "SK": seen, "EMP": seen}   # WH: a withheld run left the text newer than its terms
+    text_seen = {"WH": seen, "CAN": seen, "SK": seen, "EMP": seen, "EMW": seen}
+    terms_seen = {"WH": seen - timedelta(days=1), "CAN": seen, "SK": seen, "EMP": seen,   # WH: a withheld run left the text newer than its terms
+                  "EMW": seen - timedelta(days=5)}                                         # EMW: an unreadable text never replaces its kept terms row
     plan = ft.plan_from_state(t, sources, text_seen, terms_seen, NOW, canary=frozenset({"CAN"}), days=30)
     assert plan == {"download_due": ["NF", "OLD"], "download_new": ["FRC", "HREF", "NEW", "RET"], "reparse": ["WH"], "check": ["CAN"],
-                    "skip": ["EMP", "SK"]}
+                    "skip": ["EMP", "EMW", "SK"]}
 
 
 def test_the_download_guard_counts_only_downloads_not_due_by_age():
@@ -100,3 +102,34 @@ def test_the_download_guard_counts_only_downloads_not_due_by_age():
 
 def test_extractor_version_names_both_libraries():
     assert ft.extractor_version("1.24.10", "0.11.4") == "s1b-1|pymupdf 1.24.10|pdfplumber 0.11.4"
+
+
+def test_stored_form_drops_nul_characters_and_keys_pages_by_number():
+    assert ft.stored_form(["a\x00b", None], {"2": "t\x00", 0: None}) == {"fast": ["ab", ""], "layout": {2: "t", 0: ""}}
+
+
+def test_a_failed_download_counts_and_keeps_the_stored_version():
+    old = {"status": "OK", "fail_count": 0, "pdf_sha256": "a" * 64}
+    s1 = ft.state_after_download(old, False, href="h2", now=NOW, reason="HTTP 404")
+    assert s1 == {"status": "NOT_FOUND", "doc_href": "h2", "pdf_sha256": None, "last_downloaded_at": None, "fail_count": 1, "fail_reason": "HTTP 404"}
+    s3 = ft.state_after_download({**old, **s1, "fail_count": 2}, False, href="h2", now=NOW, reason="x")
+    assert s3["fail_count"] == 3
+    ok = ft.state_after_download(s3, True, href="h2", now=NOW, sha="b" * 64)
+    assert (ok["status"], ok["fail_count"], ok["pdf_sha256"], ok["last_downloaded_at"]) == ("OK", 0, "b" * 64, NOW)
+    assert ft.state_after_download(None, True, href="h", now=NOW, sha="c" * 64, unreadable=True)["status"] == "EMPTY_TEXT"
+
+
+def test_seed_state_never_cancels_a_pending_download_or_a_retirement():
+    mtime = NOW - timedelta(days=2)
+    s = ft.seed_state(None, sha="a" * 64, unreadable=False, mtime=mtime, href="h")
+    assert (s["status"], s["pdf_sha256"], s["last_downloaded_at"], s["doc_href"]) == ("OK", "a" * 64, mtime, "h")
+    kept = ft.seed_state({"status": "EMPTY_TEXT", "doc_href": "old", "fail_count": 0}, sha="b" * 64, unreadable=False, mtime=mtime, href="h")
+    assert (kept["status"], kept["doc_href"], kept["last_downloaded_at"]) == ("OK", "old", None)
+    for status in ("NOT_FOUND", "FORCE_REFRESH", "RETIRED"):
+        assert ft.seed_state({"status": status}, sha="a" * 64, unreadable=False, mtime=mtime, href="h") is None
+
+
+def test_drift_is_checked_only_on_copies_that_are_the_stored_version():
+    stored = {"A": ("v1", "s1"), "B": ("v1", "s2"), "C": ("v2", "s3"), "D": ("v1", "s4")}
+    disk = {"A": "s1", "B": "s-newer-edition", "C": "s3"}
+    assert ft.drift_candidates(stored, disk, current="v2") == ["A"]

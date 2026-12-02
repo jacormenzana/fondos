@@ -92,8 +92,8 @@ def plan_from_state(targets: dict, sources: dict, text_seen: dict, terms_seen: d
             out["download_new"].append(isin)
         elif src["status"] == "NOT_FOUND" or src.get("last_downloaded_at") is None or now - src["last_downloaded_at"] >= timedelta(days=days):
             out["download_due"].append(isin)
-        elif isin in text_seen and (isin not in terms_seen or text_seen[isin] > terms_seen[isin] + tolerance):
-            out["reparse"].append(isin)
+        elif src["status"] != "EMPTY_TEXT" and isin in text_seen and (isin not in terms_seen or text_seen[isin] > terms_seen[isin] + tolerance):
+            out["reparse"].append(isin)          # EMPTY_TEXT excluded: its kept terms row is older by design, re-parsing it every run changes nothing
         elif isin in canary and isin in text_seen:
             out["check"].append(isin)
         else:
@@ -110,3 +110,41 @@ def mass_download_refused(plan: dict, n_targets: int, allow: bool) -> bool:
 def extractor_version(fitz_version: str, plumber_version: str, own: str = "s1b-1") -> str:
     """Our extraction version plus both library versions: a library upgrade shows as a new version (the canary texts are then re-checked). Pure."""
     return f"{own}|pymupdf {fitz_version}|pdfplumber {plumber_version}"
+
+
+def stored_form(fast_texts, layout_pages: dict) -> dict:
+    """The text as bronze.fund_factsheet_text stores it and the parser reads it: {"fast": [page text], "layout": {page: text}}, NUL characters
+    removed (jsonb refuses them). The parser always reads this form, so a parse from the database equals the parse at download. Pure."""
+    def clean(s):
+        return (s or "").replace("\x00", "")
+    return {"fast": [clean(t) for t in fast_texts], "layout": {int(p): clean(t) for p, t in layout_pages.items()}}
+
+
+def state_after_download(old, ok: bool, *, href: str, now, sha=None, unreadable: bool = False, reason=None) -> dict:
+    """The control.factsheet_sources row after one download attempt. Pure.
+    Failed: NOT_FOUND, fail_count + 1, the attempted href (so the next run retries it as due, not as new); sha and last_downloaded_at None
+    (the writer keeps the stored ones: P#1). Succeeded: EMPTY_TEXT when the text is unreadable, else OK; the failure count resets."""
+    if not ok:
+        return {"status": "NOT_FOUND", "doc_href": href, "pdf_sha256": None, "last_downloaded_at": None,
+                "fail_count": ((old or {}).get("fail_count") or 0) + 1, "fail_reason": (reason or "")[:500] or None}
+    return {"status": "EMPTY_TEXT" if unreadable else "OK", "doc_href": href, "pdf_sha256": sha, "last_downloaded_at": now,
+            "fail_count": 0, "fail_reason": None}
+
+
+def seed_state(old, *, sha: str, unreadable: bool, mtime, href: str):
+    """The state row after a disk copy is extracted with no download (the backfill, --reparse-local). Pure.
+    No row: seeded from the copy (its SHA, its file date as the download date). OK / EMPTY_TEXT: the copy's verdict and SHA, the stored href and
+    download date kept. NOT_FOUND / FORCE_REFRESH / RETIRED: None (unchanged: a disk copy never cancels a pending download or a retirement)."""
+    status = "EMPTY_TEXT" if unreadable else "OK"
+    if old is None:
+        return {"status": status, "doc_href": href, "pdf_sha256": sha, "last_downloaded_at": mtime, "fail_count": 0, "fail_reason": None}
+    if old.get("status") in ("OK", "EMPTY_TEXT"):
+        return {"status": status, "doc_href": old.get("doc_href") or href, "pdf_sha256": sha, "last_downloaded_at": None,
+                "fail_count": old.get("fail_count") or 0, "fail_reason": None}
+    return None
+
+
+def drift_candidates(stored: dict, disk_sha: dict, current: str) -> list:
+    """Extractor drift: the canary documents whose stored text was made by another extractor_version AND whose disk copy is the stored version
+    (same SHA), so a newer monthly edition not yet ingested never raises a false alert. `stored` {isin: (extractor_version, sha)}. Pure."""
+    return sorted(i for i, (ver, sha) in stored.items() if ver != current and disk_sha.get(i) == sha)

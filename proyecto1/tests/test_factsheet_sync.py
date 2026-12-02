@@ -22,7 +22,7 @@ def test_pick_documents_prefers_en_then_es_then_href():
     assert fs.pick_documents(rows) == {"A": ("EN", "h-en"), "B": ("ES", "h-es"), "C": (None, "a")}
 
 
-def test_plan_refresh_decides_from_the_stored_row_not_the_file_date():
+def test_plan_refresh_decides_from_the_stored_row_not_the_file_date():   # the rule while the document store is absent
     t = {i: ("EN", H.format(i)) for i in ("N1", "N2", "D1", "R1", "R3", "HR", "CK", "SK")}
     stored = {"D1": _row(30, isin="D1"), "R1": _row(29, isin="R1"), "R3": _row(5, isin="R3"),
               "HR": _row(1, href="https://x/old"), "CK": _row(3, isin="CK"), "SK": _row(3, isin="SK")}
@@ -77,7 +77,9 @@ def test_orphans_are_copies_no_longer_targeted():
 
 def test_cli_refuses_mixed_modes(capsys):
     import pytest
-    for argv in (["--dry-run", "--sync"], ["--reparse-local", "--sync"], ["--limit", "3"], ["--sync", "--limit", "-1"]):
+    for argv in (["--dry-run", "--sync"], ["--reparse-local", "--sync"], ["--limit", "3"], ["--sync", "--limit", "-1"],
+                 ["--reparse-stored", "--sync"], ["--reparse-stored", "--reparse-local"], ["--reparse-stored", "--retire-orphans"],
+                 ["--dry-run", "--reparse-stored"], ["--allow-mass-download"], ["--reparse-local", "--allow-mass-download"]):
         with pytest.raises(SystemExit) as e:
             fs.main(argv)
         assert e.value.code == 2

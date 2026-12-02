@@ -112,6 +112,8 @@ def test_health_line_names_the_draft_classes_that_cannot_be_bought():
                                  "R": ca.class_verdict(_t(50_000.0), _kid(), None, CAP, TODAY)}, {})
     line = ca.health_line(eff, active={"A", "I"}, draft=["A", "I"])
     assert "active: accessible 1, inaccessible 1, unknown 0" in line and line.endswith("DRAFT: 1 of 2 not accessible (I)")
+    assert ca.health_line(eff, {"A"}, ["A"], failing=["X", "Y"]).endswith("| factsheet downloads failing 3+ runs: 2 (X, Y)")   # FND-0475 S1b
+    assert ca.health_line(eff, {"A"}, ["A"], failing=[]).endswith("failing 3+ runs: 0")
 
 
 def test_the_scorer_applies_the_column_only_with_the_switch_on(monkeypatch):

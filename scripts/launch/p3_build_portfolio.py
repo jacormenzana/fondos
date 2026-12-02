@@ -176,7 +176,8 @@ def _class_access_health(conn, weights) -> None:
                 return
             eff = class_access.access_verdicts(conn, dt.date.today(), config.CLASS_ACCESS_MIN_CAP, config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)
             active = {r[0] for r in conn.execute("SELECT isin FROM fund_master WHERE in_current_universe = 1").fetchall()}
-        print(class_access.health_line(eff, active, sorted(weights)))
+            failing = class_access.factsheet_failing(conn)
+        print(class_access.health_line(eff, active, sorted(weights), failing))
     except Exception as exc:                                  # noqa: BLE001 -- a monitor reports; it never refuses a build
         print(f"AVISO: class_access_health not run ({type(exc).__name__}: {str(exc)[:160]})")
 

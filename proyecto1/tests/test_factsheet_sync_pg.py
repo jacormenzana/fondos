@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from proyecto1.harvest import factsheet_text as ft  # noqa: E402
 from proyecto1.harvest import p1_factsheet_sync as fs  # noqa: E402
 from shared import class_access as ca  # noqa: E402
 
@@ -65,23 +66,30 @@ def env(pg_conn, tmp_path, monkeypatch):
         pg_conn.execute("INSERT INTO bronze.db_document_catalogue (harvest_ts, gestora_label, cod_db, link_label, href, isin, cod_sus, idioma)"
                         " VALUES ('99991231_000000', 'G', %s, 'Ficha', %s, %s, 'FMDB', 'EN')", (f"C{isin}", f"https://x/{isin}", isin))
     texts = {PICTET: _pictet(), TIKEHAU: _tikehau(), OTHER: _other()}
-    calls = []
+    calls, extracted, failing = [], [], set()
 
     def fake_download(job):
         isin, href, folder = job
         calls.append(isin)
-        (folder / f"{isin}.pdf").write_bytes(b"%PDF fixture")
+        if isin in failing:
+            return isin, False, "HTTP 404"
+        (folder / f"{isin}.pdf").write_bytes(b"%PDF " + texts[isin].encode())      # the bytes follow the text: a new text is a new SHA
         return isin, True, ""
+
+    def fake_extract(path, isin):                                                 # S1b: extract_text(path, isin) -> both text layers
+        extracted.append(isin)
+        return ft.stored_form([texts[Path(path).stem]], {0: texts[Path(path).stem]})
 
     monkeypatch.setattr(fs, "_dirs", lambda: (tmp_path / "ficha_db", tmp_path / "ficha_db_retired"))
     monkeypatch.setattr(fs, "_download_one", fake_download)
-    monkeypatch.setattr(fs, "extract_text", lambda path, isin: texts[Path(path).stem])   # Slice A: extract_text(path, isin)
+    monkeypatch.setattr(fs, "extract_text", fake_extract)
     monkeypatch.setattr(fs, "LOG_DIR", tmp_path / "log")
-    return {"conn": _Txn(pg_conn), "texts": texts, "calls": calls, "dir": tmp_path / "ficha_db"}
+    return {"conn": _Txn(pg_conn), "texts": texts, "calls": calls, "extracted": extracted, "failing": failing, "dir": tmp_path / "ficha_db"}
 
 
 def _args(**kw):
-    return Namespace(**{"dry_run": False, "sync": False, "limit": None, "retire_orphans": False, "reparse_local": False, **kw})
+    return Namespace(**{"dry_run": False, "sync": False, "limit": None, "retire_orphans": False, "reparse_local": False, "reparse_stored": False,
+                        "allow_mass_download": False, **kw})
 
 
 def _terms(conn):
@@ -105,14 +113,22 @@ def test_sync_downloads_parses_and_stores(env):
     assert env["calls"] == [] and _terms(env["conn"]) == got
 
 
-def test_two_canary_mismatches_withhold_the_whole_upsert(env):
-    env["texts"][PICTET], env["texts"][TIKEHAU] = _pictet("20,000"), _tikehau(fr_row="100")   # a template change that misreads both
+def test_two_canary_mismatches_withhold_the_terms_but_keep_the_text(env, monkeypatch):
+    real = fs.parse_factsheet
+
+    def broken(text, isin, lang="EN", cap=None):                                  # a parser fault that misreads both canary documents
+        out = real(text, isin, lang, cap=cap)
+        return {**out, "min_initial": 1.0} if isin in (PICTET, TIKEHAU) else out
+
+    monkeypatch.setattr(fs, "parse_factsheet", broken)
     assert fs.run(_args(sync=True), env["conn"]) == fs.RC_WITHHELD
     assert _terms(env["conn"]) == {}
-    env["texts"][PICTET], env["texts"][TIKEHAU] = _pictet(), _tikehau()                     # the parser is fixed: the next run re-parses the copies
+    assert _texts(env["conn"]) == 3 and _states(env["conn"]) == {PICTET: "OK", TIKEHAU: "OK", OTHER: "OK"}   # text and state are never withheld
+    monkeypatch.setattr(fs, "parse_factsheet", real)                              # the parser is fixed: the next run re-parses from the database
     env["calls"].clear()
+    env["extracted"].clear()
     assert fs.run(_args(sync=True), env["conn"]) == fs.RC_OK
-    assert env["calls"] == [] and set(_terms(env["conn"])) == {PICTET, TIKEHAU, OTHER}
+    assert env["calls"] == [] and env["extracted"] == [] and set(_terms(env["conn"])) == {PICTET, TIKEHAU, OTHER}
 
 
 def test_one_mismatch_only_warns(env):
@@ -188,3 +204,116 @@ def test_retire_orphans_archives_untargeted_copies(env):
     assert fs.run(_args(retire_orphans=True), env["conn"]) == fs.RC_OK
     assert not (env["dir"] / "LU9999999999.pdf").exists()
     assert len(list((env["dir"].parent / "ficha_db_retired").glob("*/LU9999999999.pdf"))) == 1
+
+
+# --------------------------------------------------------------------------- S1b: the document store
+
+
+def _texts(conn):
+    return conn.execute("SELECT count(*) FROM bronze.fund_factsheet_text").fetchone()[0]
+
+
+def _states(conn):
+    return dict(conn.execute("SELECT isin, status FROM control.factsheet_sources").fetchall())
+
+
+def _state(conn, isin):
+    return tuple(conn.execute("SELECT status, fail_count, last_downloaded_at, pdf_sha256 FROM control.factsheet_sources WHERE isin = %s",
+                              (isin,)).fetchone())
+
+
+def test_store_then_reparse_stored_reads_no_pdf(env):
+    c = env["conn"]
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    got = _terms(c)
+    assert _texts(c) == 3 and _states(c) == {PICTET: "OK", TIKEHAU: "OK", OTHER: "OK"}
+    for p in env["dir"].glob("*.pdf"):
+        p.unlink()                                                                # no copy on disk: the parse can only come from the database
+    env["calls"].clear()
+    env["extracted"].clear()
+    assert fs.run(_args(reparse_stored=True), c) == fs.RC_OK
+    assert env["calls"] == [] and env["extracted"] == [] and _terms(c) == got
+
+
+def test_reparse_stored_needs_the_store(env):
+    env["conn"].execute("DROP TABLE bronze.fund_factsheet_text")
+    assert fs.run(_args(reparse_stored=True), env["conn"]) == fs.RC_USAGE
+
+
+def test_without_the_store_the_sync_keeps_the_earlier_rule(env):
+    env["conn"].execute("DROP TABLE control.factsheet_sources")
+    assert fs.run(_args(sync=True), env["conn"]) == fs.RC_OK
+    assert set(_terms(env["conn"])) == {PICTET, TIKEHAU, OTHER} and _texts(env["conn"]) == 0
+
+
+def test_the_first_run_backfills_the_store_from_the_disk_copies(env):
+    env["dir"].mkdir(parents=True)
+    for isin, text in env["texts"].items():
+        (env["dir"] / f"{isin}.pdf").write_bytes(b"%PDF " + text.encode())       # copies from before the store, no state row yet
+    assert fs.run(_args(sync=True), env["conn"]) == fs.RC_OK
+    assert env["calls"] == [] and sorted(env["extracted"]) == sorted(env["texts"])  # no HTTP: the copies seeded the state
+    assert _texts(env["conn"]) == 3 and _states(env["conn"]) == {PICTET: "OK", TIKEHAU: "OK", OTHER: "OK"}
+    assert set(_terms(env["conn"])) == {PICTET, TIKEHAU, OTHER}
+
+
+def test_same_sha_moves_only_the_dates_and_a_new_sha_is_a_new_text(env):
+    c = env["conn"]
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    c.execute("UPDATE control.factsheet_sources SET last_downloaded_at = last_downloaded_at - interval '40 days'")
+    c.commit()
+    before = _state(c, PICTET)
+    env["calls"].clear()
+    env["extracted"].clear()
+    env["texts"][OTHER] = _other().replace("11/20/2026", "12/20/2026")           # only OTHER has a new monthly edition
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    assert sorted(env["calls"]) == sorted([PICTET, TIKEHAU, OTHER]) and env["extracted"] == [OTHER]
+    after = _state(c, PICTET)
+    assert after[2] > before[2] and after[3] == before[3] and _texts(c) == 4
+    assert str(_terms(c)[OTHER]["as_of"]) == "2026-12-20"
+
+
+def test_failed_downloads_count_and_warn_from_three(env):
+    c = env["conn"]
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    kept = _terms(c)[OTHER]
+    env["failing"].add(OTHER)
+    c.execute("UPDATE control.factsheet_sources SET last_downloaded_at = last_downloaded_at - interval '40 days' WHERE isin = %s", (OTHER,))
+    c.commit()
+    for n in (1, 2, 3):                                                           # NOT_FOUND is retried on every run
+        assert fs.run(_args(sync=True), c) == fs.RC_OK
+        assert _state(c, OTHER)[:2] == ("NOT_FOUND", n)
+    assert ca.factsheet_failing(c) == [OTHER] and _terms(c)[OTHER] == kept     # the stored terms row stays
+    env["failing"].clear()
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    assert _state(c, OTHER)[:2] == ("OK", 0) and ca.factsheet_failing(c) == []
+
+
+def test_a_retired_isin_that_returns_is_downloaded_again(env):
+    c = env["conn"]
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    c.execute("UPDATE silver.fund_master SET in_current_universe = 0 WHERE isin = %s", (OTHER,))
+    c.commit()
+    assert fs.run(_args(retire_orphans=True), c) == fs.RC_OK
+    assert _states(c)[OTHER] == "RETIRED" and not (env["dir"] / f"{OTHER}.pdf").exists()
+    c.execute("UPDATE silver.fund_master SET in_current_universe = 1 WHERE isin = %s", (OTHER,))
+    c.commit()
+    env["calls"].clear()
+    assert fs.run(_args(sync=True, allow_mass_download=True), c) == fs.RC_OK   # 1 returning of 3 targets is above the guard's 10%
+    assert env["calls"] == [OTHER] and _states(c)[OTHER] == "OK"
+
+
+def test_the_download_guard_refuses_mass_downloads_not_due_by_age(env):
+    c = env["conn"]
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    c.execute("UPDATE bronze.db_document_catalogue SET href = href || '&v=2' WHERE isin = %s", (OTHER,))   # 1 of 3 hrefs changed: 33% > 10%
+    c.commit()
+    env["calls"].clear()
+    env["extracted"].clear()
+    assert fs.run(_args(sync=True), c) == fs.RC_REFUSED
+    assert env["calls"] == []
+    assert fs.run(_args(sync=True, allow_mass_download=True), c) == fs.RC_OK
+    assert env["calls"] == [OTHER] and env["extracted"] == []                  # same content behind the new href: nothing re-extracted
+    href = c.execute("SELECT doc_href FROM control.factsheet_sources WHERE isin = %s", (OTHER,)).fetchone()[0]
+    assert href.endswith("&v=2") and _states(c)[OTHER] == "OK"                # the state follows the catalogue
+    env["calls"].clear()
+    assert fs.run(_args(sync=True), c) == fs.RC_OK and env["calls"] == []      # and the next run plans nothing new
