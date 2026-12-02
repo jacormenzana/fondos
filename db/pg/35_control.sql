@@ -752,3 +752,36 @@ CREATE OR REPLACE VIEW control.v_p3_gate_bypass AS
   SELECT 'audit_finding'::text, detected_at, isin, evidence
     FROM control.audit_finding WHERE domain = 'p3_gate';
 -- END p3_gate_bypass
+
+-- -----------------------------------------------------------------------------
+-- control.factsheet_sources — FND-0475 S1b: the lifecycle state of each DB factsheet (one row per ISIN and distributor), the pattern of
+-- KIID_Status and control.nav_sources. proyecto1/harvest/p1_factsheet_sync.py decides the refresh from it (never from a file date):
+--   OK            the current version is extracted and stored (pdf_sha256 names it in bronze.fund_factsheet_text);
+--   FORCE_REFRESH download on the next run (set when an ISIN returns to the target set, or by hand);
+--   EMPTY_TEXT    the header page or the class-table page has no readable text (the stored terms row is kept);
+--   NOT_FOUND     the last download failed (fail_count counts the consecutive failures; retried on every run);
+--   RETIRED       the ISIN left the target set (`--retire-orphans`; its copy is archived, never deleted).
+-- NOT granted to superset_ro (BI stays off control). For a live database the block is run by scripts/mig/fondos/migrate_factsheet_document_store.py.
+-- -----------------------------------------------------------------------------
+-- BEGIN factsheet_sources
+CREATE TABLE IF NOT EXISTS control.factsheet_sources (
+    isin                varchar(12) NOT NULL,
+    distributor         text        NOT NULL CHECK (distributor IN ('DB')),
+    status              text        NOT NULL CHECK (status IN ('OK','FORCE_REFRESH','EMPTY_TEXT','NOT_FOUND','RETIRED')),
+    doc_href            text,
+    pdf_sha256          char(64)    CHECK (pdf_sha256 IS NULL OR pdf_sha256 ~ '^[0-9a-f]{64}$'),
+    last_downloaded_at  timestamptz,
+    last_checked_at     timestamptz NOT NULL DEFAULT now(),
+    fail_count          integer     NOT NULL DEFAULT 0 CHECK (fail_count >= 0),
+    fail_reason         text,
+
+    CONSTRAINT factsheet_sources_pkey PRIMARY KEY (isin, distributor)
+);
+CREATE INDEX IF NOT EXISTS ix_fss_status ON control.factsheet_sources (status);
+GRANT SELECT, INSERT, UPDATE, DELETE ON control.factsheet_sources TO fondos_app;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fondos_ro') THEN
+        EXECUTE 'GRANT SELECT ON control.factsheet_sources TO fondos_ro';
+    END IF;
+END $$;
+-- END factsheet_sources

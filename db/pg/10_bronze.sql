@@ -195,3 +195,39 @@ CREATE TABLE IF NOT EXISTS bronze.db_document_catalogue (
 
 CREATE INDEX IF NOT EXISTS ix_cat_isin ON bronze.db_document_catalogue (isin);
 CREATE INDEX IF NOT EXISTS ix_cat_codsus ON bronze.db_document_catalogue (cod_sus);
+
+-- -----------------------------------------------------------------------------
+-- bronze.fund_factsheet_text — FND-0475 S1b: the text of every version of DB's monthly factsheet (catalogue codSus FMDB), one row per PDF version
+-- (content-addressed: a republished PDF with the same date is a new row). Append-only raw data, written by proyecto1/harvest/p1_factsheet_sync.py
+-- in its own transaction before the canary, so a withheld run re-parses from here with no PDF read (`--reparse-stored`). as_of is the printed
+-- document date, set by the parse (NULL when it cannot be read). text_fast = PyMuPDF plain text of every page (the page choice; the later
+-- factsheet-fields package reads it); text_layout = pdfplumber's layout text of the chosen pages only, {"page": text} (what fmdb_parser reads).
+-- extractor_version names our extraction and both library versions, so a library upgrade is visible. NOT granted to superset_ro: BI stays off
+-- bronze and control (db/pg/00_roles_schemas.sql). Decision record: doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md.
+-- For a live database the block between the markers is run by scripts/mig/fondos/migrate_factsheet_document_store.py --apply (owner, dry run by default).
+-- -----------------------------------------------------------------------------
+-- BEGIN fund_factsheet_text
+CREATE TABLE IF NOT EXISTS bronze.fund_factsheet_text (
+    isin               varchar(12) NOT NULL,
+    distributor        text        NOT NULL CHECK (distributor IN ('DB')),
+    pdf_sha256         char(64)    NOT NULL CHECK (pdf_sha256 ~ '^[0-9a-f]{64}$'),
+    as_of              date,                       -- the printed document date (NULL: not readable)
+    downloaded_at      timestamptz NOT NULL,       -- the file's download time (its mtime for the backfill)
+    doc_href           text,                       -- the catalogue href, verbatim
+    doc_lang           text        CHECK (doc_lang IS NULL OR doc_lang IN ('EN','ES')),
+    page_count         integer     NOT NULL CHECK (page_count >= 0),
+    text_fast          jsonb       NOT NULL,       -- ["page 0 text", "page 1 text", ...]
+    text_layout        jsonb       NOT NULL,       -- {"0": "...", "2": "..."}
+    extractor_version  text        NOT NULL,
+    extracted_at       timestamptz NOT NULL DEFAULT now(),
+
+    CONSTRAINT fund_factsheet_text_pkey PRIMARY KEY (isin, distributor, pdf_sha256)
+);
+CREATE INDEX IF NOT EXISTS ix_fft_latest ON bronze.fund_factsheet_text (distributor, isin, downloaded_at DESC);
+GRANT SELECT, INSERT, UPDATE, DELETE ON bronze.fund_factsheet_text TO fondos_app;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fondos_ro') THEN
+        EXECUTE 'GRANT SELECT ON bronze.fund_factsheet_text TO fondos_ro';
+    END IF;
+END $$;
+-- END fund_factsheet_text
