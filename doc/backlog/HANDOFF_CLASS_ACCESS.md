@@ -4,62 +4,76 @@ Start the next session from this file.
 - Run the pre-flight first: `python scripts/gov/repo/preflight_check.py --mine <your files>`.
 - **Develop on Opus** (owner condition). Check `/model`: `.claude/settings.local.json` pins `opusplan`, which develops on Sonnet.
 - The decision record is `doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`. Rewrite it in place; never add amendment trails.
+- The approved plan (2026-12-02, consolidated after two assessment rounds) is the session plan file `start-from-handoff-class-acces-stateful-stardust-*.md` under `~/.claude/plans/`; its S1b section is the spec for the next slice.
 
-## First action: the owner's decision on the parse speed-up
-- **The problem:** a full refresh takes about 47 min, of which 6.4 min are downloads and 41 min are the pdfplumber parse (about 4.3 s per document). All 2,942 documents come due on the same day every 30 days, so every monthly harvest carries this step.
-- **Measured fix (read-only, 300 documents, 0 field differences, 2.1 s per document, about 18 min for a full refresh):** in `p1_factsheet_sync.extract_text`, PyMuPDF (`fitz`, already used in P1) reads every page's plain text and is used only to choose the pages. pdfplumber then reads only:
-  - page 0 (the header);
-  - the first page matching `CLASSES REGISTERED IN SPAIN|CLASES REGISTRADAS EN ESPA`;
-  - any later page that names an ISIN (`\b[A-Z]{2}[A-Z0-9]{9}\d\b`) other than the document's own (page 3 names only the own ISIN, in a footer).
-  - No table page found means all pages are read.
-  - Every factsheet sampled has 4 pages, with the header on page 0 and the table on page 2.
-- **Not an option:** plain PyMuPDF text, alone or position-sorted. It breaks the parser: header minimums are lost, and class rows are lost in about 1,394 documents.
-- **If the owner says yes:**
-  1. Validate on all 2,942 copies against the stored rows (read-only, about 18 min with 6 processes). Compare `min_initial`, `min_ccy`, `min_source`, `hdr_min`, `row_min`, `entry_applied_pct`, `class_code`, `name_stem`, `parse_status` and `as_of`; 0 differences is required.
-  2. Then implement it with a pure `pages_to_read(fast_texts, own_isin)` and tests, and commit.
-  3. The validation script lived in a session scratchpad (`hybrid_check.py`); rebuild it from this description.
-- **If the owner says no:** go straight to S4.
+## First action: S1b part 2b, wire the document store into the sync
+- **The owner's order (2026-12-02):** Slice A → S4 → S1b → S5 → the "factsheet fields" package. Slice A, S4 and S1b parts 1 and 2a are done.
+- **Built and committed, not wired:**
+  - the DDL: `bronze.fund_factsheet_text` (key `isin, distributor, pdf_sha256`; `as_of` nullable) and `control.factsheet_sources` (states `OK`, `FORCE_REFRESH`, `EMPTY_TEXT`, `NOT_FOUND`, `RETIRED`);
+  - the owner migration `scripts/mig/fondos/migrate_factsheet_document_store.py` (dry run by default; **not applied yet**);
+  - the pure decisions in `proyecto1/harvest/factsheet_text.py`: `plan_from_state`, `mass_download_refused`, `is_unreadable`, `pdf_sha256`, `extractor_version`.
+- **To build in `proyecto1/harvest/p1_factsheet_sync.py`:**
+  - **Graceful degradation:** while the two tables are absent, `--sync` and `--reparse-local` keep today's behaviour and log one `NORM` line. `--reparse-stored` exits `RC_USAGE` (2) with a message naming the migration.
+  - **Automatic backfill (no manual step, D-0):** when the tables exist but the state table is empty, the run first does the `--reparse-local` path. It seeds the state from the disk copies (their SHA) and `doc_href` from the stored terms rows, and stores the text (about 18 min, no HTTP).
+  - **Download:**
+    - compute the SHA; the same SHA moves `last_checked_at` and `last_downloaded_at` only;
+    - a new SHA is extracted (PyMuPDF on every page plus pdfplumber on the chosen pages; `extract_text` must also return both layers) and becomes a new text row;
+    - every PDF stays in `C:\data\fondos\ficha_db\`.
+  - **Write order:**
+    - text and state are written in their own transaction, never withheld;
+    - the terms upsert stays behind the canary;
+    - a withheld run is re-parsed from the database next time (the `reparse` list).
+  - **Transitions:**
+    - a failed download → `NOT_FOUND`, `fail_count` + 1; 3 or more failures warn in the report and in `class_access_health`;
+    - `is_unreadable` → `EMPTY_TEXT`, and the stored terms row is kept;
+    - `--retire-orphans` → `RETIRED`;
+    - an ISIN back in the targets → downloaded (`download_new`);
+    - a success → `OK`.
+  - **Download guard:** `mass_download_refused` → RC 4 unless `--allow-mass-download` (log the count).
+  - **Canary:**
+    - every run parses the 12 canary texts from bronze;
+    - every run compares the 12 stored silver rows with `CANARY`, even when nothing is written;
+    - a change of `extractor_version` re-extracts the canary PDFs, but only those whose disk SHA equals the stored SHA, and compares them with the stored text (a difference warns).
+  - **New mode `--reparse-stored`:** parses the latest stored text of every target. No PDF read; target under 1 min.
+  - **Log codes:** the next free `NORM`/`ERROR` numbers in `NORMAS_IMPLEMENTACION.md` §4.12. The sync uses `NORM-010/011/013/014` and `ERROR-004..007` today.
+- **Tests:**
+  - pure tests exist;
+  - **PG tests** (`proyecto1/tests/test_factsheet_sync_pg.py`, through `run_pg_tests.py --suite-files`; seed, then `c.commit()` before `run()`): store, then `--reparse-stored`; a withheld canary keeps the text, writes no terms, and the next run re-parses from the database; `RETIRED` → back → downloaded; `--reparse-stored` with the tables absent → RC 2; the download guard with and without the flag.
+  - **The sync's PG tests stub `extract_text(path, isin)`.** Update that stub if the signature changes (it broke once, fixed in `22ef42e`).
+- **Then, live:**
+  1. **[OWNER]** `python scripts/mig/fondos/migrate_factsheet_document_store.py --apply`.
+  2. **[AGENT]** The first sync run does the backfill. Acceptance:
+     - 2,942 `OK` state rows and 2,942 text rows;
+     - terms unchanged against the baseline (regenerate the baseline CSV first: the stored names changed on 12-02);
+     - canary 12 of 12;
+     - `--reparse-stored` under 1 min with identical terms;
+     - a dry-run plan with `download_new` = 0;
+     - measure the text table's size and add it to `artifact_retention.py`'s report.
 
-## State (2026-12-02, HEAD `c1c035c`, everything published by the watcher)
-- **Ticket FND-0475** is open: REQ / MEDIUM, close condition `tests_pass` (id 237), session `FND_20261201_DEV_CLASS_ACCESS`. Side-finding log lines are on FND-0444 (name-key splits) and FND-0438 (R6 timing).
-- **Commits:**
+## State (2026-12-02 22:20, HEAD `73e2288`)
+- **Ticket FND-0475:** IN_PROGRESS (REQ / MEDIUM, close condition `tests_pass` id 237).
+  - The collision pair with FND-0239 was decided NONE (adjudication 81): only a shared test file.
+- **Commits this session:**
 
   | Commit | Content |
   |---|---|
-  | `693f120` | parser |
-  | `f78d673` | storage and canary |
-  | `bd79962` | sync and harvest step 7 |
-  | `53986e2` | one 30-day cadence, no P3 read |
-  | `c2338e6` | KID terms |
-  | `5c89eea` | English word order for restrictions |
-  | `c1c035c` | handoff |
+  | `3caee31` | Slice A: pdfplumber reads only the chosen pages (`factsheet_text.pages_to_read`); 0 differences on 2,942; full refresh 47 → 18 min |
+  | `22ef42e` | the sync PG tests' stub of `extract_text` |
+  | `0b4a1a5` | S4: the predicate, the report column, the promotion printout, the `class_access_health` line, the P3 filter (OFF) live and PIT, and `class_access_switch_diff.py` (7 of 7 PASS) |
+  | `a6ffd61` | parser: a class name wrapped over three lines keeps its tail and class code (449 classes gain their code; 0 access-field differences) |
+  | `77a8991` | S1b part 1: the DDL and the owner migration |
+  | `73e2288` | S1b part 2a: the pure decisions |
 
-- **Live data (2026-12-01):** both migrations are applied. The first fill wrote 2,942 rows to `silver.fund_distributor_terms`.
-  - Rows: 2,938 `ok` and 4 conflicts (FR0010830844, FR0011088657, FR0014002LE9, LU2098119287).
-  - 671 rows are above the 10,000 cap.
-  - The canary matches 12 of 12 on the stored rows.
-- **KID terms in `fund_master`:**
-  - 6 restrictions: FR0013439478 and FR001400I0X7 Professional Only; LU1650589762, LU1750111533, LU2471066774 and LU0573573127 Institutional Only.
-  - 294 KID minimums.
-  - The steady-state re-run downloads nothing and parses only the 12 canary documents.
-- **Code map:**
-  - `proyecto1/harvest/fmdb_parser.py`: pure parser.
-  - `proyecto1/harvest/p1_factsheet_sync.py`: sync; modes `--dry-run` (default), `--sync [--limit N]`, `--retire-orphans`, `--reparse-local`; exit codes 0 / 1 / 2 / 3 (withheld by the canary) / 4.
-  - `proyecto1/core/kid_access_terms.py`: pure KID terms.
-  - `shared/class_access.py`: `load_latest_terms`, `terms_table_present`, `CANARY`, `canary_check`, `is_covered`.
-  - Migrations: `scripts/mig/fondos/migrate_fund_distributor_terms.py` and `migrate_fund_master_kid_access_terms.py`. Both DDL blocks live once, as marked blocks, in `db/pg/20_silver.sql`.
-  - Switches: `FACTSHEET_SYNC_ENABLED` ON, `FACTSHEET_REFRESH_DAYS = 30`, `CLASS_ACCESS_MIN_CAP = 10_000.0`.
-  - `P1_harvestFunds.bat` step 7: always runs after the gate; a warning only; `--retire-orphans` is passed through.
-- **Canary rule:** one mismatch warns. Two mismatches, or coverage below 98% on 50 or more documents, withhold the whole upsert. Coverage counts a document whose minimum statement was found, conflicts included.
-- **KID merge rule:**
-  - `Not_Stated` fills only a NULL and never erases a value.
-  - No text changes nothing.
-  - WRONG_DOC texts are never evaluated.
-  - The minimum and its unit move as a pair.
-  - The KID step runs in its own transaction, independent of the canary.
-- **Minor finding:** pdfplumber misses the printed date on 3 documents (IE00BLP5S460, LU0397155978, LU1046545411), so they carry `as_of_source='download'`. Not fixed.
-- **Evidence:** `out/audit/class_access/` (Phase A report and CSVs, git-ignored). The factsheet copies are in `C:\data\fondos\ficha_db\`; `--reparse-local` rebuilds the terms from them with no HTTP.
-- **Nothing touches P3 selection** while `P3_CLASS_ACCESS_ENABLED` is OFF.
+- **Live (2026-12-02):** `--reparse-local` with the fixed parser.
+  - 2,942 rows written; canary ok, coverage 2,942 of 2,942.
+  - 0 access-field differences against the frozen baseline `out/audit/class_access/baseline_20261202.csv`; 2,784 classes coded.
+  - **PRODUCTION:** 10 of 30 classes cannot be bought at DB; 7 of them have an accessible class of the same sub-fund (as Phase A).
+  - **Active universe:** 2,261 accessible, 674 inaccessible, 8 unknown.
+- **Sub-fund identity (revised 2026-12-02, in the decision record):**
+  - the class-table name stem of a row that carries a quoted class code; the manager is not part of the key;
+  - P1's `management_company` splits the same sub-fund in 42 of 533 coded groups, and `fund_family_id` bridges none of them;
+  - an uncoded stem never links.
+- **Not done in S4:** the report column was tested by its unit tests and the contract tests, not by generating a live report. The next `P3_generateReport.bat` shows it.
 
 ## Standing orders
 - **Owner rulings:**
@@ -68,62 +82,39 @@ Start the next session from this file.
   - hard filter;
   - clean status alone never excludes;
   - `FACTSHEET_SYNC_ENABLED` ON;
-  - one 30-day refresh for every document, with no P1 read of P2 or P3 (2026-12-01);
-  - restrictions read in both word orders, 6 hits (2026-12-01);
-  - the P3 filter stays OFF until the R6 verdict, after a full PIT ON-vs-OFF re-baseline.
-- **Investor restriction is recorded and reported, never filtered on** (`CLASS_ACCESS_RESTRICTION_FILTER_ENABLED` OFF). LU2471066774 is a clean-class condition.
-- **Do not touch** `proyecto1/core/pipeline.py`, `proyecto1/harvest/p1_kiid_sync.py` (import its helpers only) or `fund_characterizer.py`.
-- **Controls:**
-  - AST check after every Python edit; targeted tests; for PG changes, the related `*_pg` tests through `run_pg_tests.py`; policy scanners (`shared.delivery_receipt.POLICY_TESTS`) after the last edit.
-  - Commit with explicit paths (`git commit -F <file> -- <paths>`), with `Refs: FND-0475` and `Co-Authored-By` in the last paragraph.
-  - **One full receipt** at the package's last commit (`delivery_attest.py --scope full`, in the background, with a WSL keepalive), then `Closes: FND-0475`.
-- **Test trap (sync PG tests):** `run()` commits and rolls back, and the test proxy maps both onto an inner savepoint. Any seed or DDL a test makes after the fixture needs `c.commit()` before `run()`, or the sync's rollback silently undoes it.
-- **Bash heredocs halve backslashes:** write patch scripts with the Write tool.
-- **Backlog writes:** `FONDOS_ACTOR=agent:claude-opus-5-5` on every one.
+  - one 30-day refresh for every document, no P1 read of P2 or P3;
+  - restrictions read in both word orders, recorded and never filtered on (`CLASS_ACCESS_RESTRICTION_FILTER_ENABLED` OFF);
+  - **`P3_CLASS_ACCESS_ENABLED` OFF until the R6 verdict, after a full PIT ON-vs-OFF re-baseline.**
+  - The factsheet fields that the KIID or P2 already give are audit only; the breakdowns and AUM are stored; no `fund_master` write.
 - **Never:**
+  - grant `superset_ro` on bronze or control;
   - read the R6 forward-shadow comparison fields;
   - print DSN passwords;
-  - touch `SKILL.md` (another session's file).
-- **The owner applies DDL.** The agent ships each migration with a dry-run default and registers it in `shared/owner_vault.OWNER_TOOLS`.
+  - touch `SKILL.md`, `pipeline.py`, `p1_kiid_sync.py` (import its helpers only) or `fund_characterizer.py`.
+- **Controls:**
+  - AST check after every edit;
+  - the targeted tests **and the related `*_pg` tests before every commit** (`run_pg_tests.py --suite-files plan.json`; pytest arguments cannot be combined with `--suite-files`);
+  - the policy scanners after the last edit;
+  - `sync_agents_md.py --write` when a switch is added;
+  - commits with explicit paths, `Refs: FND-0475` and `Co-Authored-By` in the last paragraph;
+  - `FONDOS_ACTOR=agent:claude-opus-5-5` on backlog writes;
+  - one full receipt at the package's last commit, then `Closes: FND-0475`.
 
 ## Next slices
-1. **S4, the predicate and its two uses** (`shared/class_access.py`). Read `ANALISIS_CLASE_ACCESO_MINIMO.md` "Rules adopted from the evidence" first.
-   - `access_verdicts(conn, run_date)` returns the effective verdict after the sibling rule.
-     - Order: restriction (switch OFF), then minimum vs cap, then the KID tie-break.
-     - **Sibling rule:** an unknown is excluded only when the same sub-fund (same manager plus name stem) has an accessible class.
-     - **Shares:** `SHR` is valued at today's stored NAV, as a flagged proxy.
-     - **Stale:** a factsheet older than 120 days keeps its last verdict (flagged).
-     - **FX:** nominal.
-   - `best_accessible_sibling`.
-   - The read-only access view in `monthly_report.py` (`1_Cartera`) and in the `p3_promote_scenario.py` printout.
-   - The P3 filter behind `P3_CLASS_ACCESS_ENABLED` (OFF), at three places, live and PIT:
-     - `fund_scorer.py`: the frame around line 418;
-     - `fund_scorer.py`: `check_hard_filters`, around line 817;
-     - `pit_inputs.load_attributes`, around line 74.
-   - The `class_access_health` line, and `scripts/audit/p3/class_access_switch_diff.py`.
+1. **S1b part 2b** (above), then the owner's DDL and the backfill acceptance.
 2. **S5, close:**
-   - Docs:
-     - `SCHEMA_REFERENCE.md` (the table and the 3 `fund_master` columns);
-     - `MODELO_SEMANTICO.md` (the `Not_Stated` vs NULL semantics; the per-document row replacing itself while `empty_text` never replaces);
-     - `NORMAS_IMPLEMENTACION.md` §4.12, the log codes of `p1_factsheet_sync.py`: `NORM-010`, `NORM-011`, `NORM-013`, `NORM-014` and `ERROR-004..007`;
-     - the retention entry for `proyecto1/log/factsheet_sync_report_*.json`;
-     - pointers in the root and `proyecto3/AGENTS.md`.
-   - `sync_agents_md.py --write`, the full receipt, then `Closes: FND-0475`.
+   - **Docs:**
+     - `SCHEMA_REFERENCE.md`: `fund_distributor_terms`, the 3 `fund_master` columns, the two store tables;
+     - `MODELO_SEMANTICO.md`: `Not_Stated` vs NULL; the per-document row; `empty_text` never replaces;
+     - `NORMAS_IMPLEMENTACION.md` §4.12: every log code;
+     - the retention entries (`factsheet_sync_report_*.json`, the text table);
+     - `proyecto1/AGENTS.md`: the factsheet state machine next to `KIID_Status`;
+     - pointers in the root `AGENTS.md` and `proyecto3/AGENTS.md`: the access filter (OFF) next to WRONG_DOC.
+   - Then `sync_agents_md.py --write`, **one full receipt** (`delivery_attest.py --scope full`, in the background, with a WSL keepalive), and `Closes: FND-0475`.
+3. **The factsheet-fields package:**
+   - run `backlog_links.py --new` first, then open one REQ ticket;
+   - Phase A, read-only, on the stored text;
+   - the scope is in the plan file and in the decision record's "Next package".
 
 ## Canary: what DB prints for the 12 hand-checked classes (parse fidelity, not truth)
-| ISIN | Expected `min_initial` / `min_ccy` / `min_source` |
-|---|---|
-| LU0690374029 Fundsmith I | 5,000,000 EUR own_row |
-| LU0690375182 Fundsmith T | 2,000 EUR own_row |
-| IE00B8JDQ960 PIMCO Income I | 5,000,000 USD own_row |
-| IE00B8N0MW85 PIMCO Income E | 1,000 USD own_row |
-| LU0474963815 Pictet ST MM EUR J | 50,000,000 EUR own_row |
-| LU1663960265 DWS TFC | 0 EUR own_row |
-| FR0000989626 Groupama Trésorerie IC | 0 EUR own_row |
-| LU0572586674 Alken AR Europe I | 0 EUR own_row |
-| LU1761538575 MFS Prudent Capital W1 | 0 EUR own_row |
-| LU1331971769 Eleva AR Europe A1 | 1 SHR own_row |
-| LU2098119287 Tikehau SF | None, conflict |
-| LU1811365029 iShares EM Gov Bond D2 | 5,000 USD own_row (a DB data error; the KID tie-break makes it unknown) |
-
-Frozen in `shared/class_access.CANARY`. The sync parses these 12 documents on every run, so the canary is never `not_checked` in normal operation.
+Frozen in `shared/class_access.CANARY`; confirmed again on 2026-12-02 against the stored rows (12 of 12).
