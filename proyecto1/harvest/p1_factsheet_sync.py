@@ -243,17 +243,24 @@ def download(jobs: list, folder: Path) -> tuple:
     return done, failed
 
 
-def extract_text(path: Path) -> str:
+def extract_text(path: Path, isin: str) -> str:
+    """The text fmdb_parser reads: PyMuPDF's plain text of every page chooses the pages (factsheet_text.pages_to_read), and pdfplumber's layout
+    text is read only on those (about 2.1 s per document instead of 4.3 s; 0 field differences on the 2,942 copies, 2026-12-02)."""
+    import fitz                                    # PyMuPDF, already used by proyecto1/core (dla_extractor, dla2_ocr_fallback)
     import pdfplumber
+    from proyecto1.harvest.factsheet_text import layout_text, pages_to_read
+    with fitz.open(str(path)) as doc:
+        fast = [page.get_text() for page in doc]
+    pages = pages_to_read(fast, isin)
     with pdfplumber.open(str(path)) as pdf:
-        return "\n".join((page.extract_text() or "") for page in pdf.pages)
+        return layout_text({i: pdf.pages[i].extract_text() for i in pages})
 
 
 def _parse_one(job) -> dict:
     """(isin, path, lang, cap) -> parse_factsheet result; an unreadable PDF is empty_text with the reason (never raises)."""
     isin, path, lang, cap = job
     try:
-        text = extract_text(Path(path))
+        text = extract_text(Path(path), isin)
     except Exception as exc:
         return {"isin": isin, "parse_status": "empty_text", "reasons": [f"extract_error {type(exc).__name__}"], "min_source": None}
     return parse_factsheet(text, isin, lang or "EN", cap=cap)

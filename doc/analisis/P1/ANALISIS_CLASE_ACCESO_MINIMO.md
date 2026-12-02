@@ -48,7 +48,7 @@ P1 recorded no minimum investment, no investor restriction and no share-class de
   - The filter also removes the DWS FC + TFC double holding. The DWS prospectus independently reserves "F" classes for professional investors in Spain.
 - **Return cost:** not measured. It needs the full PIT ON vs OFF run, which is the owner's re-baseline before switch-on. The PIT run applies today's terms at every past date and reports its unknown share (classes retired in the past have no factsheet).
 
-## Build (Phase B, plan revision 3, owner-approved 2026-12-01)
+## Build (Phase B, owner-approved 2026-12-01; order revised 2026-12-02: S1–S3, Slice A, S4, S1b, S5)
 - **S1:** factsheet sync in the harvest. Active copies in `C:\data\fondos\ficha_db\`, retired ones in `C:\data\fondos\ficha_db_retired\YYYYMMDD\`; `FACTSHEET_SYNC_ENABLED`; refresh decided from the stored row, never from the file date.
 - **S2:** pure parser, `silver.fund_distributor_terms`, and a semantic canary on the 12 checked classes. One mismatch warns; two, or coverage below 98%, withhold the run's upsert.
   - The table keeps one row per document date. Its DDL is a single block in `db/pg/20_silver.sql`.
@@ -57,9 +57,24 @@ P1 recorded no minimum investment, no investor restriction and no share-class de
 - **S3:** KID terms (`investor_restriction`, `kid_min_initial`, `kid_min_ccy`) written in the factsheet step, not in `pipeline.py`. `Not_Stated` means evaluated and none found; NULL means never evaluated; an informative value is never erased by `Not_Stated`.
   - Built 2026-12-01 with the Phase A rules verbatim: the replay reproduces the 5 restrictions and 294 of 294 KID minimums.
   - Owner ruling 2026-12-01: the English word order ("institutional investors") is read too. That adds exactly LU0573573127, so there are 6 restriction hits, still report-only.
+- **Slice A, page selection (2026-12-02):** a full refresh spent 41 of its 47 min in pdfplumber (about 4.3 s per document). PyMuPDF now reads every page's plain text (0.09 s) only to choose the pages, and pdfplumber reads only those: page 0, the class-table page, and any later page naming another ISIN (`proyecto1/harvest/factsheet_text.py`).
+  - PyMuPDF's plain text alone is not an option: header minimums are lost, and class rows are lost in about 1,394 documents.
+  - Gate (2026-12-02, read-only, against a frozen baseline of the 2,942 stored rows): **0 differences** on every access field. All 2,942 documents read pages 0 and 2 only; 2.1 s per document, so a full refresh drops from about 47 to about 18 min.
 - **S4:** `shared/class_access.py`, one predicate (the effective verdict after the sibling rule) and one sibling search.
   - Used read-only now: the report's access view and the promotion printout.
   - Used as the P3 filter behind `P3_CLASS_ACCESS_ENABLED` (OFF), live and PIT.
+- **S1b, the factsheet document store (after S4, the owner's approach of 2026-12-02: factsheets managed like KIIDs):**
+  - `bronze.fund_factsheet_text`: append-only, one row per PDF version, key `(isin, distributor, pdf_sha256)`. It keeps PyMuPDF's text of every page and pdfplumber's text of the chosen pages, with the library versions. `as_of` may be NULL.
+  - `control.factsheet_sources`: one state row per document (`OK`, `FORCE_REFRESH`, `EMPTY_TEXT`, `NOT_FOUND`, `RETIRED`), the pattern of `KIID_Status` and `control.nav_sources`. The refresh is decided from it; the file date no longer counts.
+  - What only the store gives: the state machine, the exact text behind each terms row, and no re-extraction of an unchanged PDF (same SHA). The speed gain comes from Slice A, not from the store.
+  - Guards: downloads not due by age above 10% of targets are refused (`--allow-mass-download` overrides); a change of library versions re-checks the 12 canary texts (only where the disk copy is the stored version); `EMPTY_TEXT` judges page 0 and the class-table page, not the glossary page.
+  - Every PDF stays on disk (`ficha_db\`); the code degrades to Slice A behaviour until the owner applies the DDL.
+  - Grants: `fondos_app` and `fondos_ro`; not `superset_ro`, which stays off bronze and control by design.
+
+## Next package: the other factsheet fields (owner ruling 2026-12-02)
+- The factsheet also prints the share type, inception, currency, holding horizon, risk level, complexity, AUM, management and OGC fees, 3-year statistics (volatility, Sharpe, drawdown, correlation, beta, alpha, TE, IR), the top 10 holdings, and five breakdowns (asset, geography, sector, credit quality, currency). Coverage on 2026-12-02: header and statistics 100%, breakdowns 91–94%, top 10 90%.
+- Fields the KIID or P2 already provide are **audit only**: a disagreement is a DQ flag, never an overwrite. The breakdowns and AUM are stored as new data. Any use in classification needs an old-vs-new measurement first.
+- Phase A (read-only, on the stored text) measures coverage and agreement per field before anything is built.
 
 ## Out of scope
 - An entry-fee rule.
