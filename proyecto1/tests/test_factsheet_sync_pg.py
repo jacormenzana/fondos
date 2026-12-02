@@ -75,7 +75,7 @@ def env(pg_conn, tmp_path, monkeypatch):
 
     monkeypatch.setattr(fs, "_dirs", lambda: (tmp_path / "ficha_db", tmp_path / "ficha_db_retired"))
     monkeypatch.setattr(fs, "_download_one", fake_download)
-    monkeypatch.setattr(fs, "extract_text", lambda path: texts[Path(path).stem])
+    monkeypatch.setattr(fs, "extract_text", lambda path, isin: texts[Path(path).stem])   # Slice A: extract_text(path, isin)
     monkeypatch.setattr(fs, "LOG_DIR", tmp_path / "log")
     return {"conn": _Txn(pg_conn), "texts": texts, "calls": calls, "dir": tmp_path / "ficha_db"}
 
