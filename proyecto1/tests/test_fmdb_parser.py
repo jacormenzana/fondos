@@ -139,3 +139,24 @@ def test_name_stem_and_class_code():
     assert name_stem('ISHARES EURO GOVT BD INDEX (IE) "D" (EUR) ACC') == "ISHARES EURO GOVT BD INDEX"
     assert name_stem("") is None
     assert class_code('FUNDSMITH EQUITY FUND "T" (EUR) ACC') == "T" and class_code("NO CODE HERE") is None
+
+
+def test_a_name_wrapped_over_three_lines_keeps_its_tail_and_class_code():
+    rows = ('MORGAN STANLEY INVESTMENT FUNDS GLOBAL\nLU0360612351 USD Income 0 0 - - - 0.86% 0.00% 0.00%\nBRANDS "ZX" (USD) INC\n'
+            'MORGAN STANLEY INVESTMENT FUNDS GLOBAL\nLU0119620176 USD Accumulation 0 0 - - - 0.86% 0.00% 0.00%\nBRANDS "I" (USD) ACC\n'
+            'DWS INVEST II GLOBAL EQUITY HIGH CONVICTION\nLU0826453069 EUR Accumulation 2,000,000 0 - - - 0.86% 0.00% 0.00%\n"FC" (EUR) ACC')
+    doc = _doc('MORGAN STANLEY INVESTMENT FUNDS GLOBAL BRANDS "I" (USD) ACC LU0119620176 11/11/2026', "INITIAL 0 USD\nSUBSEQUENT 0 USD", rows)
+    r = parse_factsheet(doc, "LU0119620176", "EN", cap=CAP)
+    assert (r["class_code"], r["name_stem"]) == ("I", "MORGAN STANLEY INVESTMENT FUNDS GLOBAL BRANDS")
+    assert [x["name_src"] for x in r["class_table"]] == ["previous_line+next_line"] * 3
+    d = parse_factsheet(doc.replace("LU0119620176 11/11", "LU0826453069 11/11"), "LU0826453069", "EN", cap=CAP)
+    assert (d["class_code"], d["name_stem"]) == ("FC", "DWS INVEST II GLOBAL EQUITY HIGH CONVICTION")   # (its minimum: a conflict with this header, by design)
+
+
+def test_the_next_rows_head_is_never_taken_as_a_tail():
+    rows = ('ALPHA GLOBAL FUND (EUR) ACC\nLU0000000018 EUR Accumulation 0 0 - - - 1.00% 0.00% 0.00%\n'
+            'BETA FUND "R" (EUR) ACC\nLU0000000026 EUR Accumulation 0 0 - - - 1.00% 0.00% 0.00%')
+    doc = _doc('ALPHA GLOBAL FUND (EUR) ACC LU0000000018 11/11/2026', "INITIAL 0 EUR\nSUBSEQUENT 0 EUR", rows)
+    r = parse_factsheet(doc, "LU0000000018", "EN", cap=CAP)
+    assert r["class_code"] is None and r["name_stem"] == "ALPHA GLOBAL FUND"
+    assert [x["name_src"] for x in r["class_table"]] == ["previous_line", "previous_line"]

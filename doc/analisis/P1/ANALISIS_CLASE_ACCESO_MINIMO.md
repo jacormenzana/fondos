@@ -34,7 +34,11 @@ P1 recorded no minimum investment, no investor restriction and no share-class de
   - Replay over the 2,942 cached texts: header vs row disagreements fall from 44 to 2; 4 conflicts remain (Tikehau SF, Amundi I FR0010830844, Ostrum N FR0014002LE9, one share-count case); no other verdict changes.
 - **Own row vs header:** a verdict-changing disagreement is a `conflict`, which makes the minimum unknown.
 - **KID tie-break:** an explicit KID minimum that gives a different verdict makes DB's minimum unknown. Universe-wide this catches exactly the 2 real DB errors found, Tikehau SF row and iShares D2.
-- **Unknown:** excluded only when the same sub-fund (same manager plus name stem) has an accessible class. Otherwise eligible and flagged.
+- **Unknown:** excluded only when the same sub-fund has an accessible class in today's universe. Otherwise eligible and flagged.
+- **Sub-fund identity (revised 2026-12-02, measured on the 2,942 active classes):** the class-table name stem, **only when the row carries a quoted class code**. The manager is no longer part of the key.
+  - P1's `management_company` names the same sub-fund with different legal entities in 42 of 533 coded groups (JPM EUR Standard Money Market VNAV: "JPMORGAN FUNDS" / "JPMORGAN LIQUIDITY FUNDS"), so manager plus stem missed a real sibling of a PRODUCTION class. P1's `fund_family_id` bridges none of those splits.
+  - A stem without a code can be a wrapped fragment: "MORGAN STANLEY INVESTMENT FUNDS GLOBAL" grouped Global Brands, Opportunity, Insight and Quality. Such a stem never links, which is the conservative direction.
+  - The root cause is in the parser: long names print over three lines (head, the ISIN line, a tail with the quoted code), and the tail was dropped. The parser now joins the tail. The 30-factsheet Phase A sample had not shown it. Replay over the 2,942 texts: 0 access-field differences; 449 classes gain their class code (2,784 coded in all); the Morgan Stanley sub-funds separate; the 14 new manager-split groups are again one sub-fund each.
 - **Expiry:** a factsheet older than 120 days keeps its last verdict (flagged stale), so expiry never re-admits an excluded class.
 - **FX:** nominal. The trailing-3-month rule differs on 2 classes only.
 - **Shares (`SHR`):** 234 classes, 209 of them at 1 share. DB's factsheet prints no price per share, so the value uses today's stored NAV as a flagged proxy; no NAV means unknown.

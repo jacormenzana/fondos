@@ -111,6 +111,21 @@ def _crosses(a: float, b: float, cap: Optional[float], unit: Optional[str]) -> b
     return (a > cap) != (b > cap)
 
 
+_ROW_LINE = re.compile(r"^.*?\b" + ISIN_RX + r"\s+" + CCY_RX + r"\s+[A-Za-z]+\s")
+
+
+def _wrapped_tail(body: str, end: int) -> Optional[str]:
+    """The line after an ISIN row when it is the TAIL of that row's wrapped class name (2026-12-02: long names print as head / ISIN line / tail,
+    e.g. 'MORGAN STANLEY INVESTMENT FUNDS GLOBAL' / 'LU0360612351 USD Income ...' / 'BRANDS "ZX" (USD) INC'). A tail carries the quoted class code,
+    names no ISIN, and is NOT followed by an ISIN row (then it would be the next row's head, the two-line layout). None otherwise. Pure."""
+    rest = body[end:].lstrip("\n").split("\n", 2)
+    cand = rest[0].strip() if rest else ""
+    after = rest[1] if len(rest) > 1 else ""
+    if not cand or re.search(ISIN_RX, cand) or not _QUOTED_CODE.search(cand) or _ROW_LINE.match(after):
+        return None
+    return cand
+
+
 def _table_rows(body: str, lang: str) -> list:
     rows = []
     for r in _ROW.finditer(body):
@@ -123,6 +138,10 @@ def _table_rows(body: str, lang: str) -> list:
                 name, name_src = prev, "previous_line"
             else:
                 name_src = "missing"
+        if name and not _QUOTED_CODE.search(name):     # ... and its tail (with the class code) onto the line below
+            tail = _wrapped_tail(body, r.end())
+            if tail:
+                name, name_src = f"{name} {tail}", name_src + "+next_line"
         six = len(fv) == 6
         rows.append({"isin": r.group("isin"), "name": name, "name_src": name_src, "ccy": r.group("ccy"), "type": r.group("type"),
                      "min": parse_number(r.group("min"), lang), "sub": parse_number(r.group("sub"), lang), "n_fee_cols": len(fees),
