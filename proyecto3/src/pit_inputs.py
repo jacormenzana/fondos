@@ -76,6 +76,13 @@ def load_attributes(conn: "psycopg.Connection", isins: "list | None" = None) -> 
         # this frame. Only with the switch ON: OFF the frame is exactly what it was. KIID_Status has no history: today's status at every date.
         reasons = wrong_doc_reasons(conn)
         df["doc_status_reason"] = pd.Series([reasons.get(i) for i in df.index], index=df.index, dtype=object)
+    if _config.P3_CLASS_ACCESS_ENABLED:
+        # FND-0475 S4: the same predicate as the live scorer; part of the score cache key (the scorer reads the column), only with the switch ON.
+        # Today's terms at every date (no factsheet history before 2026-12-01; a class retired earlier has no terms and stays eligible, flagged unknown).
+        from datetime import date
+        from shared.class_access import access_reasons
+        acc = access_reasons(conn, date.today(), _config.CLASS_ACCESS_MIN_CAP, _config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)
+        df["class_access_reason"] = pd.Series([acc.get(i) for i in df.index], index=df.index, dtype=object)
     return df
 
 

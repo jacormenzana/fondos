@@ -193,6 +193,8 @@ def pit_scores(
         frame.index.name = "isin"
         if "doc_status_reason" in attrs.columns:                # FND-0323 D1: present only when the switch was ON at load time
             frame["doc_status_reason"] = attrs.loc[isins, "doc_status_reason"]
+        if "class_access_reason" in attrs.columns:              # FND-0475 S4: likewise, only with P3_CLASS_ACCESS_ENABLED ON at load time
+            frame["class_access_reason"] = attrs.loc[isins, "class_access_reason"]
         for name, s in snaps.items():
             frame[name] = s.iloc[i].reindex(isins)
         if momentum is not None and t in momentum.index:

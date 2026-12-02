@@ -126,6 +126,7 @@ def main(scenario_id: str | None = None, dry_run: bool = False, allow_stale: boo
           + f"Liquidez estructural declarada: {cash:.1%} (tope de promocion {MAX_PORTFOLIO_CASH_WEIGHT:.0%})"
           + (" -- el escenario NO sera promovible" if cash > MAX_PORTFOLIO_CASH_WEIGHT else ""))
     _selection_health(conn, scores, portfolio, reg)
+    _class_access_health(conn, weights)
     if not dry_run:
         print(f"Escenario '{scenario_id}' creado como DRAFT. No se promueve solo: p3_promote_scenario.py {scenario_id}")
         _hysteresis_shadow(conn, builder, reg, scenario_id, portfolio)
@@ -162,6 +163,22 @@ def _selection_health(conn, scores, portfolio, reg) -> None:
             print(line)
     except Exception as exc:                                  # noqa: BLE001 -- the monitors report; they never refuse a build
         print(f"AVISO: selection_health not run ({type(exc).__name__}: {str(exc)[:160]})")
+
+
+def _class_access_health(conn, weights) -> None:
+    """FND-0475 S4: the class_access_health line (report-only). Fail-soft and in its own savepoint, like _selection_health: it can never change the DRAFT,
+    the RC or a gate. Silent before the FND-0475 migrations."""
+    try:
+        import datetime as dt
+        from shared import class_access, config
+        with conn.transaction():
+            if not class_access.inputs_present(conn):
+                return
+            eff = class_access.access_verdicts(conn, dt.date.today(), config.CLASS_ACCESS_MIN_CAP, config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)
+            active = {r[0] for r in conn.execute("SELECT isin FROM fund_master WHERE in_current_universe = 1").fetchall()}
+        print(class_access.health_line(eff, active, sorted(weights)))
+    except Exception as exc:                                  # noqa: BLE001 -- a monitor reports; it never refuses a build
+        print(f"AVISO: class_access_health not run ({type(exc).__name__}: {str(exc)[:160]})")
 
 
 def _hysteresis_shadow(conn, builder, reg, scenario_id, portfolio) -> None:

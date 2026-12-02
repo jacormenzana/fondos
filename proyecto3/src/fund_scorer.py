@@ -429,6 +429,10 @@ def load_fund_metrics_for_scoring(
         from shared.data_hold import hold_reasons
         holds = hold_reasons(_shared_config.P3_DATA_HOLDS, date.today())
         out["data_hold_reason"] = pd.Series([holds.get(i) for i in out.index], index=out.index, dtype=object)
+    if _shared_config.P3_CLASS_ACCESS_ENABLED:                   # FND-0475 S4 (ships OFF): a class the owner cannot buy at DB; OFF = no extra query, no extra column
+        from shared.class_access import access_reasons
+        acc = access_reasons(conn, date.today(), _shared_config.CLASS_ACCESS_MIN_CAP, _shared_config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)
+        out["class_access_reason"] = pd.Series([acc.get(i) for i in out.index], index=out.index, dtype=object)
     return out
 
 
@@ -818,6 +822,10 @@ def check_hard_filters(
         doc = row.get("doc_status_reason")
         if isinstance(doc, str) and doc:
             return doc
+    if _shared_config.P3_CLASS_ACCESS_ENABLED:                    # FND-0475 S4: the class cannot be bought at DB (shared/class_access.py); an absent column or None never excludes
+        access = row.get("class_access_reason")
+        if isinstance(access, str) and access:
+            return access
     if _shared_config.P3_DATA_HOLD_ENABLED:                       # a fund under human review (shared/data_hold.py, FND-0403); an absent column (PIT frames) or None does not exclude
         hold = row.get("data_hold_reason")
         if isinstance(hold, str) and hold:

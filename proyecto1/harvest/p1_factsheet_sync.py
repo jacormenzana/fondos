@@ -121,7 +121,7 @@ def rows_to_write(rows: list, stored: dict) -> tuple:
     return write, kept
 
 
-KID_COLUMNS = ("investor_restriction", "kid_min_initial", "kid_min_ccy")
+KID_COLUMNS = ca.KID_COLUMNS
 
 
 def merge_kid_terms(old: dict, new: dict) -> dict:
@@ -156,10 +156,7 @@ def load_targets(conn) -> dict:
     return pick_documents([tuple(r) for r in rows])
 
 
-def kid_columns_present(conn) -> bool:
-    return conn.execute(
-        "SELECT count(*) FROM pg_attribute WHERE attrelid = 'silver.fund_master'::regclass AND NOT attisdropped AND attname = ANY(%s)",
-        (list(KID_COLUMNS),)).fetchone()[0] == len(KID_COLUMNS)
+kid_columns_present = ca.kid_columns_present          # one check, shared with the S4 predicate (P#11)
 
 
 def sync_kid_terms(conn) -> dict:

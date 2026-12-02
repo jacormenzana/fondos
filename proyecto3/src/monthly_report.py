@@ -41,6 +41,7 @@ from shared.config import REPORT_DIRS, MAX_NON_EUR_UNHEDGED_WEIGHT, MAX_PORTFOLI
 from shared.config import P3_FUND_NAV_MAX_AGE_DAYS, REPORT_RECONCILIATION_ENABLED, REPORT_RECONCILIATION_TOLERANCE_BP   # FND-0428
 from shared.config import P3_REPORT_P1_QUALITY_ENABLED   # FND-0456: report-only column of doubtful P1 quality (OFF until the R6 verdict)
 from shared.p1_quality import p1_quality_notes            # FND-0456
+from shared import class_access as _class_access          # FND-0475 S4: the report's read-only access column
 from shared import config as _shared_config
 from shared.objective import net_band_text, yoy_by_date as _yoy_by_date
 from shared import metric_labels as _metric_labels, report_reconciliation as _report_reconciliation   # FND-0428
@@ -299,7 +300,10 @@ def _build_cartera(ws, conn, scenario_id):
     _p1q_on = bool(P3_REPORT_P1_QUALITY_ENABLED)
     if _p1q_on:
         headers.append("Calidad P1")
-    _N_COLS = len(headers)                                   # 31 (32 with the FND-0456 column)
+    # FND-0475 S4 (read-only, always shown): can the owner buy this class at Deutsche Bank? (shared/class_access.access_view: DB's minimum against
+    # CLASS_ACCESS_MIN_CAP, the KID tie-break and the sibling rule; an accessible class of the same sub-fund is named). It never changes the selection.
+    headers.append("Acceso DB")
+    _N_COLS = len(headers)                                   # 32 (33 with the FND-0456 column)
     _apply_header(ws, headers, row=2)
     ws.merge_cells(f"A1:{get_column_letter(_N_COLS)}1")
 
@@ -429,6 +433,8 @@ def _build_cartera(ws, conn, scenario_id):
         ORDER BY pw.block, pw.weight DESC
     """, (scenario_id,)).fetchall()
     _p1q = p1_quality_notes(conn, [r[1] for r in rows]) if _p1q_on else {}      # FND-0456: {isin: note} of the doubtful ones
+    _acc = _class_access.access_view(conn, [r[1] for r in rows], date.today(), _shared_config.CLASS_ACCESS_MIN_CAP,
+                                     _shared_config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)    # FND-0475 S4: {isin: (kind, note)}; {} before the migrations
 
     sub_colors = {
         "Defensiva":   "D1ECF1",
@@ -582,6 +588,10 @@ def _build_cartera(ws, conn, scenario_id):
         if _p1q_on:
             _note = _p1q.get(r[1])
             _wc(32, _note or "", AMBER_FILL if _note else None)
+
+        # -- Last column (FND-0475 S4): access at DB; red = cannot be bought, amber = unknown, green = accessible
+        _kind, _anote = _acc.get(r[1], ("na", "N/D"))
+        _wc(_N_COLS, _anote, {"ok": GREEN_FILL, "no": RED_FILL, "unknown": AMBER_FILL}.get(_kind))
 
     ws.auto_filter.ref = f"A2:{get_column_letter(_N_COLS)}{ws.max_row}"
     ws.freeze_panes = "A3"

@@ -198,6 +198,27 @@ def _ap_exists(ap: str):
     return status != "NOT_FOUND"
 
 
+def _print_class_access(conn, weights) -> None:
+    """FND-0475 S4, read-only (never a gate): which classes of the scenario the owner cannot buy at Deutsche Bank, with an accessible class of the
+    same sub-fund when there is one. The P3 filter itself is P3_CLASS_ACCESS_ENABLED (OFF until the owner's order after the R6 verdict)."""
+    from datetime import date
+    from shared import class_access, config
+    try:
+        view = class_access.access_view(conn, sorted(weights), date.today(), config.CLASS_ACCESS_MIN_CAP, config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)
+    except Exception as exc:                                     # noqa: BLE001 -- informative only: say so and go on
+        conn.rollback()
+        print(f"AVISO: acceso por clase no legible ({type(exc).__name__}: {exc})")
+        return
+    if not view:
+        print("Acceso por clase (DB): N/D (faltan las migraciones de FND-0475)")
+        return
+    bad = {i: n for i, (k, n) in view.items() if k != "ok"}
+    filtro = "ON" if config.P3_CLASS_ACCESS_ENABLED else "OFF, informativo"
+    print(f"Acceso por clase (DB, tope {config.CLASS_ACCESS_MIN_CAP:,.0f}; filtro P3 {filtro}): {len(view) - len(bad)} de {len(view)} accesibles")
+    for isin in sorted(bad):
+        print(f"    {isin} ({weights[isin]:.4f}): {bad[isin]}")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("scenario_id")
@@ -249,6 +270,7 @@ def main(argv=None) -> int:
 
         print(f"Escenario {args.scenario_id}: estado {status}, {len(weights)} fondos, pesos suman {sum(weights.values()):.4f}")
         print(fx_exposure.format_line(expo))
+        _print_class_access(conn, weights)
         print(f"Liquidez estructural declarada: {cash:.1%} (tope {MAX_PORTFOLIO_CASH_WEIGHT:.0%})")
         print(f"Frescura P3: {'sin entradas desactualizadas' if not stale else 'DESACTUALIZADO: ' + ', '.join(stale)}")
         age = f"{(datetime.now(timezone.utc) - scope.run_ts).days} dias" if scope.run_ts is not None else "n/a"
