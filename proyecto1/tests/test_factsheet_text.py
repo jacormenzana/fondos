@@ -46,3 +46,57 @@ def test_an_empty_document_reads_nothing():
 
 def test_layout_text_joins_in_page_order_and_tolerates_a_missing_text():
     assert layout_text({2: "table", 0: "header", 3: None}) == "header\ntable\n"
+
+
+# --------------------------------------------------------------------------- S1b pure decisions
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from proyecto1.harvest import factsheet_text as ft  # noqa: E402
+
+NOW = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
+H = "https://x/getDocumento?codDoc={}&codSus=FMDB"
+
+
+def _src(status="OK", days_ago=1, href=None, isin="X"):
+    return {"status": status, "doc_href": href or H.format(isin), "last_downloaded_at": NOW - timedelta(days=days_ago)}
+
+
+def test_sha256_is_the_hex_content_address():
+    assert ft.pdf_sha256(b"abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+
+def test_the_empty_guard_judges_the_header_and_table_pages_never_the_glossary():
+    long_glossary = "GLOSSARY " * 400
+    good_header = HEADER + " x" * 120
+    good_table = TABLE + " y" * 120
+    assert not ft.is_unreadable([good_header, STATS, good_table, long_glossary], OWN)
+    assert ft.is_unreadable(["", STATS, good_table, long_glossary], OWN)           # a scanned header page: the glossary cannot hide it
+    assert ft.is_unreadable([good_header, STATS, "CLASSES REGISTERED IN SPAIN", long_glossary], OWN)
+    assert ft.is_unreadable([], OWN)
+
+
+def test_plan_from_state_one_case_per_rule():
+    ids = ("NEW", "FRC", "RET", "HREF", "OLD", "NF", "EMP", "WH", "CAN", "SK")
+    t = {i: ("EN", H.format(i)) for i in ids}
+    sources = {"FRC": _src("FORCE_REFRESH", isin="FRC"), "RET": _src("RETIRED", isin="RET"), "HREF": _src(href="https://x/old"),
+               "OLD": _src(days_ago=30, isin="OLD"), "NF": _src("NOT_FOUND", days_ago=2, isin="NF"), "EMP": _src("EMPTY_TEXT", isin="EMP"),
+               "WH": _src(isin="WH"), "CAN": _src(isin="CAN"), "SK": _src(isin="SK")}
+    seen = NOW - timedelta(days=1)
+    text_seen = {"WH": seen, "CAN": seen, "SK": seen, "EMP": seen}
+    terms_seen = {"WH": seen - timedelta(days=1), "CAN": seen, "SK": seen, "EMP": seen}   # WH: a withheld run left the text newer than its terms
+    plan = ft.plan_from_state(t, sources, text_seen, terms_seen, NOW, canary=frozenset({"CAN"}), days=30)
+    assert plan == {"download_due": ["NF", "OLD"], "download_new": ["FRC", "HREF", "NEW", "RET"], "reparse": ["WH"], "check": ["CAN"],
+                    "skip": ["EMP", "SK"]}
+
+
+def test_the_download_guard_counts_only_downloads_not_due_by_age():
+    plan = {"download_new": ["A"] * 11, "download_due": ["B"] * 2000}
+    assert ft.mass_download_refused(plan, 100, allow=False)
+    assert not ft.mass_download_refused(plan, 100, allow=True)
+    assert not ft.mass_download_refused({"download_new": ["A"] * 10, "download_due": []}, 100, allow=False)
+    assert not ft.mass_download_refused({"download_new": [], "download_due": ["B"] * 2942}, 2942, allow=False)
+
+
+def test_extractor_version_names_both_libraries():
+    assert ft.extractor_version("1.24.10", "0.11.4") == "s1b-1|pymupdf 1.24.10|pdfplumber 0.11.4"

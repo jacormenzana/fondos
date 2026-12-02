@@ -18,8 +18,10 @@ Every factsheet sampled has 4 pages: header on 0, statistics and breakdowns on 1
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
+from datetime import timedelta
 
 _TABLE_RX = re.compile(r"CLASSES REGISTERED IN SPAIN|CLASES REGISTRADAS EN ESPA")
 _ISIN_RX = re.compile(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b")
@@ -49,3 +51,62 @@ def pages_to_read(fast_texts, own_isin: str) -> list:
 def layout_text(layout_pages: dict) -> str:
     """{page index: layout text} -> the text the parser reads: the pages joined in page order, a missing text as empty. Pure."""
     return "\n".join((layout_pages[p] or "") for p in sorted(layout_pages))
+
+
+# --------------------------------------------------------------------------- S1b: the document store's pure decisions
+
+EMPTY_MIN_CHARS = 200                 # a header page or class-table page shorter than this is unreadable (a scanned page, a broken text layer)
+MASS_DOWNLOAD_SHARE = 0.10            # downloads NOT due by age above this share of the targets are refused without --allow-mass-download
+STATES = ("OK", "FORCE_REFRESH", "EMPTY_TEXT", "NOT_FOUND", "RETIRED")
+
+
+def pdf_sha256(data: bytes) -> str:
+    """The content address of one PDF version (bronze.fund_factsheet_text key). Pure."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def is_unreadable(fast_texts, own_isin: str) -> bool:
+    """True when the header page, or the class-table page when there is one, holds under EMPTY_MIN_CHARS characters of text. The glossary page
+    (static boilerplate, about 3,200 characters) never counts, so it cannot hide an unreadable document. Pure."""
+    if not fast_texts:
+        return True
+    pages = pages_to_read(fast_texts, own_isin)
+    judged = [0] + ([pages[1]] if len(pages) > 1 and len(pages) < len(fast_texts) else [])
+    return any(len((fast_texts[i] or "").strip()) < EMPTY_MIN_CHARS for i in judged)
+
+
+def plan_from_state(targets: dict, sources: dict, text_seen: dict, terms_seen: dict, now, *, canary=frozenset(), days: int = 30,
+                    tolerance=timedelta(seconds=2)) -> dict:
+    """The refresh decision per target ISIN, from the document state (control.factsheet_sources), never from a file date. Pure.
+    `targets` {isin: (lang, href)}; `sources` {isin: {status, doc_href, last_downloaded_at}}; `text_seen` {isin: downloaded_at of the latest stored
+    text}; `terms_seen` {isin: last_seen_at of the latest terms row}. Returns sorted ISIN lists:
+      download_due  the copy is FACTSHEET_REFRESH_DAYS old, or the last download failed (NOT_FOUND, retried on every run);
+      download_new  no state row, FORCE_REFRESH, a returning RETIRED ISIN, or a changed catalogue href (these count for the download guard);
+      reparse       the latest stored text is newer than the latest terms row (a withheld run): parsed from the database, no PDF read;
+      check         a canary document that is not due: parsed from its stored text, never written;
+      skip          nothing to do."""
+    out = {"download_due": [], "download_new": [], "reparse": [], "check": [], "skip": []}
+    for isin in sorted(targets):
+        src, href = sources.get(isin), targets[isin][1]
+        if src is None or src["status"] in ("FORCE_REFRESH", "RETIRED") or src.get("doc_href") != href:
+            out["download_new"].append(isin)
+        elif src["status"] == "NOT_FOUND" or src.get("last_downloaded_at") is None or now - src["last_downloaded_at"] >= timedelta(days=days):
+            out["download_due"].append(isin)
+        elif isin in text_seen and (isin not in terms_seen or text_seen[isin] > terms_seen[isin] + tolerance):
+            out["reparse"].append(isin)
+        elif isin in canary and isin in text_seen:
+            out["check"].append(isin)
+        else:
+            out["skip"].append(isin)
+    return out
+
+
+def mass_download_refused(plan: dict, n_targets: int, allow: bool) -> bool:
+    """The download guard: downloads NOT due by age above MASS_DOWNLOAD_SHARE of the targets are refused unless allowed (a planner bug, or a
+    catalogue that changed every URL, must not trigger 2,942 downloads unseen). Due-by-age downloads are never capped. Pure."""
+    return not allow and n_targets > 0 and len(plan["download_new"]) > MASS_DOWNLOAD_SHARE * n_targets
+
+
+def extractor_version(fitz_version: str, plumber_version: str, own: str = "s1b-1") -> str:
+    """Our extraction version plus both library versions: a library upgrade shows as a new version (the canary texts are then re-checked). Pure."""
+    return f"{own}|pymupdf {fitz_version}|pdfplumber {plumber_version}"
