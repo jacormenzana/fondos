@@ -150,4 +150,6 @@ SCALAR_TIMESERIES_TOLERANCE = FLOAT_IDENTITY_TOLERANCE
 # ratio > 2), 18 with gap > 5; e.g. a factsheet 9% against P2 20% for an emerging-markets equity class. A review item (PLAUSIBILITY, MAJOR):
 # which side is wrong is not known to the audit.
 FACTSHEET_VOL_GAP_PP = 2.0
+# The factor: with the 2 pp gap alone 27% of the funds would be listed (method and end date differ); requiring also a factor 2 keeps the
+# gross disagreements only (29 of 2,199 EUR classes on 2026-12-03; 18 of them more than 5 pp apart).
 FACTSHEET_VOL_RATIO_MAX = 2.0
