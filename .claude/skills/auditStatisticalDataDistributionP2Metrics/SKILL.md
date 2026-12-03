@@ -98,6 +98,7 @@ IQR fence (1.5×) and MAD robust-z (> 3.5; extremes > 5).
 | `macro_r2 ∈ [0, 1]` | R² clamp breached |
 | `return_ann(real_flag=1) ≤ return_ann(real_flag=0)` when IPC > 0 | Deflation inverted |
 | `\|sharpe\| < 10`, `\|sortino\| < 10` | Risk-free or vol denominator defect |
+| `FACTSHEET_VOL_AGREES` (FND-0476, `PLAUSIBILITY` = MAJOR, never blocks): `vol_ann` rolling_3y nominal against the 3-year volatility DB's factsheet prints (`silver.fund_factsheet_profile`), **EUR classes only** (P2 measures in EUR, the factsheet in the class currency); violated when more than 2 pp **and** a factor 2 apart (`tolerances.py` class 4) | A wrong value on one side: a broken NAV history in P2 or a wrong figure on the factsheet. Read both before acting; 29 of 2,199 EUR classes on 2026-12-03. An absent profile table is a `NOT_APPLICABLE` skip |
 | `n_obs_{suffix} ≥ 0` integer | Observation count negative |
 
 ### Block 6 — `fund_metric_timeseries` integrity *(temporal — within-fund)*

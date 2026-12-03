@@ -1119,6 +1119,33 @@ def _run_timeseries_integrity(
     run.populations["with_rolling_series"] = len(series_isins)
 
 
+_FACTSHEET_VOL_QUERY = ("SELECT DISTINCT ON (isin) isin, volatility AS factsheet_volatility FROM silver.fund_factsheet_profile"
+                        " WHERE distributor = 'DB' AND currency = 'EUR' AND volatility IS NOT NULL ORDER BY isin, as_of DESC")
+
+
+def _with_factsheet_volatility(run: "AuditRun", conn: "psycopg.Connection", wide: pd.DataFrame) -> pd.DataFrame:
+    """FND-0476: add `factsheet_volatility` (%), the 3-year volatility DB's latest factsheet prints for a EUR class, on the rolling_3y /
+    nominal / v1 rows only; NaN on every other row (undecidable for FACTSHEET_VOL_AGREES, never a violation). P2 measures in EUR
+    (apply_eur_view_frame), the factsheet in the class currency, so only EUR classes are compared. The column is ALWAYS added, so the
+    rule runs (n_applicable 0 when there is nothing to compare) instead of being a MISSING skip that would make the run INCOMPLETE; an
+    absent profile table (before scripts/mig/fondos/migrate_factsheet_fields.py --apply) is a NOT_APPLICABLE skip."""
+    wide = wide.copy()
+    wide["factsheet_volatility"] = float("nan")
+    if wide.empty or "horizon" not in wide.columns:
+        return wide
+    if not conn.execute("SELECT to_regclass('silver.fund_factsheet_profile') IS NOT NULL").fetchone()[0]:
+        run.skip("FACTSHEET_VOLATILITY", KIND_NOT_APPLICABLE,
+                 "BLOCK5 FACTSHEET_VOL_AGREES: silver.fund_factsheet_profile absent (an optional external source)")
+        return wide
+    fv = _df(conn, _FACTSHEET_VOL_QUERY)
+    if fv.empty:
+        return wide
+    on_key = (wide["horizon"] == "rolling_3y") & (wide["real_flag"].astype(int) == 0) & (wide["metric_version"] == "v1")
+    vol = wide["isin"].map(fv.set_index("isin")["factsheet_volatility"].astype(float))
+    wide["factsheet_volatility"] = vol.where(on_key)
+    return wide
+
+
 def _periodic_return_variance(conn: "psycopg.Connection", isins: list[str]) -> pd.DataFrame:
     """Per-ISIN sample variance (ddof=1) of monthly simple returns, derived
     directly from fund_nav_monthly -- NOT from vol_ann, which would make
@@ -1777,6 +1804,7 @@ def run_p2_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = None)
         prv = _periodic_return_variance(conn, wide_for_invariants["isin"].unique().tolist())
         if not prv.empty:
             wide_for_invariants = wide_for_invariants.merge(prv, on="isin", how="left")
+    wide_for_invariants = _with_factsheet_volatility(run, conn, wide_for_invariants)     # FND-0476: FACTSHEET_VOL_AGREES
 
     # FND-0114 (2026-09-29): separate frame -- WINDOW_NOMINAL_IDENTITY/WINDOW_DEFLATION_STRICT/
     # WINDOW_FISHER_IDENTITY need per-window rows (isin, date, window_label), which

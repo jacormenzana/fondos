@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from ..regime_taxonomy import REGIME_SUFFIX
 from .invariants import InvariantRule
-from .tolerances import (ACI_AMORTISATION_VISIBLE_PP, ACI_COMPONENTS_TOLERANCE_PP, ACI_ORDER_TOLERANCE_PP, COST_PAIR_TOLERANCE_PP, FLOAT_IDENTITY_TOLERANCE, IPC_ELIGIBILITY_FLOOR, KID_ONE_YEAR_RATIO_MAX,
+from .tolerances import (ACI_AMORTISATION_VISIBLE_PP, ACI_COMPONENTS_TOLERANCE_PP, ACI_ORDER_TOLERANCE_PP, COST_PAIR_TOLERANCE_PP, FACTSHEET_VOL_GAP_PP,
+                         FACTSHEET_VOL_RATIO_MAX, FLOAT_IDENTITY_TOLERANCE, IPC_ELIGIBILITY_FLOOR, KID_ONE_YEAR_RATIO_MAX,
                          KID_ONE_YEAR_RATIO_MIN, KID_ROUNDING_TOLERANCE_PP, SHARPE_VOL_FLOOR)
 
 P2_INVARIANTS: tuple[InvariantRule, ...] = (
@@ -73,6 +74,17 @@ P2_INVARIANTS: tuple[InvariantRule, ...] = (
                   description="Risk-free or vol denominator defect (applies from SHARPE_VOL_FLOOR: below it a large ratio is the arithmetic of a near-zero volatility, as in a money-market fund)"),
     InvariantRule("SORTINO_BOUND", "abs(sortino) < 10", bound_type="PLAUSIBILITY",
                   description="Risk-free or vol denominator defect"),
+    InvariantRule(
+        # FND-0476 (2026-12-03): P2's 3-year volatility against the one DB's factsheet prints for the same class. factsheet_volatility (%) is
+        # set by the runner only on the rolling_3y / nominal / v1 rows of EUR classes (run_statistical_audit._with_factsheet_volatility); on any
+        # other row it is NaN, so the row is undecidable, never a violation. Thresholds and their measurement: tolerances.py, class 4.
+        "FACTSHEET_VOL_AGREES",
+        f"abs(factsheet_volatility - 100 * vol_ann) <= {FACTSHEET_VOL_GAP_PP} or "
+        f"(factsheet_volatility <= {FACTSHEET_VOL_RATIO_MAX} * 100 * vol_ann and 100 * vol_ann <= {FACTSHEET_VOL_RATIO_MAX} * factsheet_volatility)",
+        bound_type="PLAUSIBILITY",
+        description="3-year volatility of a EUR class far from the one DB's factsheet prints (more than 2 pp and a factor 2 apart): a wrong "
+                    "NAV history in P2 or a wrong figure on the factsheet; read both before acting",
+    ),
     InvariantRule(
         # NOTE: 0.0001 here is a periodic-RETURN-VARIANCE floor (squared-return
         # units), not a float-identity slack between two same-scale values —

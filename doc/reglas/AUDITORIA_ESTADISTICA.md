@@ -598,6 +598,10 @@ Cuatro catálogos Python (diccionarios, no YAML — ver §7, hallazgo N), mismo 
   tolerance, min_matches, severity, diagnosis`.
 - **`catalog_invariants.py`** — invariantes de Bloque 5 (ambos dominios), con la corrección de
   §2.4 aplicada: `expression`, `when` opcional, `bound_type`.
+  **Fuente externa (FND-0476, 2026-12-03):** `FACTSHEET_VOL_AGREES` compara `vol_ann` rolling_3y nominal con la volatilidad a 3 años que imprime la ficha de DB
+  (`silver.fund_factsheet_profile`), solo en clases EUR (P2 mide en EUR, la ficha en la divisa de la clase); viola cuando difieren más de 2 pp **y** un factor 2
+  (`tolerances.py`, clase 4: 29 de 2.199 clases EUR). `PLAUSIBILITY` = MAJOR: se lista para revisión, nunca bloquea ni abre incidente. El runner añade la columna
+  siempre (`_with_factsheet_volatility`), así que una tabla ausente es un skip `NOT_APPLICABLE` (check `FACTSHEET_VOLATILITY`, opcional), nunca un `MISSING` que dejaría la corrida INCOMPLETE.
 
 ---
 

@@ -61,6 +61,7 @@ CHECKS = {
     "ALERT_RECONCILIATION": False,        # suppression of findings the alert engine already raised: optional by design
     "PEER_SEGMENT": False,                 # peer segments below MIN_PEERS
     "OUTLIER": False,                      # an outlier method without enough values
+    "FACTSHEET_VOLATILITY": False,         # FND-0476: the DB factsheet profile table is absent (an external source, optional)
 }
 REQUIRED_CHECKS = frozenset(k for k, required in CHECKS.items() if required)
 

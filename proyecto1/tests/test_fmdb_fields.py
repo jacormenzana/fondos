@@ -222,3 +222,8 @@ def test_kid_pairs_flag_each_disagreement_and_skip_missing_sides():
 def test_summarise_pairs_counts_and_samples():
     s = summarise_pairs({"B": {"ogc": False}, "A": {"ogc": False, "currency": True}, "C": {"ogc": True}}, sample=1)
     assert s == {"ogc": {"compared": 3, "disagree": 2, "sample": ["A"]}, "currency": {"compared": 1, "disagree": 0, "sample": []}}
+
+
+def test_the_no_date_placeholder_is_null():
+    h = parse_header(HEADER.replace("04/24/2001", "01/01/1901"))
+    assert h["inception_date"] is None and h["share_type"] == "ACCUMULATION" and h["currency"] == "EUR"

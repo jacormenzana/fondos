@@ -465,7 +465,7 @@ un parseo vacío no escribe nada.
 | Columna | Tipo | Nota |
 |---------|------|------|
 | pdf_sha256, parser_version | TEXT | Linaje: el texto guardado del que se leyó y la versión del parser (`fmdb_fields.PARSER_VERSION`); siempre se actualizan |
-| share_type, inception_date, currency | TEXT / DATE / TEXT | `ACCUMULATION` \| `INCOME`, tal como se imprime (par: `Accumulation_Policy`); fecha de lanzamiento; divisa de la clase (par: `fund_currency`). Las fechas de la cabecera EN están en orden MM/DD/AAAA |
+| share_type, inception_date, currency | TEXT / DATE / TEXT | `ACCUMULATION` \| `INCOME`, tal como se imprime (par: `Accumulation_Policy`); fecha de lanzamiento (NULL cuando DB imprime su marcador `01/01/1901`, P#10); divisa de la clase (par: `fund_currency`). Las fechas de la cabecera EN están en orden MM/DD/AAAA |
 | horizon_years | DOUBLE | Horizonte en años (meses / 12) (par: `Recommended_Holding_Period`) |
 | risk_level | SMALLINT | 1-7: el dígito impreso que no es el `3` de la plantilla, si no 3 (par: `SRRI`) |
 | db_risk_profile, complexity | TEXT | Perfil de riesgo de DB; `YES` \| `NO` |

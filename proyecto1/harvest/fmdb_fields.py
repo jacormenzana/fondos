@@ -31,7 +31,7 @@ from typing import Optional
 
 from proyecto1.core.classify_utils import normalize_factsheet_label
 
-PARSER_VERSION = "fmdb_fields 1"
+PARSER_VERSION = "fmdb_fields 2"   # 2: DB's 01/01/1901 placeholder is NULL
 NUM = r"-?\d+(?:\.\d+)?"
 _DATE = r"(\d{2}/\d{2}/\d{4})"
 _AUM = r"(-?\d{1,3}(?:,\d{3})*(?:\.\d+)?|-?\d+(?:\.\d+)?)"
@@ -56,9 +56,12 @@ def _f(x) -> Optional[float]:
         return None
 
 
+NO_DATE = "01/01/1901"   # DB prints it where the date is unknown (48 inception dates of 2,942 on 2026-12-03): NULL, never a date (P#10)
+
+
 def _mdy(s: Optional[str]) -> Optional[str]:
-    """MM/DD/YYYY (the EN template's US order) -> ISO date, None when not a real date. Pure."""
-    if not s:
+    """MM/DD/YYYY (the EN template's US order) -> ISO date, None when not a real date or DB's NO_DATE placeholder. Pure."""
+    if not s or s == NO_DATE:
         return None
     try:
         m, d, y = (int(p) for p in s.split("/"))

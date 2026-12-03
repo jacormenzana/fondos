@@ -139,3 +139,15 @@ COST_PAIR_TOLERANCE_PP = 0.005
 # So no metric family needs a relative tolerance (D5): the class-2 float-identity constant keeps eight orders of magnitude of margin, and
 # a looser tolerance would only hide a stale snapshot, which is exactly what the rule exists to detect.
 SCALAR_TIMESERIES_TOLERANCE = FLOAT_IDENTITY_TOLERANCE
+
+# --- Class 4: an external source of the same metric (FACTSHEET_VOL_AGREES, FND-0476, 2026-12-03) ---
+# DB's monthly factsheet prints the class's 3-year volatility (silver.fund_factsheet_profile.volatility, %), P2 stores vol_ann rolling_3y
+# (a fraction). They differ by method and end date: on the 2,820 active funds with both, the median gap is 0.93 pp and 73% agree within
+# 2 pp. P2 measures in EUR while the factsheet measures in the class currency: EUR classes agree within 2 pp in 78.1% (2,199), the others in
+# 50.9% (621; a USD money-market fund reads 0.1% on the factsheet and 6.8% in P2, the dollar against the euro). So the rule compares EUR
+# classes only, and flags a GROSS disagreement, the signature of a wrong value on one side, not a difference of method: more than
+# FACTSHEET_VOL_GAP_PP apart AND one value more than FACTSHEET_VOL_RATIO_MAX times the other. Measured: 29 of 2,199 EUR classes (gap > 2 and
+# ratio > 2), 18 with gap > 5; e.g. a factsheet 9% against P2 20% for an emerging-markets equity class. A review item (PLAUSIBILITY, MAJOR):
+# which side is wrong is not known to the audit.
+FACTSHEET_VOL_GAP_PP = 2.0
+FACTSHEET_VOL_RATIO_MAX = 2.0

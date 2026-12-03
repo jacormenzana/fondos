@@ -45,7 +45,7 @@ Evidence: `out/audit/factsheet_fields/phaseA_parsed.json` (git-ignored).
 - The risk digits may be fused (`Low 34 High`) or on their own line; the drawdown label may share its line with the value; the fund AUM line must not match `FUND MGMT. CO.`.
 - **The header dates of the EN template are US order, MM/DD/YYYY** (inception, OGC and AUM dates): the first number is never above 12 in the 2,942 texts, the second is
   in 1,769 inception dates, and copies downloaded on 2026-12-01 print AUM dates 10/30/2026 and 11/09/2026. A DD/MM reading drops 60% of the inception dates and swaps
-  day and month in the rest.
+  day and month in the rest. DB prints `01/01/1901` where the inception date is unknown (48 documents): NULL, never a date (P#10; parser `fmdb_fields 2`).
 
 ## Open questions
 1. What `850`, `995` and `997` mean in the credit breakdown (not-rated, cash, other?): stored as the raw label with `label` NULL until a document legend or DB's
