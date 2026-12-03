@@ -8109,3 +8109,27 @@ def propagate_nature_to_restantes_type_family(
             f"Family/Type=NULL; Data_Quality_Flag=WARN"
         )
     return fund_record
+
+
+# ============================================================
+# FND-0476: labels of DB's monthly factsheet breakdowns (proyecto1/harvest/fmdb_fields.py)
+# ============================================================
+# The Allfunds template prints some countries of the geographic breakdown as their ISO 3166-1 numeric code instead of the name (only codes of
+# countries A-C were seen: 2,942 documents, 2026-12-03). Only the observed codes are mapped (evidence, not a full ISO table): any other numeric
+# label keeps its raw text and gets NO normalised label. The credit-quality codes 850 / 995 / 997 have no legend in the document, so they are
+# never given a meaning here (raw label kept, normalised label NULL) until DB or the owner states one.
+FACTSHEET_COUNTRY_NUMERIC = {
+    "024": "Angola", "032": "Argentina", "036": "Australia", "040": "Austria", "044": "Bahamas", "056": "Belgium",
+    "060": "Bermuda", "068": "Bolivia", "076": "Brazil", "092": "British Virgin Islands", "531": "Curacao",
+}
+
+
+def normalize_factsheet_label(section: str, raw: Optional[str]) -> Optional[str]:
+    """The normalised label of one factsheet breakdown row: the printed (English) label, a mapped ISO numeric country code in the geographic
+    breakdown, and None for any other all-digit label (an undocumented code is never given a meaning). Pure."""
+    text = " ".join((raw or "").split())
+    if not text:
+        return None
+    if text.isdigit():
+        return FACTSHEET_COUNTRY_NUMERIC.get(text) if section == "geography" else None
+    return text
