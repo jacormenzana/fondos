@@ -19,6 +19,9 @@ Rules learned in Phase A:
     other code keeps only its raw label.
 Owner decisions (2026-12-03): the management fee is new data (P1's Management_Fee_Pct is the KID's ongoing-cost row); beta, alpha, TE and IR
 are new data; Sharpe and maximum drawdown are stored, never audited against P2. Nothing here writes fund_master.
+Audit pairs (kid_pairs, one rule for the sync's NORM-021 line and for scripts/audit/p1/factsheet_fields_audit.py): currency, share type,
+horizon, OGC and risk level against the KIID values in fund_master, and the pure fee against the KID's cost row; volatility against P2 is
+judged by the audit script only (P1 never reads P2).
 """
 from __future__ import annotations
 
@@ -208,6 +211,49 @@ def parse_fields(fast: list, layout: dict) -> dict:
     profile = {k: header.get(k) for k in PROFILE_KEYS}
     profile.update({k: stats.get(k) for k in STAT_KEYS})
     return {"profile": profile, "breakdowns": parse_breakdowns(p) if p else [], "holdings": parse_holdings(p) if p else []}
+
+
+# --------------------------------------------------------------------------- audit pairs (P#9: a disagreement is reported, never an overwrite)
+
+KID_PAIR_COLUMNS = ("fund_currency", "accumulation_policy", "recommended_holding_period", "ongoing_charge_recurrent", "srri", "management_fee_pct")
+SHARE_TYPE_POLICY = {"ACCUMULATION": "Accumulation", "INCOME": "Distribution"}
+OGC_TOL_PP, FEE_TOL_PP, HORIZON_TOL_Y = 0.20, 0.01, 0.01   # Phase A: OGC 98.3% agree within 0.20 pp; the rest are exact up to rounding
+VOL_TOL_PP = 2.0                                            # Phase A: 73.4% of 3-year volatilities within 2 pp of P2 (different end dates and method)
+
+
+def kid_pairs(p: dict, m: dict) -> dict:
+    """One profile row against the fund_master row of its ISIN (KID_PAIR_COLUMNS) -> {pair: True agree | False disagree}; a pair with a
+    side missing is left out. mgmt_fee: the factsheet's pure fee must not exceed fund_master.Management_Fee_Pct (the KID's ongoing-cost
+    row, owner decision 1 of 2026-12-03). Pure."""
+    out = {}
+    if p.get("currency") and m.get("fund_currency"):
+        out["currency"] = p["currency"] == str(m["fund_currency"]).strip()
+    pol = SHARE_TYPE_POLICY.get(p.get("share_type") or "")
+    if pol and m.get("accumulation_policy") in SHARE_TYPE_POLICY.values():
+        out["share_type"] = pol == m["accumulation_policy"]
+    if p.get("horizon_years") is not None and m.get("recommended_holding_period") is not None:
+        out["horizon"] = abs(p["horizon_years"] - m["recommended_holding_period"]) < HORIZON_TOL_Y
+    if p.get("ogc_pct") is not None and m.get("ongoing_charge_recurrent") is not None:
+        out["ogc"] = abs(p["ogc_pct"] - 100 * m["ongoing_charge_recurrent"]) <= OGC_TOL_PP
+    if p.get("risk_level") is not None and m.get("srri") is not None:
+        out["risk_level"] = p["risk_level"] == m["srri"]
+    if p.get("mgmt_fee_pct") is not None and m.get("management_fee_pct") is not None:
+        out["mgmt_fee_le_kid_cost"] = p["mgmt_fee_pct"] <= m["management_fee_pct"] + FEE_TOL_PP
+    return out
+
+
+def summarise_pairs(judged: dict, sample: int = 20) -> dict:
+    """{isin: kid_pairs result} -> {pair: {compared, disagree, sample: first ISINs that disagree}}. Pure."""
+    out: dict = {}
+    for isin in sorted(judged):
+        for pair, ok in judged[isin].items():
+            s = out.setdefault(pair, {"compared": 0, "disagree": 0, "sample": []})
+            s["compared"] += 1
+            if not ok:
+                s["disagree"] += 1
+                if len(s["sample"]) < sample:
+                    s["sample"].append(isin)
+    return out
 
 
 def is_empty(fields: dict) -> bool:

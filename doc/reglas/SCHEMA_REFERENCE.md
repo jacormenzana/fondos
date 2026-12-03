@@ -429,7 +429,7 @@ otra fila). Append-only. Migración: `scripts/mig/fondos/migrate_factsheet_docum
 | as_of | DATE | Fecha impresa, la pone el parseo (NULL: ilegible) |
 | downloaded_at | TIMESTAMPTZ | Hora de descarga (la `mtime` del fichero en el backfill) |
 | doc_href, doc_lang, page_count | | Href del catálogo literal; `EN` \| `ES`; número de páginas |
-| text_fast | JSONB | Texto plano PyMuPDF de **todas** las páginas, `["p0", "p1", ...]` (elige las páginas; lo leerá el paquete de campos de la ficha) |
+| text_fast | JSONB | Texto plano PyMuPDF de **todas** las páginas, `["p0", "p1", ...]` (elige las páginas; de aquí lee `fmdb_fields` las estadísticas, las posiciones y las distribuciones, TABLA 8) |
 | text_layout | JSONB | Texto con disposición de pdfplumber de las páginas elegidas, `{"0": ..., "2": ...}` (lo que lee `fmdb_parser`) |
 | extractor_version | TEXT | Nuestra versión + la de PyMuPDF + la de pdfplumber (un cambio dispara la comprobación de deriva, `NORM-018`) |
 | extracted_at | TIMESTAMPTZ | |
@@ -448,6 +448,46 @@ Retención: se conserva todo hasta 1 GB (`scripts/gov/repo/artifact_retention.py
 | pdf_sha256 | CHAR(64) | La versión actual (la nombra en `bronze.fund_factsheet_text`) |
 | last_downloaded_at / last_checked_at | TIMESTAMPTZ | La edad de `last_downloaded_at` frente a `FACTSHEET_REFRESH_DAYS` (30) decide la descarga periódica |
 | fail_count / fail_reason | INT / TEXT | Fallos consecutivos de descarga; desde 3, aviso `NORM-017`, `repeated_failures` en el informe y la línea `class_access.factsheet_failing` de `class_access_health` |
+
+---
+
+## TABLA 8: otros campos de la ficha DB (FND-0476)
+
+Decisión: `doc/analisis/P1/ANALISIS_CAMPOS_FICHA_DB.md`. Las tres tablas las escribe `p1_factsheet_sync.py` **en la transacción de la fila de condiciones** del mismo
+documento y detrás del mismo canario (se retienen juntas), desde el texto guardado (`proyecto1/harvest/fmdb_fields.py`). Clave del documento `(isin, distributor, as_of)` =
+la de su fila en `silver.fund_distributor_terms` (FK, `ON DELETE CASCADE`). Migración: `scripts/mig/fondos/migrate_factsheet_fields.py` (dry run por defecto); hasta
+que exista, la sincronización escribe solo las condiciones (`NORM-020`); `--reparse-stored` la llena en segundos. Lectura BI: `superset_ro` sí. **Datos de la ficha,
+nunca escritos en `fund_master`**: lo que el KIID ya da es solo par de auditoría (`NORM-021`, `scripts/audit/p1/factsheet_fields_audit.py`). NULL = no impreso o no leído;
+un parseo vacío no escribe nada.
+
+### `silver.fund_factsheet_profile` — cabecera, comisiones, patrimonio y estadísticas a 3 años (una fila por documento)
+
+| Columna | Tipo | Nota |
+|---------|------|------|
+| pdf_sha256, parser_version | TEXT | Linaje: el texto guardado del que se leyó y la versión del parser (`fmdb_fields.PARSER_VERSION`); siempre se actualizan |
+| share_type, inception_date, currency | TEXT / DATE / TEXT | `ACCUMULATION` \| `INCOME`, tal como se imprime (par: `Accumulation_Policy`); fecha de lanzamiento; divisa de la clase (par: `fund_currency`). Las fechas de la cabecera EN están en orden MM/DD/AAAA |
+| horizon_years | DOUBLE | Horizonte en años (meses / 12) (par: `Recommended_Holding_Period`) |
+| risk_level | SMALLINT | 1-7: el dígito impreso que no es el `3` de la plantilla, si no 3 (par: `SRRI`) |
+| db_risk_profile, complexity | TEXT | Perfil de riesgo de DB; `YES` \| `NO` |
+| mgmt_fee_pct | DOUBLE | Comisión de gestión **pura** de la clase, % (par: no supera `Management_Fee_Pct`, la fila de costes corrientes del KID) |
+| ogc_pct, ogc_date, perf_fee_pct | DOUBLE / DATE / DOUBLE | Gastos corrientes, % y su fecha (par: `100 × Ongoing_Charge_Recurrent`, ±0,20 pp); comisión de éxito, % |
+| aum_date, aum_fund_mill / _ccy, aum_class_mill / _ccy | DATE / DOUBLE / TEXT | Patrimonio del fondo y de la clase, millones y su divisa |
+| volatility, sharpe, max_dd (+ `_bench`) | DOUBLE | 3 años, fondo y su índice; volatilidad y caída en %. Solo la volatilidad se audita contra P2 (`vol_ann` `rolling_3y`); Sharpe y caída nunca |
+| correlation, beta, alpha, te, info_ratio | DOUBLE | Contra el índice; `beta` es un coeficiente (se imprime con `%`) |
+
+Escritura por `COALESCE`: un valor que un parseo posterior no lee nunca borra el guardado (P#1).
+
+### `silver.fund_factsheet_breakdown` — las cinco distribuciones (formato largo)
+
+**Clave primaria:** `(isin, distributor, as_of, section, rank)`. `section`: `asset` \| `geography` \| `sector` \| `credit` \| `currency`; `rank` = orden impreso.
+`label_raw` siempre; `label` normalizada (`classify_utils.normalize_factsheet_label`): un código numérico ISO de país se traduce, otro código (crédito `850`, `995`,
+`997`, sin leyenda) queda NULL. `weight_pct` tal como se imprime: se muestran como mucho diez filas, **nunca se normaliza a 100**. `data_as_of` = el mes de "Data to".
+Una sección solo se sustituye con un parseo que la leyó.
+
+### `silver.fund_factsheet_holding` — las diez mayores posiciones
+
+**Clave primaria:** `(isin, distributor, as_of, rank)`; `name`, `weight_pct`. Solo se guardan cuando los pesos cuadran con el total impreso (±0,05); un parseo sin
+posiciones conserva las guardadas.
 
 ---
 

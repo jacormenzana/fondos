@@ -10,8 +10,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from proyecto1.core.classify_utils import normalize_factsheet_label  # noqa: E402
-from proyecto1.harvest.fmdb_fields import (PROFILE_KEYS, STAT_KEYS, is_empty, parse_breakdowns, parse_fields, parse_header,  # noqa: E402
-                                           parse_holdings, parse_stats, risk_level)
+from proyecto1.harvest.fmdb_fields import (PROFILE_KEYS, STAT_KEYS, is_empty, kid_pairs, parse_breakdowns, parse_fields,  # noqa: E402
+                                           parse_header, parse_holdings, parse_stats, risk_level, summarise_pairs)
 
 HEADER = """PRODUCT REPORT
 AB SICAV I - GLOBAL VALUE PORTFOLIO 'A' (EUR) ACC LU0232465467 11/11/2026
@@ -199,3 +199,26 @@ def test_parse_fields_shape_and_empty():
     ("sector", "  Health   Care ", "Health Care"), ("geography", "", None), ("geography", None, None)])
 def test_normalize_factsheet_label(section, raw, expected):
     assert normalize_factsheet_label(section, raw) == expected
+
+
+KID = {"fund_currency": "EUR ", "accumulation_policy": "Accumulation", "recommended_holding_period": 5, "ongoing_charge_recurrent": 0.0179,
+       "srri": 4, "management_fee_pct": 1.79}
+
+
+def test_kid_pairs_agree_on_the_fixture_document():
+    p = parse_fields(["page 0", STATS], {0: HEADER})["profile"]
+    assert kid_pairs(p, KID) == {"currency": True, "share_type": True, "horizon": True, "ogc": True, "risk_level": True, "mgmt_fee_le_kid_cost": True}
+
+
+def test_kid_pairs_flag_each_disagreement_and_skip_missing_sides():
+    p = {"currency": "USD", "share_type": "INCOME", "horizon_years": 3.0, "ogc_pct": 2.10, "risk_level": 6, "mgmt_fee_pct": 1.90}
+    assert kid_pairs(p, KID) == {"currency": False, "share_type": False, "horizon": False, "ogc": False, "risk_level": False,
+                                 "mgmt_fee_le_kid_cost": False}
+    assert kid_pairs({"ogc_pct": 1.95}, KID) == {"ogc": True}                     # within 0.20 pp
+    assert kid_pairs(p, {"accumulation_policy": None}) == {}
+    assert kid_pairs({"share_type": "OTHER"}, KID) == {}
+
+
+def test_summarise_pairs_counts_and_samples():
+    s = summarise_pairs({"B": {"ogc": False}, "A": {"ogc": False, "currency": True}, "C": {"ogc": True}}, sample=1)
+    assert s == {"ogc": {"compared": 3, "disagree": 2, "sample": ["A"]}, "currency": {"compared": 1, "disagree": 0, "sample": []}}

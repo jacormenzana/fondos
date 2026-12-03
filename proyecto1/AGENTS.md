@@ -93,7 +93,7 @@ opt in to the mutating phases — default is read-only on the PDFs). Audits: `P1
 | `cod_sus` | Document | Used by the harvest |
 |---|---|---|
 | `KIID` | KIID / DFI (one row per language) | downloaded by `p1_kiid_sync.py`; drives the universe and the KIID lifecycle |
-| `FMDB` | DB monthly factsheet (Allfunds template, EN and ES): minimum investment, DB's applied fees, class table | FND-0475 (`doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`): `harvest/p1_factsheet_sync.py` (step 7 of `P1_harvestFunds.bat`, a warning only) refreshes the due copies, parses them with the pure `harvest/fmdb_parser.py`, runs the canary and writes `silver.fund_distributor_terms`; it never touches the universe or `KIID_Status` |
+| `FMDB` | DB monthly factsheet (Allfunds template, EN and ES): minimum investment, DB's applied fees, class table | FND-0475 (`doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`): `harvest/p1_factsheet_sync.py` (step 7 of `P1_harvestFunds.bat`, a warning only) refreshes the due copies, parses them with the pure `harvest/fmdb_parser.py`, runs the canary and writes `silver.fund_distributor_terms`; it never touches the universe or `KIID_Status`. FND-0476: in the same transaction, the other fields of the document (`harvest/fmdb_fields.py`: header, fees, AUM, 3-year statistics, top 10, breakdowns) go to `silver.fund_factsheet_profile` / `_breakdown` / `_holding` (factsheet data, audit pairs only against the KIID, never written into `fund_master`) |
 | `FGES` | manager factsheet | not downloaded (validation source only) |
 | `AIMA` | DIPC (repeats DB's Allfunds data) | not downloaded |
 | `MECO` | CNMV marketing memorandum (no class data) | not downloaded |

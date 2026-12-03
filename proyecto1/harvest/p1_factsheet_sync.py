@@ -32,6 +32,7 @@ A document whose text could not be read (empty_text) never replaces a stored row
 Factsheet fields (FND-0476; scripts/mig/fondos/migrate_factsheet_fields.py creates the tables): every terms row written also writes the other
 fields of its document (harvest/fmdb_fields.py: profile, breakdowns, top 10) in the same transaction, behind the same canary. An empty parse writes
 nothing; the profile is upserted by COALESCE; a breakdown section or the top 10 is replaced only by a parse that read it. Tables absent -> NORM-020.
+The profiles written are then compared with the KIID values of fund_master (fmdb_fields.kid_pairs, NORM-021, report["audit_pairs"]); never an overwrite.
 Never touches the universe, KIID_Status or the KIID files. Run by P1_harvestFunds.bat after the shrink gate; its RC is a warning there.
 Switch: shared.config.FACTSHEET_SYNC_ENABLED gates --sync and --retire-orphans (the automatic steps); the dry run and the re-parse modes always run.
 Exit codes: 0 ok (warnings included), 1 error, 2 usage / table absent, 3 upsert withheld by the canary, 4 refused (too many orphans to retire, or
@@ -619,13 +620,29 @@ def _judge_and_write(conn, parsed: dict, write_meta: dict, stored: dict, report:
     rows = [terms_row(parsed[i], *write_meta[i]) for i in sorted(write_meta) if i in parsed]
     write, kept = rows_to_write(rows, stored)
     report["written"], report["kept_unreadable"] = upsert(conn, write), [r["isin"] for r in kept]
-    if report.get("fields_tables") and docs is not None:
-        report["fields"] = write_fields(conn, fields_rows(write, docs))
+    frows = fields_rows(write, docs) if report.get("fields_tables") and docs is not None else None
+    if frows is not None:
+        report["fields"] = write_fields(conn, frows)
     conn.commit()
     log.info("written=%d kept_unreadable=%d", report["written"], len(kept))
-    if "fields" in report:
+    if frows is not None:
         log.info("factsheet fields: %s", " ".join(f"{k}={v}" for k, v in report["fields"].items()))
+        report["audit_pairs"] = kid_audit(conn, frows["profiles"])
     return RC_OK
+
+
+def kid_audit(conn, profiles: list) -> dict:
+    """NORM-021: the profiles written this run against the KIID values of fund_master (fmdb_fields.kid_pairs); read-only, never an overwrite."""
+    if not profiles:
+        return {}
+    rows = conn.execute("SELECT isin, fund_currency, accumulation_policy, recommended_holding_period, ongoing_charge_recurrent, srri,"
+                        " management_fee_pct FROM silver.fund_master WHERE isin = ANY(%s)", (sorted({p["isin"] for p in profiles}),)).fetchall()
+    conn.rollback()
+    master = {r[0]: dict(zip(fmdb_fields.KID_PAIR_COLUMNS, tuple(r)[1:])) for r in rows}
+    out = fmdb_fields.summarise_pairs({p["isin"]: fmdb_fields.kid_pairs(p, master[p["isin"]]) for p in profiles if p["isin"] in master})
+    log.info("[NORM-021] factsheet vs KIID audit pairs (disagree/compared): %s",
+             " ".join(f"{k}={v['disagree']}/{v['compared']}" for k, v in sorted(out.items())) or "none compared")
+    return out
 
 
 def _sync(args, conn, cfg, folder, targets, stored, plan, report) -> int:

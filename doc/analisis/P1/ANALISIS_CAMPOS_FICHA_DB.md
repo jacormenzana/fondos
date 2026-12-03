@@ -24,7 +24,7 @@ Evidence: `out/audit/factsheet_fields/phaseA_parsed.json` (git-ignored).
 | Share type (`ACCUMULATION` / `INCOME`) | 100% | `Accumulation_Policy` 97.4% (2,124 of 2,180) |
 | Inception date | 100% | none in P1 |
 | Time horizon (years) | 91.3% | `Recommended_Holding_Period` 95.4% (1,347 of 1,412) |
-| Risk level | 94.4% | prints **two** digits; the KIID SRRI is one of them in 94.7%, the second in 72.7%: the text alone cannot tell which box is highlighted (open question 1) |
+| Risk level | 94.4% | the template prints a light `3` in every document; the level is the other printed digit, else 3 (376 of 376 against the dark box of the drawing). `SRRI` 93.6% (2,593 of 2,770) |
 | OGC, with its date | 100% | `Ongoing_Charge_Recurrent` 94.0% within 0.05 pp, 98.3% within 0.20 pp |
 | Management fee | 100% | new data (decision 1); audit pair with the KID's cost row |
 | Performance fee | 41.7% print a value (the rest print `-`) | none |
@@ -43,14 +43,27 @@ Evidence: `out/audit/factsheet_fields/phaseA_parsed.json` (git-ignored).
 - **Numeric labels:** the geography breakdown prints some countries as ISO 3166 numeric codes (`036` Australia, `076` Brazil, `056` Belgium, `040` Austria, `060` Bermuda; in 45% of
   documents); the credit breakdown prints `850`, `995`, `997` (in 2,037 / 1,396 / 1,256 documents) with no legend (open question 2). Maps belong in `classify_utils.py` (R-1, P#8).
 - The risk digits may be fused (`Low 34 High`) or on their own line; the drawdown label may share its line with the value; the fund AUM line must not match `FUND MGMT. CO.`.
+- **The header dates of the EN template are US order, MM/DD/YYYY** (inception, OGC and AUM dates): the first number is never above 12 in the 2,942 texts, the second is
+  in 1,769 inception dates, and copies downloaded on 2026-12-01 print AUM dates 10/30/2026 and 11/09/2026. A DD/MM reading drops 60% of the inception dates and swaps
+  day and month in the rest.
 
-## Open questions (Phase A cannot answer them from the text)
-1. Which of the two risk digits is the class's level: needs the highlighted box from the PDF drawing (PyMuPDF reads rectangles from the disk copy).
-2. What `850`, `995` and `997` mean in the credit breakdown (not-rated, cash, other?): needs a document legend or DB's answer before they are stored as anything but the raw label.
+## Open questions
+1. What `850`, `995` and `997` mean in the credit breakdown (not-rated, cash, other?): stored as the raw label with `label` NULL until a document legend or DB's
+   answer says (an equity fund prints `850` at 77.6%, so probably "not rated").
+2. The 5.6% of documents without printed risk digits: the dark box of the drawing would give the level, but that needs a change of the extractor (the store keeps text
+   only). Deferred; the KIID SRRI stays the risk value of P1.
 3. The 11% without a top 10 and the 6.5% without breakdowns: absent by nature (funds of funds, money market) or a layout the parser misses. Not yet measured.
+4. P1 Geography / Sector_Focus / Credit_Quality against the breakdowns: a later step through `crossValidateFundAttribute`, with an old-vs-new measurement first.
 
-## Phase B (decisions taken 2026-12-03; open questions 1-2 resolved inside it)
-- `silver.fund_factsheet_profile` (header, fees, AUM), `fund_factsheet_stats`, `fund_factsheet_breakdown` (long format: section, label, raw label, weight, data date) and
-  `fund_factsheet_holding`; written by the factsheet sync from the stored text, one row per document; raw labels kept next to the normalised ones.
-- DQ checks for the audit pairs (currency, share type, horizon, OGC, SRRI, management fee vs the KID cost row) and volatility vs P2 `vol_ann`; never an overwrite.
+## Phase B (built 2026-12-03; commits 181adf3 parser, 27d9c7e storage and sync, then the audit and these documents)
+- Parser `proyecto1/harvest/fmdb_fields.py` (pure; `PARSER_VERSION`), label map in `classify_utils.normalize_factsheet_label` (R-1). On the 2,942 stored texts in 1.3 s:
+  2,942 profiles, 93,138 breakdown rows, 26,120 holdings; 0 constraint violations, 0 duplicate keys.
+- Tables `silver.fund_factsheet_profile` (header, fees, AUM and the 3-year statistics: one row per document), `fund_factsheet_breakdown` (long), `fund_factsheet_holding`,
+  keyed like the terms row and referencing it (`SCHEMA_REFERENCE.md` TABLA 8). Written by `p1_factsheet_sync.py` in the terms transaction, behind the same canary;
+  an empty parse writes nothing, the profile by COALESCE, a section replaced only by a parse that read it. Absent tables: `NORM-020`.
+- Audit pairs, one rule (`fmdb_fields.kid_pairs`) for the sync's `NORM-021` line and for `scripts/audit/p1/factsheet_fields_audit.py`. Measured on the stored texts
+  (disagree / compared): currency 5 / 2,940 (0.2%), share type 88 / 2,621 (3.4%), horizon 65 / 1,412 (4.6%), OGC 50 / 2,923 (1.7%), risk level 177 / 2,770 (6.4%),
+  pure fee above the KID cost row 18 / 2,844 (0.6%). Volatility against P2 `vol_ann` `rolling_3y` (2 pp): in the audit script only (P1 never reads P2).
+- **Owner steps:** `python scripts/mig/fondos/migrate_factsheet_fields.py` (dry run), then `--apply`; the fill is `p1_factsheet_sync.py --reparse-stored` (seconds),
+  after which every monthly sync keeps the tables current by itself.
 - Refresh timing against DB's monthly publication: measured from the store's `as_of` once two monthly editions are stored.
