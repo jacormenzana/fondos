@@ -13,6 +13,7 @@ call "%COMMON%" :utf8_on
 ::                                       hasta su ultimo dia de reintento, no hace nada (RC 0)
 ::   2. P1P2_runCycle.bat                el ciclo P1+P2 con sus opciones por defecto (harvest en solo lectura: nunca --harvest-sync ni --harvest-retire)
 ::   3. p1p2_monthly_refresh.py record   una fila de ingestion_log (paso P1P2_MONTHLY_REFRESH): OK, FAILED o STALE
+::   4. lib\common.bat :heartbeat         ping externo de hombre muerto (FONDOS_HEARTBEAT_URL_P1P2_MONTHLY_REFRESH; sin --check)
 :: Un dia fallido (otra instancia, BD caida, fuentes de NAV aun sin datos) se reintenta solo al dia siguiente. Comparte el bloqueo de instancia unica.
 :: Datos viejos incluye un ciclo que cargo NAV y no termino el calculo P2 (FND-0451). Mientras el mes en curso no tenga DRAFT tambien actua fuera de la
 :: ventana (FND-0452).
@@ -60,6 +61,7 @@ set "RC=!ERRORLEVEL!"
 if not defined LOCK_HELD (
     echo [ERROR] Otro ciclo esta en ejecucion ^(%LOCK_FILE%^). No se hace nada; la tarea lo reintenta manana.
     set "RC=%RC_BUSY%"
+    if not defined FLAG_check call "%COMMON%" :heartbeat P1P2_MONTHLY_REFRESH !RC!
 )
 call "%COMMON%" :utf8_off
 endlocal & exit /b %RC%
@@ -72,6 +74,7 @@ endlocal & exit /b %RC%
 set "LOCK_HELD=1"
 set "FONDOS_CYCLE_LOCK=1"
 set "RC=0"
+set "HB_WAIT="
 cd /d "%ROOT%"
 call "%COMMON%" :log_open "%LOG_DIR%" P1P2_monthlyRefresh "P1P2 monthlyRefresh"
 echo [%STAMP%] P1P2 monthlyRefresh iniciado
@@ -121,6 +124,7 @@ if "!RC!"=="0" if !REC! NEQ 0 (
 )
 
 :finish
+if not defined FLAG_check call "%COMMON%" :heartbeat P1P2_MONTHLY_REFRESH !RC! !HB_WAIT!
 call "%COMMON%" :log_close "P1P2 monthlyRefresh" !RC!
 echo [%STAMP2%] P1P2 monthlyRefresh -- Fin ^(RC=!RC!^)
 echo.

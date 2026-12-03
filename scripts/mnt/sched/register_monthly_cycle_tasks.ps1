@@ -24,7 +24,11 @@
 # They run as the current user while logged on (like the WSL keepalive and the backup tasks, so the WSL distro with the live Postgres is up) and catch up after a
 # missed start. Plan B2 (2026-12-03): they WAKE the machine from sleep (-WakeToRun; the power plan's wake timers must stay enabled, `powercfg /query
 # SCHEME_CURRENT SUB_SLEEP RTCWAKE`), and each launcher starts the WSL keepalive itself and waits when the database does not answer (lib\common.bat :db_up),
-# so a sleep no longer skips the 09:00 build (11-29 and 12-01 were missed that way). A restart that leaves nobody logged on still stops them until logon. Nothing here touches the database; the tasks do, when they fire. The repository path is derived from this file's location: re-register after
+# so a sleep no longer skips the 09:00 build (11-29 and 12-01 were missed that way). A restart that leaves nobody logged on still stops them until logon
+# (owner ruling 2026-12-03: put the PC to sleep, not off, at least from day 25 to day 4).
+# Missed-run alert (owner choice 2026-12-03): each run pings an external dead-man check (healthchecks.io style: one daily check per task, period 1 day,
+# a few hours of grace) at FONDOS_HEARTBEAT_URL_P3_MONTHLY_DRAFT / FONDOS_HEARTBEAT_URL_P1P2_MONTHLY_REFRESH in the repo .env; success, /fail or /log
+# (another cycle held the lock), no data. Without the URLs nothing is sent. Logic: scripts\launch\p1p2_state.py heartbeat. Nothing here touches the database; the tasks do, when they fire. The repository path is derived from this file's location: re-register after
 # moving the repository.
 param([switch]$Register, [switch]$Unregister)
 

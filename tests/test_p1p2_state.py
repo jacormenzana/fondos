@@ -526,3 +526,46 @@ def test_the_keepalive_is_the_logon_tasks_command_and_falls_back_when_breakaway_
 def test_db_up_is_a_subcommand_with_the_preflight_code_when_down(monkeypatch):
     monkeypatch.setattr(st, "run_db_up", lambda: st.RC_PREFLIGHT_FAILED)
     assert st.main(["db-up"]) == st.RC_PREFLIGHT_FAILED == 104
+
+# ── heartbeat (reliability plan B2: external dead-man ping) ──────────────────────────────────────────────────
+@pytest.mark.parametrize("rc, waiting, want", [
+    (0, False, "success"), (2, True, "success"),            # a normal run / a day waiting for the month-end close
+    (105, False, "log"),                                      # another cycle held the lock: recorded, the check's timer keeps running
+    (2, False, "fail"), (5, False, "fail"), (6, False, "fail"), (104, False, "fail"),
+])
+def test_what_a_run_reports_to_the_dead_man_check(rc, waiting, want):
+    assert st.heartbeat_kind(rc, waiting) == want
+
+
+def test_the_ping_urls_follow_the_healthchecks_convention():
+    base = "https://hc-ping.com/abc"
+    assert [st.heartbeat_url(base, k) for k in ("success", "fail", "log")] == [base, base + "/fail", base + "/log"]
+    assert st.heartbeat_url(base + "/", "fail") == base + "/fail"
+
+
+class _Resp:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self, n): return b"OK"
+
+
+def test_the_heartbeat_is_off_without_a_url_and_sends_no_data():
+    sent = []
+    assert "OFF" in st.send_heartbeat("P3_MONTHLY_DRAFT", 0, False, environ={}, opener=lambda *a, **k: sent.append(a))
+    assert sent == []
+    note = st.send_heartbeat("P3_MONTHLY_DRAFT", 5, False, environ={"FONDOS_HEARTBEAT_URL_P3_MONTHLY_DRAFT": "https://x/u"},
+                             opener=lambda url, timeout: sent.append((url, timeout)) or _Resp())
+    assert sent == [("https://x/u/fail", st.HEARTBEAT_TIMEOUT)] and "fail sent" in note     # a bare GET: the URL is all it carries
+
+
+def test_a_ping_that_cannot_be_sent_never_raises():
+    def boom(url, timeout):
+        raise OSError("network down")
+    note = st.send_heartbeat("P1P2_MONTHLY_REFRESH", 0, False, environ={"FONDOS_HEARTBEAT_URL_P1P2_MONTHLY_REFRESH": "https://x/u"}, opener=boom)
+    assert "NOT sent" in note
+
+
+def test_heartbeat_is_a_subcommand_that_always_exits_0(monkeypatch):
+    monkeypatch.setattr(st, "send_heartbeat", lambda *a, **k: "[heartbeat] stub")
+    monkeypatch.setattr(st, "_load_dotenv", lambda: None)
+    assert st.main(["heartbeat", "--name", "P3_MONTHLY_DRAFT", "--rc", "7"]) == 0

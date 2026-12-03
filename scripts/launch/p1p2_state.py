@@ -30,6 +30,8 @@ Sub-commands (exit codes):
     preflight                           environment checks before the cycle: 0 ok | 104 a blocking check failed
     db-up                               the live database answers, starting the WSL keepalive and waiting when it does not:
                                         0 up | 104 still down after the wait | 106 driver blocked
+    heartbeat --name N --rc R [--waiting]
+                                        ping the external dead-man URL of scheduled job N (env FONDOS_HEARTBEAT_URL_<N>); always exits 0
     calc-version                        prints P2's CALC_VERSION (read from run_pipeline.py, no heavy import)
 
 The file is the guard because it must work when the database is down. The database is used only for
@@ -361,6 +363,45 @@ def run_db_up() -> int:
     return RC_OK if up else RC_PREFLIGHT_FAILED
 
 
+# ── heartbeat (reliability plan B2, owner choice 2026-12-03: an external dead-man ping service) ───────────────────────
+# A PC that is asleep or off cannot report that a run never started, so the check lives OUTSIDE it: each scheduled job pings its own
+# URL (a healthchecks.io-style check that expects one ping a day and emails the owner when it does not arrive). OFF while the job has no
+# FONDOS_HEARTBEAT_URL_<NAME> in .env. The ping carries no data (no body, no ISIN, no figure): the URL and the outcome only.
+HEARTBEAT_ENV_PREFIX = "FONDOS_HEARTBEAT_URL_"
+HEARTBEAT_TIMEOUT = 10
+RC_BUSY = 105                           # another cycle holds the lock: retried the next day; recorded (/log) but not a success
+
+
+def heartbeat_kind(rc: int, waiting: bool) -> str:
+    """'success' for a normal run, a day with nothing to do or a day waiting for the month-end close; 'log' when another cycle held the
+    lock (recorded, the check's timer keeps running); 'fail' for anything else (a failed step, stale data, a missing DRAFT, report or audit)."""
+    if rc == RC_OK or waiting:
+        return "success"
+    return "log" if rc == RC_BUSY else "fail"
+
+
+def heartbeat_url(base: str, kind: str) -> str:
+    """The healthchecks.io ping convention: the URL itself = success, `/fail`, `/log`."""
+    return base if kind == "success" else base.rstrip("/") + "/" + kind
+
+
+def send_heartbeat(name: str, rc: int, waiting: bool, environ=None, opener=None) -> str:
+    """One GET to the job's URL; returns a one-line note. Never raises: a ping that cannot be sent never changes a launcher's result."""
+    environ = os.environ if environ is None else environ
+    base = (environ.get(HEARTBEAT_ENV_PREFIX + name.upper()) or "").strip()
+    if not base:
+        return f"[heartbeat] OFF for {name} (no {HEARTBEAT_ENV_PREFIX}{name.upper()} in .env)"
+    kind = heartbeat_kind(rc, waiting)
+    try:
+        if opener is None:
+            from urllib.request import urlopen as opener
+        with opener(heartbeat_url(base, kind), timeout=HEARTBEAT_TIMEOUT) as resp:
+            resp.read(64)
+        return f"[heartbeat] {name}: {kind} sent (rc {rc})"
+    except Exception as exc:                                     # noqa: BLE001 -- best-effort by design
+        return f"[heartbeat] {name}: {kind} NOT sent ({type(exc).__name__}); the external check alerts by itself if pings stop"
+
+
 def calc_version(path: Path | None = None) -> str | None:
     """P2's CALC_VERSION, read from the source text (no heavy import). The one reader lives in shared/governance/run_identity.py
     (FND-0263: the audit manifest records it too, P#11); None when the file or the constant cannot be found."""
@@ -442,6 +483,10 @@ def main(argv: list | None = None) -> int:
 
     sub.add_parser("preflight")
     sub.add_parser("db-up")
+    hb = sub.add_parser("heartbeat")
+    hb.add_argument("--name", required=True)
+    hb.add_argument("--rc", type=int, required=True)
+    hb.add_argument("--waiting", action="store_true")
     sub.add_parser("calc-version")
 
     s = sub.add_parser("step")
@@ -483,6 +528,10 @@ def main(argv: list | None = None) -> int:
         return run_preflight()
     if args.cmd == "db-up":
         return run_db_up()
+    if args.cmd == "heartbeat":
+        _load_dotenv()
+        print(send_heartbeat(args.name, args.rc, args.waiting))
+        return RC_OK
     if args.cmd == "calc-version":
         print(calc_version() or "")                     # empty = not found: the launcher skips what needs it
         return RC_OK

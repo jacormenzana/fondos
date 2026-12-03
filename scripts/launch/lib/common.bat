@@ -27,6 +27,7 @@
 ::   :log_close TITULO RC       fija STAMP2 y escribe el pie del log
 ::   :telemetry SUBCMD [args]   telemetria de ciclo (shared/cycle_telemetry.py); nada sin FONDOS_CYCLE_ID
 ::   :db_up                     la BD en vivo responde; si no, arranca la sesion de WSL y espera (RC 0 / RC_PREFLIGHT / RC_ENV_BLOCKED)
+::   :heartbeat NOMBRE RC [--waiting]  aviso externo de hombre muerto de una tarea programada; siempre RC 0
 ::   Las fases de auditoria compartidas por los orquestadores viven en lib\cyclePhases.bat (variable PHASES).
 :: ============================================================
 :: `shift` desplaza tambien %0: la ubicacion de la libreria se captura ANTES de consumir la etiqueta.
@@ -230,4 +231,18 @@ exit /b 0
 "%PYTHON%" -u -X utf8 "%LAUNCH%\p1p2_state.py" db-up
 if errorlevel 106 exit /b %RC_ENV_BLOCKED%
 if errorlevel 1 exit /b %RC_PREFLIGHT%
+exit /b 0
+
+:: ------------------------------------------------------------
+:: :heartbeat NOMBRE RC [--waiting] -- un PC dormido o apagado no puede avisar de que una tarea no arranco: cada tarea programada hace
+::   ping a su URL externa (FONDOS_HEARTBEAT_URL_NOMBRE en .env; sin ella no hace nada) y el servicio avisa al propietario si el ping no
+::   llega o llega como fallo. Logica en `p1p2_state.py heartbeat`. SIEMPRE devuelve 0: nunca cambia el RC del lanzador. Llamarla
+::   DESPUES de capturar el RC. Su linea va al log si LOG esta definido.
+:: ------------------------------------------------------------
+:heartbeat
+if defined LOG (
+    "%PYTHON%" -X utf8 "%LAUNCH%\p1p2_state.py" heartbeat --name %~1 --rc %~2 %~3 >> "%LOG%" 2>> "%ERR%"
+) else (
+    "%PYTHON%" -X utf8 "%LAUNCH%\p1p2_state.py" heartbeat --name %~1 --rc %~2 %~3 > nul 2> nul
+)
 exit /b 0

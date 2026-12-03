@@ -433,6 +433,52 @@ def test_a_scheduled_launcher_starts_wsl_when_the_database_is_down_and_stops_wit
     assert [ln.strip() for ln in tree.lines()] == ["wsl -d Ubuntu -e sleep infinity"], tree.lines()   # the keepalive, no status / build / cycle
 
 
+@pytest.fixture()
+def ping_server():
+    """A local HTTP server that records the paths of the dead-man pings (no network leaves the machine)."""
+    import http.server
+    import threading
+    seen = []
+
+    class _H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"OK")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}/uuid", seen
+    srv.shutdown()
+
+
+@pytest.mark.parametrize("env, want", [
+    ({}, ["/uuid"]),                                                          # built: success
+    ({"STUB_RC_P3_MONTHLY_DRAFT": "3"}, ["/uuid"]),                           # nothing to do: success (the daily proof of life)
+    ({"STUB_RC_P3_MONTHLY_DRAFT": "2"}, ["/uuid"]),                           # waiting for the month-end close: success
+    ({"STUB_RC_P3_BUILD_PORTFOLIO": "2"}, ["/uuid/fail"]),                    # the build refused stale inputs: fail
+    ({"STUB_DB_DOWN": "1", "FONDOS_DB_WAKE_SECONDS": "1"}, ["/uuid/fail"]),  # database still down after the wake: fail
+])
+def test_the_monthly_draft_pings_its_dead_man_check_once_per_run(tree, ping_server, env, want):
+    url, seen = ping_server
+    stub = tree.trace.parent / "bin" / "wsl.bat"
+    stub.write_bytes(b'@echo off\r\nexit /b 0\r\n')
+    tree.run("P3_monthlyDraft", FONDOS_HEARTBEAT_URL_P3_MONTHLY_DRAFT=url, FONDOS_WSL_EXE=str(stub), **env)
+    assert seen == want
+
+
+def test_the_refresh_pings_and_a_check_never_does(tree, ping_server):
+    url, seen = ping_server
+    tree.run("P1P2_monthlyRefresh", FONDOS_HEARTBEAT_URL_P1P2_MONTHLY_REFRESH=url, STUB_RC_P1P2_MONTHLY_REFRESH="3")
+    assert seen == ["/uuid"]
+    tree.run("P1P2_monthlyRefresh", "--check", FONDOS_HEARTBEAT_URL_P1P2_MONTHLY_REFRESH=url)
+    tree.run("P3_monthlyDraft", "--check", FONDOS_HEARTBEAT_URL_P3_MONTHLY_DRAFT=url)
+    assert seen == ["/uuid"]                                                  # --check is a person asking, not the schedule
+
+
 def test_monthly_draft_waiting_for_the_close_builds_nothing_and_ends_2(tree):
     """Reliability plan B3: status 2 (EXIT_WAIT_CLOSE, the build's own stale-inputs code) builds and records nothing; the task retries the next day."""
     r = tree.run("P3_monthlyDraft", STUB_RC_P3_MONTHLY_DRAFT="2")
