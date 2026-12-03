@@ -203,7 +203,8 @@ def test_the_day_the_data_must_still_pass_on(today, captured, want):
 
 
 @pytest.mark.parametrize("today, nav, want", [
-    (date(2027, 1, 2), date(2026, 12, 23), M.EXIT_NOTHING_TO_DO),    # tomorrow's build still accepts the data
+    (date(2027, 1, 2), date(2026, 12, 31), M.EXIT_NOTHING_TO_DO),    # the close is loaded and tomorrow's build accepts the data
+    (date(2027, 1, 2), date(2026, 12, 23), 0),                       # B3: the gate would accept 12-23, but the December close is not loaded
     (date(2027, 1, 7), date(2026, 12, 23), 0),                       # age 16 on the 8th: refresh instead of waiting for the 25th
 ])
 def test_a_missed_january_build_is_refreshed_outside_the_window(fake, today, nav, want):
@@ -241,7 +242,7 @@ def test_a_cycle_that_ends_0_without_a_full_p2_run_is_recorded_stale(fake):
 
 def test_a_cycle_that_crosses_midnight_into_the_new_month_is_judged_for_that_months_build(fake):
     fake["today"], fake["captured"] = date(2027, 1, 1), False
-    fake["newest"] = {"nav_p10": date(2026, 12, 30), "harvest": date(2026, 12, 31)}
+    fake["newest"] = {"nav_p10": date(2026, 12, 31), "harvest": date(2026, 12, 31)}
     assert M.main(["record", "--rc", "0"]) == 0
     assert json.loads(fake["conn"].sql[0][1][2])["judge_day"] == "2027-01-02"
 
@@ -306,3 +307,50 @@ def test_record_alerts_by_the_rule_and_always_writes_stale(fake, today, captured
     assert M.main(["record", "--rc", "0"]) == want_exit
     (_sql, (_step, status, message)), = fake["conn"].sql
     assert status == "STALE" and json.loads(message)["alert"] is (want_exit != 0)
+
+
+# ------------------------------------------------------------------------- reliability plan B3: the month-end close
+@pytest.mark.parametrize("today, want", [
+    (date(2026, 12, 1), date(2026, 11, 30)),                # Monday close
+    (date(2027, 1, 2), date(2026, 12, 31)),                 # year end, a Thursday
+    (date(2027, 2, 1), date(2027, 1, 29)),                  # 31 January is a Sunday: the Friday
+    (date(2026, 11, 20), date(2026, 10, 30)),               # 31 October is a Saturday
+])
+def test_the_close_is_the_last_business_day_of_the_previous_month(today, want):
+    assert M.closing_day(today) == want
+
+
+@pytest.mark.parametrize("nav, stale", [(date(2026, 11, 26), True), (date(2026, 11, 30), False), (date(2026, 12, 1), False), (None, True)])
+def test_the_close_is_loaded_once_the_gates_nav_p10_reaches_it(nav, stale):
+    got = M.close_reasons({"nav_p10": nav}, date(2026, 12, 1))
+    assert bool(got) is stale and all(r.startswith("close:") for r in got)
+
+
+@pytest.mark.parametrize("day, want", [(1, True), (3, True), (4, False), (24, False)])
+def test_the_build_waits_for_the_close_only_until_its_last_retry_day(day, want):
+    assert M.close_waits(date(2026, 12, day)) is want
+    assert M.CLOSE_WAIT_DAYS + 1 == M.judge_day(date(2026, 11, 26)).day
+
+
+@pytest.mark.parametrize("nav, want", [(date(2026, 11, 26), 0), (date(2026, 11, 30), M.EXIT_NOTHING_TO_DO)])
+def test_on_day_1_without_a_draft_the_refresh_loads_the_close(fake, nav, want):
+    fake["today"], fake["captured"] = date(2026, 12, 1), False
+    fake["newest"] = {"nav_p10": nav, "harvest": date(2026, 11, 28)}     # 12-01: the gate accepted 11-26, the DRAFT was built on it
+    assert M.main(["status"]) == want
+
+
+def test_the_close_never_runs_the_window_or_a_captured_month(fake):
+    fake["newest"] = {"nav_p10": date(2026, 11, 24), "harvest": date(2026, 11, 25)}
+    fake["today"], fake["captured"] = date(2026, 11, 26), False            # in the window: the month is not closed yet
+    assert M.main(["status"]) == M.EXIT_NOTHING_TO_DO
+    fake["today"], fake["captured"] = date(2026, 12, 2), True              # December captured
+    assert M.main(["status"]) == M.EXIT_NOTHING_TO_DO
+
+
+def test_build_waits_adds_the_p2_rule_to_the_close(monkeypatch):
+    monkeypatch.setattr(M, "newest_dates", lambda conn, today: {"nav_p10": date(2026, 11, 30)})
+    monkeypatch.setattr(M, "p2_stamps", lambda conn: (_t(21, 1), _t(8, 1)))
+    got = M.build_waits(None, date(2026, 12, 2))
+    assert len(got) == 1 and got[0].startswith("p2")                       # close loaded, the calculation after it did not finish
+    monkeypatch.setattr(M, "p2_stamps", lambda conn: (_t(8, 1), _t(21, 1)))
+    assert M.build_waits(None, date(2026, 12, 2)) == []

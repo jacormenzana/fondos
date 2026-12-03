@@ -19,6 +19,10 @@ that leaves the data still too old (the NAV sources lag), is retried the next da
 FND-0451: dates alone do not show that the cycle finished. The data is also stale while no full P2 run follows the newest NAV write (a cycle that loaded NAV and died
 before or during the calculation left the previous month's metrics, which the gate's version-uniformity check accepts).
 FND-0452: while THIS month still has no DRAFT (a missed or failed build), the task also acts outside the window, on the data tomorrow morning's build needs.
+Month-end close (reliability plan B3, owner decision 2026-12-03): the window ends before the month does, so the DRAFT of day 1 was built on prices 3 trading days
+old (12-01: 11-25/26). While this month has no DRAFT, the data is also stale until the closed month's last business day is loaded (`close_reasons`: the gate's
+own nav_p10 on or after that day); the source publishes it one business day later (40/40 at T+3 in the 2026-12-03 probe, FND-0448 log 3386). The monthly build
+waits for it (p3_monthly_draft.py `close_wait`) on days 1..CLOSE_WAIT_DAYS, then builds with what is loaded.
 """
 from __future__ import annotations
 
@@ -36,10 +40,11 @@ for _p in (str(_ROOT), str(Path(__file__).resolve().parent)):
 STEP = "P1P2_MONTHLY_REFRESH"
 ROW_VERSION = 1
 WINDOW_START_DAY = 25      # the owner's window (2026-11-26: "from the 25th"); it runs to the end of the month so a failed day is retried
-BUILD_RETRY_DAYS = 3       # the monthly build (FondosP3MonthlyDraft) runs on day 1 and retries daily; the data must still pass on day 1 + 3
+BUILD_RETRY_DAYS = 3       # the monthly build (FondosP3MonthlyDraft) fires daily from day 1 (B3: normally builds on day 2); the data must still pass on day 1 + 3
 EXIT_NOTHING_TO_DO = 3
 EXIT_STILL_STALE = 6
 ALERT_LAST_DAYS = 2        # the owner's alerting rule (2026-11-28): a STALE alerts on the last 2 days of the month, or while the month has no DRAFT
+CLOSE_WAIT_DAYS = BUILD_RETRY_DAYS   # B3: the build waits for the closed month's prices on days 1..3 and builds on its last retry day (4) whatever is loaded
 CHECKS = ("nav_p10", "harvest")
 
 
@@ -91,6 +96,28 @@ def plan_day(today: date, captured: bool) -> "date | None":
     return None if captured else today + timedelta(days=1)
 
 
+def closing_day(today: date) -> date:
+    """The last business day (Monday-Friday) of the month before `today`'s: the close this month's DRAFT is built on. Market holidays are not modelled:
+    a close the source never prints keeps the build waiting only until its last retry day (CLOSE_WAIT_DAYS)."""
+    d = today.replace(day=1) - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
+
+
+def close_reasons(newest: dict, today: date) -> list:
+    """Stale while the gate's nav_p10 (90% of the active funds) is older than the closed month's last business day (a missing date is stale)."""
+    close, d = closing_day(today), newest.get("nav_p10")
+    if d is not None and d >= close:
+        return []
+    return [f"close: nav_p10 newest={d} is before {close}, the last business day of the closed month"]
+
+
+def close_waits(today: date) -> bool:
+    """Does this month's build still wait for the close today? Days 1..CLOSE_WAIT_DAYS; on the last retry day it builds with what is loaded."""
+    return today.day <= CLOSE_WAIT_DAYS
+
+
 def p2_reasons(nav_write, full_run) -> list:
     """Stale while no full P2 run follows the newest NAV write (either stamp missing is stale)."""
     if nav_write is not None and full_run is not None and full_run > nav_write:
@@ -125,6 +152,11 @@ def p2_stamps(conn) -> tuple:
     return nav_write, full_run
 
 
+def build_waits(conn, today: date) -> list:
+    """Why this month's build should wait today (p3_monthly_draft.py): the closed month's prices are not loaded, or no full P2 run followed the newest NAV write."""
+    return close_reasons(newest_dates(conn, today), today) + p2_reasons(*p2_stamps(conn))
+
+
 def draft_captured(conn, now: datetime) -> bool:
     """Does the current month (UTC, the monthly build's own rule) already have its DRAFT?"""
     import p3_monthly_draft as draft
@@ -156,6 +188,8 @@ def main(argv=None) -> int:
             on = today + timedelta(days=1)             # record after a cycle that was due: this month's build was captured meanwhile
         newest = newest_dates(conn, today)
         reasons = stale_reasons(newest, P3_FRESHNESS_MAX_AGE_DAYS, on) + p2_reasons(*p2_stamps(conn))
+        if not captured and not in_window(today):
+            reasons += close_reasons(newest, today)    # B3: this month's build waits for the closed month's prices
         if args.cmd == "status":
             if reasons:
                 print(f"[P1P2_MONTHLY_REFRESH] {today}: cycle due, the next build (until {on}) would refuse: {reasons}")

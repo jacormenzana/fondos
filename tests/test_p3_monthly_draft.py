@@ -102,8 +102,9 @@ def _rows(*months):
 @pytest.fixture()
 def fake(monkeypatch):
     from proyecto3.src import hysteresis_shadow as hs
-    state = {"rows": {}, "conn": None, "follow": [], "attempts": 0}
+    state = {"rows": {}, "conn": None, "follow": [], "attempts": 0, "wait": []}
     monkeypatch.setattr(M, "followup_items", lambda conn, now: list(state["follow"]))
+    monkeypatch.setattr(M, "close_wait", lambda conn, now: list(state["wait"]))
     monkeypatch.setattr(M, "stream_attempts", lambda conn, now: state["attempts"])
     monkeypatch.setattr(hs, "read_rows", lambda conn, limit=120, step=hs.STEP: state["rows"].get(step, []))
     import shared.db
@@ -297,3 +298,35 @@ def test_a_followup_record_says_so(fake):
     assert M.main(["record", "--rc", "0", "--followup"]) == 0
     _step, status, message = [s for s in fake["conn"].sql if s[0].lstrip().upper().startswith("INSERT")][0][1]
     assert status == "OK" and json.loads(message)["kind"] == "followup"
+
+
+# ------------------------------------------------------------------------------------- reliability plan B3: the DRAFT waits for the month-end close
+def test_the_wait_code_is_the_builds_own_stale_inputs_code_the_launcher_documents():
+    assert M.EXIT_WAIT_CLOSE == 2
+    assert "2 = entradas obsoletas de P3" in (LAUNCH / "P3_monthlyDraft.bat").read_text(encoding="ascii", errors="replace")
+
+
+def test_status_waits_without_building_while_the_close_is_not_loaded(fake, capsys):
+    fake["conn"] = _Conn(drafts_this_month=0)
+    fake["wait"] = ["close: nav_p10 newest=2026-11-26 is before 2026-11-30"]
+    assert M.main(["status"]) == M.EXIT_WAIT_CLOSE
+    assert "waiting for the closed month's prices" in capsys.readouterr().out
+    assert not [s for s in fake["conn"].sql if s[0].lstrip().upper().startswith("INSERT")]
+
+
+def test_the_wait_only_holds_a_missing_draft_never_a_stream_rebuild_or_a_followup(fake):
+    fake["wait"] = ["close: ..."]
+    fake["conn"] = _Conn(drafts_this_month=1)
+    fake["rows"] = {"P3_FEE_PENALTY_SHADOW": _rows("2026-12"), "P3_HYSTERESIS_SHADOW": _rows("2026-11")}
+    assert M.main(["status"]) == 0                                             # the DRAFT exists: a stream rebuild is not held
+    fake["rows"] = {"P3_FEE_PENALTY_SHADOW": _rows("2026-12"), "P3_HYSTERESIS_SHADOW": _rows("2026-12")}
+    fake["follow"] = ["REPORT"]
+    assert M.main(["status"]) == M.EXIT_NEEDS_REPORT
+
+
+def test_close_wait_uses_the_refresh_rule_and_stops_on_the_last_retry_day(monkeypatch):
+    import p1p2_monthly_refresh as R
+    monkeypatch.setattr(R, "build_waits", lambda conn, today: [f"waits {today}"])
+    for day, want in ((1, True), (3, True), (4, False), (15, False)):
+        got = M.close_wait(None, datetime(2026, 12, day, 12, 0, tzinfo=timezone.utc))
+        assert bool(got) is want, day

@@ -18,6 +18,11 @@ rebuilt by the schedule, so the task can fire every day: it builds once and then
 FND-0454: (item 5) after MAX_STREAM_ATTEMPTS builds of the month that still lacked a stream's row, the month is not rebuilt again (each rebuild moves the month's
 counted row); the task ends with EXIT_GAVE_UP so the failure stays visible, and a build by hand still captures it. (item 7) The month's DRAFT also needs its promotion
 evidence (a persisted p2 audit newer than the build, the gate's own rule) and its draft report: whichever is missing is retried ALONE, without a build.
+
+Month-end close (reliability plan B3, owner decision 2026-12-03): while the month has no DRAFT, `status` waits (EXIT_WAIT_CLOSE, the build's own "stale inputs"
+code, retried tomorrow) on days 1..CLOSE_WAIT_DAYS until the closed month's prices and a full P2 run after them are loaded (p1p2_monthly_refresh.build_waits:
+one rule for both tasks). The refresh loads them on the evening of day 1 (the source lags one business day), so the DRAFT is built on day 2 at 09:00 on real
+month-end prices instead of on day 1 on prices of about the 25th. From the build's last retry day it builds with what is loaded.
 """
 from __future__ import annotations
 
@@ -39,6 +44,7 @@ EXIT_GAVE_UP = 7           # status: a stream still has no row after MAX_STREAM_
 EXIT_NEEDS_AUDIT = 8       # status: only the audit of the month's DRAFT is missing
 EXIT_NEEDS_REPORT = 9      # status: only its report is missing
 EXIT_NEEDS_BOTH = 10       # status: both are
+EXIT_WAIT_CLOSE = 2        # status: the closed month's prices are not loaded yet (= P3_EXIT_STALE_INPUTS of the build, which the launcher already documents); retried tomorrow
 MAX_STREAM_ATTEMPTS = 3    # builds of one month that may end without a stream's row before the schedule stops rebuilding
 AUDIT_ITEM, REPORT_ITEM = "AUDIT", "REPORT"
 DRAFT_ITEM = "DRAFT"       # the scenario built this month (always required)
@@ -161,6 +167,16 @@ def stream_attempts(conn, now: datetime) -> int:
     return count_stream_attempts([r[0] for r in rows])
 
 
+def close_wait(conn, now: datetime) -> list:
+    """Why the month's build waits today (B3): empty from the last retry day on, else p1p2_monthly_refresh.build_waits (the refresh's own rule, P#11)."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import p1p2_monthly_refresh as refresh
+    today = now.astimezone().date()                    # the local calendar day the task fires on, as the refresh reads it
+    return refresh.build_waits(conn, today) if refresh.close_waits(today) else []
+
+
 def _state(conn, now: datetime) -> "tuple[str, list, list]":
     import shared.config as cfg
     required = required_items(cfg)
@@ -185,6 +201,11 @@ def main(argv=None) -> int:
         follow = followup_items(conn, now)
         if args.cmd == "status":
             code = plan(missing, follow, stream_attempts(conn, now) if missing else 0)
+            if code == 0 and DRAFT_ITEM in missing:
+                wait = close_wait(conn, now)
+                if wait:
+                    print(f"[P3_MONTHLY_DRAFT] {month}: waiting for the closed month's prices, no build today (retried tomorrow): {wait}")
+                    return EXIT_WAIT_CLOSE
             text = {0: f"build needed, missing {missing} (required {required})", EXIT_CAPTURED: f"already captured ({required}); nothing to build",
                     EXIT_GAVE_UP: f"{missing} still without a row after {MAX_STREAM_ATTEMPTS} builds this month; not rebuilding (build by hand once the stream is fixed)"}
             print(f"[P3_MONTHLY_DRAFT] {month}: " + text.get(code, f"the month's DRAFT lacks {follow}; retrying that alone, no build"))

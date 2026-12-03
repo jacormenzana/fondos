@@ -13,10 +13,12 @@
 #
 #   Task  "FondosP1P2MonthlyRefresh"  daily at 20:00   scripts\launch\P1P2_monthlyRefresh.bat
 #         From day 25 to the end of the month, runs P1P2_runCycle.bat (harvest read-only) while the NAV or the harvest would fail the P3 freshness gate on the
-#         last retry day of the next build; once fresh enough, it does nothing until the next window.
+#         last retry day of the next build; once fresh enough, it does nothing until the next window. While the new month has no DRAFT it also runs until the
+#         closed month's last business day is loaded (plan B3), so the evening of day 1 loads the month-end close.
 #   Task  "FondosP3MonthlyDraft"      daily at 09:00   scripts\launch\P3_monthlyDraft.bat
-#         Builds the DRAFT through P3_runCycle.bat while the current calendar month (UTC) has no DRAFT or no row of a shadow stream that is ON: it builds on day 1
-#         and does nothing for the rest of the month.
+#         Builds the DRAFT through P3_runCycle.bat while the current calendar month (UTC) has no DRAFT or no row of a shadow stream that is ON. Plan B3
+#         (2026-12-03): on days 1-3 it waits (RC 2) until the refresh has loaded the closed month's prices (normally the evening of day 1), so it builds on
+#         day 2 on month-end prices; from day 4 it builds with what is loaded. It does nothing for the rest of the month.
 # A failed day is retried by each task the next day. A running work cycle always wins: both launchers share the single-instance lock and exit 105.
 #
 # They run as the current user while logged on (like the WSL keepalive and the backup tasks, so the WSL distro with the live Postgres is up) and catch up after a

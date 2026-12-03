@@ -422,6 +422,13 @@ def test_monthly_draft_does_nothing_when_the_month_is_already_captured(tree):
     assert tree.lines() == ["p3_monthly_draft status"]
 
 
+def test_monthly_draft_waiting_for_the_close_builds_nothing_and_ends_2(tree):
+    """Reliability plan B3: status 2 (EXIT_WAIT_CLOSE, the build's own stale-inputs code) builds and records nothing; the task retries the next day."""
+    r = tree.run("P3_monthlyDraft", STUB_RC_P3_MONTHLY_DRAFT="2")
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert tree.lines() == ["p3_monthly_draft status"]
+
+
 def test_monthly_draft_check_reports_and_builds_nothing(tree):
     r = tree.run("P3_monthlyDraft", "--check")
     assert r.returncode == 0, r.stdout + r.stderr
