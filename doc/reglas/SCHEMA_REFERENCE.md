@@ -146,7 +146,7 @@ Unidades: las columnas de coste **no comparten unidad** (FND-0462). `Ongoing_Cha
 | Columna | Tipo | Nota |
 |---------|------|------|
 | Ongoing_Charge_Recurrent | REAL | Gasto corriente **sin costes de transacción**, en **RATIO** (0,0075 = 0,75 %). Lo escribe un único escritor por pase, `cost_scale.resolve_ongoing_charge` (FND-0034): fila de gestión del PRIIPs / OCF del UCITS; nunca el ACI ni el coste de operación |
-| Management_Fee_Pct | REAL | Comisión de gestión, en **porcentaje** (1,45 = 1,45 %; universo activo 2026-11-27: mediana 1,45, máximo 4,3), **no en ratio** como `Ongoing_Charge_Recurrent` |
+| Management_Fee_Pct | REAL | Fila de costes de gestión **del KID**, que en PRIIPs es el gasto corriente (= `100 × Ongoing_Charge_Recurrent` en 2.843 de 2.845 fondos activos; la comisión de gestión pura viene de la ficha DB, FND-0476: `MODELO_SEMANTICO.md` §9), en **porcentaje** (1,45 = 1,45 %; universo activo 2026-11-27: mediana 1,45, máximo 4,3), **no en ratio** como `Ongoing_Charge_Recurrent` |
 | Accumulation_Policy | TEXT | `Accumulation` \| `Distribution` \| `Mixed` |
 | Entry_Fee_Pct | REAL | Comisión de entrada **aplicada**, en **RATIO** (0,05 = 5 %), no en %. Par con `Entry_Fee_Pct_Max` (`shared/fee_state.py`); NULL = sin valor puntual (con techo: condicional) |
 | Exit_Fee_Pct | REAL | Comisión de salida **aplicada**, en **RATIO** (0,01 = 1 %). Par con `Exit_Fee_Pct_Max` |

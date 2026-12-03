@@ -641,6 +641,8 @@ Para atributos donde *"diverso/multi-valor intencionalmente"* es semánticamente
 (`parse_status = empty_text`) **nunca sustituye** a una fila guardada del mismo ISIN: un documento ilegible no borra lo que se sabía. El estado del documento vive
 aparte (`control.factsheet_sources`, `EMPTY_TEXT`), no en la fila de condiciones.
 
+**`Management_Fee_Pct` es el gasto corriente del KID, no la comisión de gestión pura (decisión del propietario 2026-12-03, FND-0476):** la fila PRIIPs «comisiones de gestión y otros costes administrativos o de funcionamiento» es el gasto corriente, y la columna vale `100 × Ongoing_Charge_Recurrent` en 2.843 de 2.845 fondos activos con ambos valores. La comisión de gestión pura la da la ficha mensual de DB (`MANAGEMENT`, menor que la del KID en el 95 %, mediana 0,82×): se guarda como dato nuevo de la ficha y forma un par de auditoría con el KID, nunca sobrescribe `Management_Fee_Pct`.
+
 `Official_Fund_Name` (FND-0246) **no tiene centinela**: `NULL` significa "no descubierto" (la cabecera del KIID no expone el nombre en la
 ventana leída; ~8 % de los fondos activos), nunca "sin nombre por naturaleza". Un `NULL` hace que la clave de familia use `Fund_Name`.
 
