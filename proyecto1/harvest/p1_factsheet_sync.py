@@ -29,6 +29,9 @@ warns, two, or a coverage below 98% on >= 50 documents, WITHHOLD the whole terms
 The 12 stored terms rows are compared with the canary on every run, even when nothing is written. A change of extractor_version re-extracts the
 canary copies whose disk SHA is the stored one and compares the texts (a difference warns).
 A document whose text could not be read (empty_text) never replaces a stored row of the same ISIN.
+Factsheet fields (FND-0476; scripts/mig/fondos/migrate_factsheet_fields.py creates the tables): every terms row written also writes the other
+fields of its document (harvest/fmdb_fields.py: profile, breakdowns, top 10) in the same transaction, behind the same canary. An empty parse writes
+nothing; the profile is upserted by COALESCE; a breakdown section or the top 10 is replaced only by a parse that read it. Tables absent -> NORM-020.
 Never touches the universe, KIID_Status or the KIID files. Run by P1_harvestFunds.bat after the shrink gate; its RC is a warning there.
 Switch: shared.config.FACTSHEET_SYNC_ENABLED gates --sync and --retire-orphans (the automatic steps); the dry run and the re-parse modes always run.
 Exit codes: 0 ok (warnings included), 1 error, 2 usage / table absent, 3 upsert withheld by the canary, 4 refused (too many orphans to retire, or
@@ -56,6 +59,7 @@ if str(_ROOT) not in sys.path:
 
 from shared import class_access as ca                    # noqa: E402
 from proyecto1.harvest import factsheet_text as ft       # noqa: E402
+from proyecto1.harvest import fmdb_fields                 # noqa: E402
 from proyecto1.harvest.fmdb_parser import MALFORMED, parse_factsheet   # noqa: E402
 
 log = logging.getLogger("p1_factsheet_sync")
@@ -71,6 +75,45 @@ COLUMNS = ("isin", "distributor", "as_of", "as_of_source", "min_initial", "min_c
            "class_code", "name_stem", "parse_status", "doc_lang", "doc_href", "last_seen_at")
 TEXT_TABLE, STATE_TABLE = "bronze.fund_factsheet_text", "control.factsheet_sources"
 STORE_MIGRATION = "scripts/mig/fondos/migrate_factsheet_document_store.py"
+FIELDS_TABLES = ("silver.fund_factsheet_profile", "silver.fund_factsheet_breakdown", "silver.fund_factsheet_holding")
+FIELDS_MIGRATION = "scripts/mig/fondos/migrate_factsheet_fields.py"
+PROFILE_COLUMNS = ("isin", "distributor", "as_of", "pdf_sha256", "parser_version") + fmdb_fields.PROFILE_KEYS + fmdb_fields.STAT_KEYS
+PROFILE_UPSERT = (   # a literal, so the SQL sweep EXPLAINs it; proyecto1/tests/test_factsheet_sync.py keeps it equal to PROFILE_COLUMNS
+    "INSERT INTO silver.fund_factsheet_profile (isin, distributor, as_of, pdf_sha256, parser_version, share_type, inception_date, "
+    "currency, horizon_years, risk_level, db_risk_profile, complexity, mgmt_fee_pct, ogc_pct, ogc_date, perf_fee_pct, aum_date, "
+    "aum_fund_mill, aum_fund_ccy, aum_class_mill, aum_class_ccy, volatility, volatility_bench, sharpe, sharpe_bench, max_dd, "
+    "max_dd_bench, correlation, beta, alpha, te, info_ratio, last_seen_at) VALUES (%(isin)s, %(distributor)s, %(as_of)s, "
+    "%(pdf_sha256)s, %(parser_version)s, %(share_type)s, %(inception_date)s, %(currency)s, %(horizon_years)s, %(risk_level)s, "
+    "%(db_risk_profile)s, %(complexity)s, %(mgmt_fee_pct)s, %(ogc_pct)s, %(ogc_date)s, %(perf_fee_pct)s, %(aum_date)s, "
+    "%(aum_fund_mill)s, %(aum_fund_ccy)s, %(aum_class_mill)s, %(aum_class_ccy)s, %(volatility)s, %(volatility_bench)s, %(sharpe)s, "
+    "%(sharpe_bench)s, %(max_dd)s, %(max_dd_bench)s, %(correlation)s, %(beta)s, %(alpha)s, %(te)s, %(info_ratio)s, now())"
+    " ON CONFLICT (isin, distributor, as_of) DO UPDATE SET pdf_sha256 = EXCLUDED.pdf_sha256, parser_version = EXCLUDED.parser_version, "
+    "share_type = COALESCE(EXCLUDED.share_type, fund_factsheet_profile.share_type), "
+    "inception_date = COALESCE(EXCLUDED.inception_date, fund_factsheet_profile.inception_date), "
+    "currency = COALESCE(EXCLUDED.currency, fund_factsheet_profile.currency), "
+    "horizon_years = COALESCE(EXCLUDED.horizon_years, fund_factsheet_profile.horizon_years), "
+    "risk_level = COALESCE(EXCLUDED.risk_level, fund_factsheet_profile.risk_level), "
+    "db_risk_profile = COALESCE(EXCLUDED.db_risk_profile, fund_factsheet_profile.db_risk_profile), "
+    "complexity = COALESCE(EXCLUDED.complexity, fund_factsheet_profile.complexity), "
+    "mgmt_fee_pct = COALESCE(EXCLUDED.mgmt_fee_pct, fund_factsheet_profile.mgmt_fee_pct), "
+    "ogc_pct = COALESCE(EXCLUDED.ogc_pct, fund_factsheet_profile.ogc_pct), "
+    "ogc_date = COALESCE(EXCLUDED.ogc_date, fund_factsheet_profile.ogc_date), "
+    "perf_fee_pct = COALESCE(EXCLUDED.perf_fee_pct, fund_factsheet_profile.perf_fee_pct), "
+    "aum_date = COALESCE(EXCLUDED.aum_date, fund_factsheet_profile.aum_date), "
+    "aum_fund_mill = COALESCE(EXCLUDED.aum_fund_mill, fund_factsheet_profile.aum_fund_mill), "
+    "aum_fund_ccy = COALESCE(EXCLUDED.aum_fund_ccy, fund_factsheet_profile.aum_fund_ccy), "
+    "aum_class_mill = COALESCE(EXCLUDED.aum_class_mill, fund_factsheet_profile.aum_class_mill), "
+    "aum_class_ccy = COALESCE(EXCLUDED.aum_class_ccy, fund_factsheet_profile.aum_class_ccy), "
+    "volatility = COALESCE(EXCLUDED.volatility, fund_factsheet_profile.volatility), "
+    "volatility_bench = COALESCE(EXCLUDED.volatility_bench, fund_factsheet_profile.volatility_bench), "
+    "sharpe = COALESCE(EXCLUDED.sharpe, fund_factsheet_profile.sharpe), "
+    "sharpe_bench = COALESCE(EXCLUDED.sharpe_bench, fund_factsheet_profile.sharpe_bench), "
+    "max_dd = COALESCE(EXCLUDED.max_dd, fund_factsheet_profile.max_dd), "
+    "max_dd_bench = COALESCE(EXCLUDED.max_dd_bench, fund_factsheet_profile.max_dd_bench), "
+    "correlation = COALESCE(EXCLUDED.correlation, fund_factsheet_profile.correlation), "
+    "beta = COALESCE(EXCLUDED.beta, fund_factsheet_profile.beta), alpha = COALESCE(EXCLUDED.alpha, fund_factsheet_profile.alpha), "
+    "te = COALESCE(EXCLUDED.te, fund_factsheet_profile.te), "
+    "info_ratio = COALESCE(EXCLUDED.info_ratio, fund_factsheet_profile.info_ratio), last_seen_at = now()")
 
 
 def _dirs():
@@ -156,6 +199,30 @@ def merge_kid_terms(old: dict, new: dict) -> dict:
     return out
 
 
+def fields_rows(terms: list, docs: dict) -> dict:
+    """The factsheet-field rows of the terms rows written: `terms` [terms_row], `docs` {isin: {fast, layout, sha}}.
+    Returns {profiles, breakdowns, holdings, empty}: an empty parse (or no text) gives no row (P#1); each row carries the terms row's key. Pure."""
+    out = {"profiles": [], "breakdowns": [], "holdings": [], "empty": []}
+    for t in terms:
+        d = docs.get(t["isin"])
+        f = fmdb_fields.parse_fields(d.get("fast"), d.get("layout")) if d else None
+        if f is None or fmdb_fields.is_empty(f):
+            out["empty"].append(t["isin"])
+            continue
+        key = {"isin": t["isin"], "distributor": t["distributor"], "as_of": t["as_of"]}
+        out["profiles"].append({**key, "pdf_sha256": d.get("sha"), "parser_version": fmdb_fields.PARSER_VERSION, **f["profile"]})
+        out["breakdowns"] += [{**key, **b} for b in f["breakdowns"]]
+        out["holdings"] += [{**key, **h} for h in f["holdings"]]
+    return out
+
+
+def field_docs(extracted: dict = None, stored: dict = None) -> dict:
+    """{isin: {fast, layout, sha}} for fields_rows, from _extract_one results and / or load_texts(fast=True) rows; an extracted text wins. Pure."""
+    out = {i: {"fast": d.get("fast"), "layout": d.get("layout"), "sha": d.get("pdf_sha256")} for i, d in (stored or {}).items()}
+    out.update({i: {"fast": r["doc"]["fast"], "layout": r["doc"]["layout"], "sha": r["sha"]} for i, r in (extracted or {}).items()})
+    return out
+
+
 def orphans(disk_isins, targets) -> list:
     """Disk copies whose ISIN is no longer targeted (left the catalogue or the active universe). Pure."""
     return sorted(set(disk_isins) - set(targets))
@@ -183,6 +250,35 @@ kid_columns_present = ca.kid_columns_present          # one check, shared with t
 def store_present(conn) -> bool:
     """True when both document-store tables exist (the owner applies STORE_MIGRATION)."""
     return all(conn.execute("SELECT to_regclass(%s) IS NOT NULL", (t,)).fetchone()[0] for t in (TEXT_TABLE, STATE_TABLE))
+
+
+def fields_present(conn) -> bool:
+    """True when the three factsheet-field tables exist (the owner applies FIELDS_MIGRATION)."""
+    return all(conn.execute("SELECT to_regclass(%s) IS NOT NULL", (t,)).fetchone()[0] for t in FIELDS_TABLES)
+
+
+def write_fields(conn, rows: dict) -> dict:
+    """Write fields_rows() in the caller's transaction (after the terms upsert: the tables reference it). The profile by COALESCE (a value no
+    longer read never erases a stored one; lineage and parser version always move); a breakdown section and the top 10 of a document are
+    replaced only where this parse read rows (an absent section keeps its stored rows)."""
+    prof, brk, hold = rows["profiles"], rows["breakdowns"], rows["holdings"]
+    with conn.cursor() as cur:
+        if prof:
+            cur.executemany(PROFILE_UPSERT, prof)
+        sections = sorted({(r["isin"], r["distributor"], r["as_of"], r["section"]) for r in brk})
+        if sections:
+            cur.executemany("DELETE FROM silver.fund_factsheet_breakdown WHERE isin = %s AND distributor = %s AND as_of = %s AND section = %s", sections)
+            cur.executemany("INSERT INTO silver.fund_factsheet_breakdown (isin, distributor, as_of, section, rank, label_raw, label, weight_pct, data_as_of)"
+                            " VALUES (%(isin)s, %(distributor)s, %(as_of)s, %(section)s, %(rank)s, %(label_raw)s, %(label)s, %(weight_pct)s,"
+                            " %(data_as_of)s) ON CONFLICT (isin, distributor, as_of, section, rank) DO UPDATE SET label_raw = EXCLUDED.label_raw,"
+                            " label = EXCLUDED.label, weight_pct = EXCLUDED.weight_pct, data_as_of = EXCLUDED.data_as_of", brk)
+        tops = sorted({(r["isin"], r["distributor"], r["as_of"]) for r in hold})
+        if tops:
+            cur.executemany("DELETE FROM silver.fund_factsheet_holding WHERE isin = %s AND distributor = %s AND as_of = %s", tops)
+            cur.executemany("INSERT INTO silver.fund_factsheet_holding (isin, distributor, as_of, rank, name, weight_pct)"
+                            " VALUES (%(isin)s, %(distributor)s, %(as_of)s, %(rank)s, %(name)s, %(weight_pct)s)"
+                            " ON CONFLICT (isin, distributor, as_of, rank) DO UPDATE SET name = EXCLUDED.name, weight_pct = EXCLUDED.weight_pct", hold)
+    return {"profiles": len(prof), "breakdown_rows": len(brk), "breakdown_sections": len(sections), "holdings": len(hold), "empty": len(rows["empty"])}
 
 
 _SOURCE_COLS = ("status", "doc_href", "pdf_sha256", "last_downloaded_at", "fail_count")
@@ -438,6 +534,10 @@ def run(args, conn) -> int:
     if not store:
         log.warning("[NORM-015] document store absent (%s, %s): the owner applies %s --apply; refresh decided by the stored terms row and the"
                     " file date until then", TEXT_TABLE, STATE_TABLE, STORE_MIGRATION)
+    fields = present and fields_present(conn)
+    if present and not fields and (args.sync or args.reparse_local or reparse_stored):
+        log.warning("[NORM-020] factsheet-field tables absent (%s): the owner applies %s --apply; the terms are written alone until then",
+                    ", ".join(FIELDS_TABLES), FIELDS_MIGRATION)
     targets = load_targets(conn)
     stored = ca.load_latest_terms(conn) if present else {}
     disk = disk_index(folder)
@@ -446,7 +546,7 @@ def run(args, conn) -> int:
     conn.rollback()                                            # the reads end here; every write below is its own transaction
     backfill = store and not sources and bool(disk) and not reparse_stored    # the first run after the migration, with copies to seed from
     report = {"started": now.isoformat(), "targets": len(targets), "stored": len(stored), "on_disk": len(disk), "store": store,
-              "states": len(sources), "texts": len(text_idx), "backfill": backfill}
+              "states": len(sources), "texts": len(text_idx), "backfill": backfill, "fields_tables": fields}
 
     if reparse_stored:
         plan = {"reparse": sorted(i for i in targets if i in text_idx), "skip": sorted(i for i in targets if i not in text_idx)}
@@ -500,9 +600,10 @@ def _state_plan(cfg, targets, sources, text_idx, stored, now) -> dict:
                               {i: r["last_seen_at"] for i, r in stored.items()}, now, canary=frozenset(ca.CANARY), days=cfg.FACTSHEET_REFRESH_DAYS)
 
 
-def _judge_and_write(conn, parsed: dict, write_meta: dict, stored: dict, report: dict) -> int:
+def _judge_and_write(conn, parsed: dict, write_meta: dict, stored: dict, report: dict, docs: dict = None) -> int:
     """The canary over every document parsed this run, then the terms upsert of `write_meta` {isin: (lang, href, seen_at)} in one transaction,
-    unless the canary withholds it (RC 3: nothing written, the next run re-parses)."""
+    unless the canary withholds it (RC 3: nothing written, the next run re-parses). With the field tables present (report["fields_tables"]),
+    the same transaction writes the factsheet fields of every terms row written, from `docs` (field_docs)."""
     verdict = ca.canary_check(parsed, len(parsed))
     report["canary"] = verdict
     for isin, why in verdict["mismatches"].items():
@@ -518,8 +619,12 @@ def _judge_and_write(conn, parsed: dict, write_meta: dict, stored: dict, report:
     rows = [terms_row(parsed[i], *write_meta[i]) for i in sorted(write_meta) if i in parsed]
     write, kept = rows_to_write(rows, stored)
     report["written"], report["kept_unreadable"] = upsert(conn, write), [r["isin"] for r in kept]
+    if report.get("fields_tables") and docs is not None:
+        report["fields"] = write_fields(conn, fields_rows(write, docs))
     conn.commit()
     log.info("written=%d kept_unreadable=%d", report["written"], len(kept))
+    if "fields" in report:
+        log.info("factsheet fields: %s", " ".join(f"{k}={v}" for k, v in report["fields"].items()))
     return RC_OK
 
 
@@ -534,7 +639,7 @@ def _sync(args, conn, cfg, folder, targets, stored, plan, report) -> int:
     res = parse_all([(i, str(folder / f"{i}.pdf"), targets[i][0], cfg.CLASS_ACCESS_MIN_CAP) for i in to_parse if i in disk])
     parsed = {i: r["parsed"] for i, r in res.items()}
     meta = {i: (targets[i][0], targets[i][1], disk[i]) for i in set(done) | set(plan["reparse"]) if i in disk}
-    return _judge_and_write(conn, parsed, meta, stored, report)
+    return _judge_and_write(conn, parsed, meta, stored, report, field_docs(extracted=res))
 
 
 def _sync_store(args, conn, cfg, folder, targets, stored, sources, text_idx, plan, report, backfill, now) -> int:
@@ -542,10 +647,11 @@ def _sync_store(args, conn, cfg, folder, targets, stored, sources, text_idx, pla
     cap = cfg.CLASS_ACCESS_MIN_CAP
     if getattr(args, "reparse_stored", False):
         t0 = time.monotonic()
-        docs = load_texts(conn, plan["reparse"])
+        docs = load_texts(conn, plan["reparse"], fast=bool(report.get("fields_tables")))
         conn.rollback()
         parsed = {i: parse_stored(d, i, d["doc_lang"] or targets[i][0], cap) for i, d in docs.items()}
-        rc = _judge_and_write(conn, parsed, {i: (d["doc_lang"], d["doc_href"], d["downloaded_at"]) for i, d in docs.items()}, stored, report)
+        rc = _judge_and_write(conn, parsed, {i: (d["doc_lang"], d["doc_href"], d["downloaded_at"]) for i, d in docs.items()}, stored, report,
+                              field_docs(stored=docs))
         report["reparse_stored_s"] = round(time.monotonic() - t0, 1)
         log.info("--reparse-stored: %d stored texts parsed in %.1f s", len(docs), report["reparse_stored_s"])
         return rc
@@ -590,7 +696,7 @@ def _store_local(conn, cap, folder, targets, stored, sources, isins, report, now
     conn.commit()
     report["extract_s"] = round(time.monotonic() - t0, 1)
     log.info("stored %d texts and %d states from the disk copies in %.1f s (no HTTP)", len(texts), len(states), report["extract_s"])
-    return _judge_and_write(conn, {i: r["parsed"] for i, r in res.items()}, meta, stored, report)
+    return _judge_and_write(conn, {i: r["parsed"] for i, r in res.items()}, meta, stored, report, field_docs(extracted=res))
 
 
 def _store_download(args, conn, cap, folder, targets, stored, sources, text_idx, plan, report, now) -> int:
@@ -652,13 +758,13 @@ def _store_download(args, conn, cap, folder, targets, stored, sources, text_idx,
     lagging = {i for i in same if i not in stored or text_idx[i]["downloaded_at"] > stored[i]["last_seen_at"] + SEEN_TOLERANCE}
     reparse = (set(plan["reparse"]) - set(fresh)) | lagging
     from_db = reparse | ((set(ca.CANARY) & set(targets)) - set(res))
-    docs = load_texts(conn, from_db)
+    docs = load_texts(conn, from_db, fast=bool(report.get("fields_tables")))
     conn.rollback()
     parsed = {i: parse_stored(d, i, d["doc_lang"] or targets[i][0], cap) for i, d in docs.items()}
     parsed.update({i: r["parsed"] for i, r in res.items()})
     meta = {i: (targets[i][0], targets[i][1], disk[i]) for i in res}
     meta.update({i: (d["doc_lang"], d["doc_href"], d["downloaded_at"]) for i, d in docs.items() if i in reparse})
-    rc = _judge_and_write(conn, parsed, meta, stored, report)
+    rc = _judge_and_write(conn, parsed, meta, stored, report, field_docs(extracted=res, stored=docs))
     _extractor_drift(conn, folder, targets, report)
     return rc
 

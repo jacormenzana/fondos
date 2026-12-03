@@ -64,7 +64,7 @@ def test_same_document_date_is_one_row(pg_conn):
 
 
 def test_migration_block_creates_the_table_and_grants_idempotently(pg_conn):
-    pg_conn.execute("DROP TABLE silver.fund_distributor_terms")    # the live server's shape before the owner applies it
+    pg_conn.execute("DROP TABLE silver.fund_distributor_terms CASCADE")    # the live server's shape before the owner applies it
     assert not ca.terms_table_present(pg_conn)
     block = mig.ddl_block(mig.DDL_FILE.read_text(encoding="utf-8"))
     mig.migrate(pg_conn, block)

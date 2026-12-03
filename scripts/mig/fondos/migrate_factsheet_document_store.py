@@ -17,6 +17,7 @@ Grants: fondos_app DML, fondos_ro SELECT; never superset_ro (BI stays off bronze
 
 Runs with FONDOS_PG_DSN_OWNER (DDL needs the owner role) on the database named by FONDOS_PG_DSN. Never prints a DSN.
 Exit codes: 0 ok (or dry run / already applied), 1 apply failed (rolled back), 2 usage or connection error, 3 refused (a cycle appears to be running).
+run_blocks() is the same runner for any set of marked table blocks: migrate_factsheet_fields.py (FND-0476) calls it with its own tables and grants.
 """
 from __future__ import annotations
 
@@ -37,47 +38,53 @@ NEVER = ("superset_ro",)
 RC_OK, RC_FAILED, RC_USAGE, RC_REFUSED = 0, 1, 2, 3
 
 
-def statements() -> list:
+def statements(tables: tuple = TABLES) -> list:
     """[(table, DDL)] read from the marked blocks. Raises when a block is missing, repeated or no longer creates its table."""
-    return [(t, ddl_block(f.read_text(encoding="utf-8"), b, must=f"CREATE TABLE IF NOT EXISTS {t} (")) for t, f, b in TABLES]
+    return [(t, ddl_block(f.read_text(encoding="utf-8"), b, must=f"CREATE TABLE IF NOT EXISTS {t} (")) for t, f, b in tables]
 
 
 def table_exists(conn, table: str) -> bool:
     return conn.execute("SELECT to_regclass(%s) IS NOT NULL", (table,)).fetchone()[0]
 
 
-def grant_problems(conn, table: str) -> list:
+def grant_problems(conn, table: str, grantees: dict = GRANTEES, never: tuple = NEVER) -> list:
     """['role:PRIVILEGE missing' | 'role:SELECT must not be granted', ...]; a role absent on this server is skipped."""
     out = []
-    for role, privs in GRANTEES.items():
+    for role, privs in grantees.items():
         if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is None:
             continue
         out += [f"{role}:{p} missing" for p in privs
                 if not conn.execute("SELECT has_table_privilege(%s, %s, %s)", (role, table, p)).fetchone()[0]]
-    for role in NEVER:
+    for role in never:
         if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is not None and \
                 conn.execute("SELECT has_table_privilege(%s, %s, 'SELECT')", (role, table)).fetchone()[0]:
             out.append(f"{role}:SELECT must not be granted")
     return out
 
 
-def migrate(conn, ddls: list, lock_timeout: str = LOCK_TIMEOUT) -> None:
+def migrate(conn, ddls: list, lock_timeout: str = LOCK_TIMEOUT, grantees: dict = GRANTEES, never: tuple = NEVER) -> None:
     """Run every block in the caller's transaction and verify them. Raises on any failure (the caller rolls back)."""
     conn.execute(f"SET LOCAL lock_timeout = '{lock_timeout}'")
     for table, ddl in ddls:
         conn.execute(ddl)
         if not table_exists(conn, table):
             raise RuntimeError(f"{table} is absent after the DDL")
-        problems = grant_problems(conn, table)
+        problems = grant_problems(conn, table, grantees, never)
         if problems:
             raise RuntimeError(f"{table}: {', '.join(problems)}")
 
 
 def main(argv: list | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    return run_blocks(argv, __doc__, TABLES, GRANTEES, NEVER,
+                      "Next: python proyecto1/harvest/p1_factsheet_sync.py --reparse-local (the backfill, about 18 min).")
+
+
+def run_blocks(argv, doc: str, tables: tuple, grantees: dict, never: tuple, next_step: str) -> int:
+    """The owner's dry run / --apply over the marked `tables` blocks, in ONE transaction, verified against `grantees` and `never`."""
+    ap = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--apply", action="store_true", help="execute the migration (default: dry run)")
     args = ap.parse_args(argv)
-    ddls = statements()
+    ddls = statements(tables)
     sys.path.insert(0, str(ROOT))
     from shared.env_guard import require_db_driver     # RC 106 up front, not a traceback mid-run
     require_db_driver()
@@ -102,7 +109,7 @@ def main(argv: list | None = None) -> int:
         return RC_USAGE
     with conn:
         state = {t: (table_exists(conn, t), None) for t, _ in ddls}
-        state = {t: (ex, grant_problems(conn, t) if ex else []) for t, (ex, _) in state.items()}
+        state = {t: (ex, grant_problems(conn, t, grantees, never) if ex else []) for t, (ex, _) in state.items()}
         conn.rollback()
         if all(ex and not probs for ex, probs in state.values()):
             print(f"ALREADY APPLIED: {', '.join(state)} exist with their grants. Nothing to do.")
@@ -116,13 +123,13 @@ def main(argv: list | None = None) -> int:
             print(f"REFUSED: the launcher cycle lock is held ({LOCK_FILE}); a cycle is running.", file=sys.stderr)
             return RC_REFUSED
         try:
-            migrate(conn, ddls)
+            migrate(conn, ddls, grantees=grantees, never=never)
             conn.commit()
         except Exception as exc:
             conn.rollback()
             print(f"FAILED, rolled back (nothing committed): {type(exc).__name__}: {exc}", file=sys.stderr)
             return RC_FAILED
-        print(f"APPLIED: {', '.join(state)}. Next: python proyecto1/harvest/p1_factsheet_sync.py --reparse-local (the backfill, about 18 min).")
+        print(f"APPLIED: {', '.join(state)}. {next_step}")
         return RC_OK
 
 

@@ -321,6 +321,114 @@ END $$;
 -- END fund_distributor_terms
 
 -- -----------------------------------------------------------------------------
+-- silver.fund_factsheet_profile / _breakdown / _holding — FND-0476: the other fields of DB's monthly factsheet, one set per document
+-- (the key of its fund_distributor_terms row: isin, distributor, as_of). Written by proyecto1/harvest/p1_factsheet_sync.py in the transaction
+-- of the terms row, behind the same canary, from the stored text (parsed by harvest/fmdb_fields.py, PARSER_VERSION in parser_version).
+-- Factsheet data, never written into fund_master: the KIID duplicates (currency, share type, horizon, OGC, risk level) are audit pairs only;
+-- mgmt_fee_pct is the class's pure management fee (fund_master.Management_Fee_Pct is the KID's ongoing-cost row); beta is a coefficient
+-- (printed with a % sign); Sharpe and drawdown are DB's 3-year figures, never compared with P2 (owner decisions 2026-12-03).
+-- NULL = not printed or not read. An empty parse writes nothing; a breakdown section or the top 10 is replaced only by a parse that read it.
+-- Breakdowns print at most ten rows: never normalised to 100. label = the normalised label (classify_utils.normalize_factsheet_label), NULL for
+-- a code with no known meaning (credit 850 / 995 / 997); label_raw is always kept. Decision record: doc/analisis/P1/ANALISIS_CAMPOS_FICHA_DB.md.
+-- For a live database the three blocks are run by scripts/mig/fondos/migrate_factsheet_fields.py --apply (owner role, dry run by default).
+-- -----------------------------------------------------------------------------
+-- BEGIN fund_factsheet_profile
+CREATE TABLE IF NOT EXISTS silver.fund_factsheet_profile (
+    isin               varchar(12)      NOT NULL,
+    distributor        text             NOT NULL CHECK (distributor IN ('DB')),
+    as_of              date             NOT NULL,   -- the as_of of the terms row read from the same document
+    pdf_sha256         text             CHECK (pdf_sha256 IS NULL OR pdf_sha256 ~ '^[0-9a-f]{64}$'),   -- the stored text it was parsed from
+    parser_version     text             NOT NULL,
+    share_type         text,                        -- ACCUMULATION / INCOME, as printed (audit pair: Accumulation_Policy)
+    inception_date     date,
+    currency           text             CHECK (currency IS NULL OR currency ~ '^[A-Z]{3}$'),     -- audit pair: fund_currency
+    horizon_years      double precision CHECK (horizon_years IS NULL OR horizon_years > 0),     -- audit pair: Recommended_Holding_Period
+    risk_level         smallint         CHECK (risk_level IS NULL OR risk_level BETWEEN 1 AND 7),   -- audit pair: SRRI
+    db_risk_profile    text,
+    complexity         text             CHECK (complexity IS NULL OR complexity IN ('YES','NO')),
+    mgmt_fee_pct       double precision,            -- pure management fee, % (audit pair: Management_Fee_Pct, the KID cost row, should be >=)
+    ogc_pct            double precision,            -- % (audit pair: 100 x Ongoing_Charge_Recurrent)
+    ogc_date           date,
+    perf_fee_pct       double precision,
+    aum_date           date,
+    aum_fund_mill      double precision,
+    aum_fund_ccy       text             CHECK (aum_fund_ccy IS NULL OR aum_fund_ccy ~ '^[A-Z]{3}$'),
+    aum_class_mill     double precision,
+    aum_class_ccy      text             CHECK (aum_class_ccy IS NULL OR aum_class_ccy ~ '^[A-Z]{3}$'),
+    volatility         double precision,            -- 3 years, %, fund (audit pair: P2 vol_ann rolling_3y, scripts/audit/p1/factsheet_fields_audit.py)
+    volatility_bench   double precision,
+    sharpe             double precision,
+    sharpe_bench       double precision,
+    max_dd             double precision,            -- %, negative
+    max_dd_bench       double precision,
+    correlation        double precision,
+    beta               double precision,            -- a coefficient
+    alpha              double precision,
+    te                 double precision,
+    info_ratio         double precision,
+    last_seen_at       timestamptz      NOT NULL DEFAULT now(),
+
+    CONSTRAINT fund_factsheet_profile_pkey PRIMARY KEY (isin, distributor, as_of),
+    CONSTRAINT fund_factsheet_profile_terms_fk FOREIGN KEY (isin, distributor, as_of)
+        REFERENCES silver.fund_distributor_terms (isin, distributor, as_of) ON DELETE CASCADE
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON silver.fund_factsheet_profile TO fondos_app;
+GRANT SELECT ON silver.fund_factsheet_profile TO superset_ro;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fondos_ro') THEN
+        EXECUTE 'GRANT SELECT ON silver.fund_factsheet_profile TO fondos_ro';
+    END IF;
+END $$;
+-- END fund_factsheet_profile
+
+-- BEGIN fund_factsheet_breakdown
+CREATE TABLE IF NOT EXISTS silver.fund_factsheet_breakdown (
+    isin               varchar(12)      NOT NULL,
+    distributor        text             NOT NULL CHECK (distributor IN ('DB')),
+    as_of              date             NOT NULL,
+    section            text             NOT NULL CHECK (section IN ('asset','geography','sector','credit','currency')),
+    rank               smallint         NOT NULL CHECK (rank BETWEEN 1 AND 50),   -- the printed order
+    label_raw          text             NOT NULL,
+    label              text,                        -- normalised; NULL for an unknown code
+    weight_pct         double precision,
+    data_as_of         date,                        -- "Data to MM/YYYY": the first day of that month
+
+    CONSTRAINT fund_factsheet_breakdown_pkey PRIMARY KEY (isin, distributor, as_of, section, rank),
+    CONSTRAINT fund_factsheet_breakdown_terms_fk FOREIGN KEY (isin, distributor, as_of)
+        REFERENCES silver.fund_distributor_terms (isin, distributor, as_of) ON DELETE CASCADE
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON silver.fund_factsheet_breakdown TO fondos_app;
+GRANT SELECT ON silver.fund_factsheet_breakdown TO superset_ro;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fondos_ro') THEN
+        EXECUTE 'GRANT SELECT ON silver.fund_factsheet_breakdown TO fondos_ro';
+    END IF;
+END $$;
+-- END fund_factsheet_breakdown
+
+-- BEGIN fund_factsheet_holding
+CREATE TABLE IF NOT EXISTS silver.fund_factsheet_holding (
+    isin               varchar(12)      NOT NULL,
+    distributor        text             NOT NULL CHECK (distributor IN ('DB')),
+    as_of              date             NOT NULL,
+    rank               smallint         NOT NULL CHECK (rank BETWEEN 1 AND 10),
+    name               text             NOT NULL,
+    weight_pct         double precision,            -- stored only when the ten weights reconcile with the printed total
+
+    CONSTRAINT fund_factsheet_holding_pkey PRIMARY KEY (isin, distributor, as_of, rank),
+    CONSTRAINT fund_factsheet_holding_terms_fk FOREIGN KEY (isin, distributor, as_of)
+        REFERENCES silver.fund_distributor_terms (isin, distributor, as_of) ON DELETE CASCADE
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON silver.fund_factsheet_holding TO fondos_app;
+GRANT SELECT ON silver.fund_factsheet_holding TO superset_ro;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fondos_ro') THEN
+        EXECUTE 'GRANT SELECT ON silver.fund_factsheet_holding TO fondos_ro';
+    END IF;
+END $$;
+-- END fund_factsheet_holding
+
+-- -----------------------------------------------------------------------------
 -- Superset label view — plain VIEW, not a matview (3,726 rows; materializing adds a refresh
 -- dependency for no gain). See plan §P4 "Views ported".
 -- -----------------------------------------------------------------------------

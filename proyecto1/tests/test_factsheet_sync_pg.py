@@ -6,6 +6,7 @@ The sync commits and rolls back its own connection, so the test hands it a proxy
 """
 import sys
 from argparse import Namespace
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -138,7 +139,7 @@ def test_one_mismatch_only_warns(env):
 
 
 def test_sync_refuses_without_the_table(env):
-    env["conn"].execute("DROP TABLE silver.fund_distributor_terms")
+    env["conn"].execute("DROP TABLE silver.fund_distributor_terms CASCADE")
     assert fs.run(_args(sync=True), env["conn"]) == fs.RC_USAGE
     assert fs.run(_args(), env["conn"]) == fs.RC_OK               # the dry run still reports the plan
 
@@ -317,3 +318,83 @@ def test_the_download_guard_refuses_mass_downloads_not_due_by_age(env):
     assert href.endswith("&v=2") and _states(c)[OTHER] == "OK"                # the state follows the catalogue
     env["calls"].clear()
     assert fs.run(_args(sync=True), c) == fs.RC_OK and env["calls"] == []      # and the next run plans nothing new
+
+
+# --------------------------------------------------------------------------- FND-0476: the factsheet fields, in the transaction of the terms
+
+FIELDS_PAGE = ("\nISIN LU0000000077 ACCUMULATION 04/24/2001 EUR\nAUM DATE 11/06/2026\nFUND 1,725.5 (mill.) USD\n"
+               "FEES DB CLASSIFICATION\nMANAGEMENT 1.50% RISK PROFILE RISKY\nOGC** (02/25/2026) 1.79% COMPLEXITY INDICATOR NO\n"
+               "STATISTICS\nVolatility\n13.53%\n13.17%\nBeta\n0.82%\nTOP 10 HOLDINGS\n1.Shell PLC\n3.34\n2.Microsoft Corp\n3.10\nTotal\n6.44\n"
+               "Geographic Breakdown\nData to 09/2026\n55,27%\nUnited States\n55.27%\n056\n1.58%\n"
+               "Credit Quality\nData to 09/2026\n850\n77.64%\n")
+
+
+def _fields(conn, isin=OTHER):
+    prof = conn.execute("SELECT as_of, currency, inception_date, mgmt_fee_pct, ogc_date, aum_fund_mill, volatility, volatility_bench, beta,"
+                        " parser_version FROM silver.fund_factsheet_profile WHERE isin = %s", (isin,)).fetchall()
+    brk = conn.execute("SELECT section, rank, label_raw, label, weight_pct FROM silver.fund_factsheet_breakdown WHERE isin = %s"
+                       " ORDER BY section, rank", (isin,)).fetchall()
+    hold = conn.execute("SELECT rank, name, weight_pct FROM silver.fund_factsheet_holding WHERE isin = %s ORDER BY rank", (isin,)).fetchall()
+    return [tuple(r) for r in prof], [tuple(r) for r in brk], [tuple(r) for r in hold]
+
+
+def test_sync_writes_the_fields_with_the_terms_row_key(env):
+    env["texts"][OTHER] = _other() + FIELDS_PAGE
+    assert fs.run(_args(sync=True), env["conn"]) == fs.RC_OK
+    prof, brk, hold = _fields(env["conn"])
+    assert [p[:9] for p in prof] == [(_terms(env["conn"])[OTHER]["as_of"], "EUR", date(2001, 4, 24), 1.5,
+                                      date(2026, 2, 25), 1725.5, 13.53, 13.17, 0.82)]
+    assert prof[0][9] == fs.fmdb_fields.PARSER_VERSION
+    assert brk == [("credit", 1, "850", None, 77.64), ("geography", 1, "United States", "United States", 55.27), ("geography", 2, "056", "Belgium", 1.58)]
+    assert hold == [(1, "Shell PLC", 3.34), (2, "Microsoft Corp", 3.10)]
+    assert _fields(env["conn"], PICTET) == ([], [], [])          # a text with no field (the fixtures of S1) writes no field row
+
+
+def test_the_canary_withholds_the_fields_too(env, monkeypatch):
+    env["texts"][OTHER] = _other() + FIELDS_PAGE
+    real = fs.parse_factsheet
+    monkeypatch.setattr(fs, "parse_factsheet", lambda t, i, lang="EN", cap=None: {**real(t, i, lang, cap=cap), "min_initial": 1.0}
+                        if i in (PICTET, TIKEHAU) else real(t, i, lang, cap=cap))
+    assert fs.run(_args(sync=True), env["conn"]) == fs.RC_WITHHELD
+    assert _fields(env["conn"]) == ([], [], [])
+
+
+def test_reparse_stored_fills_the_fields_and_an_empty_section_keeps_its_rows(env, monkeypatch):
+    env["texts"][OTHER] = _other() + FIELDS_PAGE
+    assert fs.run(_args(sync=True), env["conn"]) == fs.RC_OK
+    first = _fields(env["conn"])
+    real = fs.fmdb_fields.parse_fields
+
+    def no_credit(fast, layout):                                 # a later parse that misses one section and the top 10
+        out = real(fast, layout)
+        return {**out, "breakdowns": [b for b in out["breakdowns"] if b["section"] != "credit"], "holdings": [],
+                "profile": {**out["profile"], "volatility": None}}
+
+    monkeypatch.setattr(fs.fmdb_fields, "parse_fields", no_credit)
+    assert fs.run(_args(reparse_stored=True), env["conn"]) == fs.RC_OK
+    assert _fields(env["conn"]) == first                         # P#1: nothing read is never an erase
+
+
+def test_without_the_field_tables_the_terms_are_written_alone(env, caplog):
+    for t in fs.FIELDS_TABLES:
+        env["conn"].execute(f"DROP TABLE {t}")
+    env["texts"][OTHER] = _other() + FIELDS_PAGE
+    assert fs.run(_args(sync=True), env["conn"]) == fs.RC_OK
+    assert set(_terms(env["conn"])) == {PICTET, TIKEHAU, OTHER} and "[NORM-020]" in caplog.text
+
+
+def test_the_fields_migration_creates_its_tables_and_grants_idempotently(env):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("migrate_factsheet_fields", Path(__file__).resolve().parents[2] / "scripts" / "mig" / "fondos"
+                                                  / "migrate_factsheet_fields.py")
+    mig = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig)
+    from migrate_factsheet_document_store import grant_problems, migrate, statements, table_exists
+    c = env["conn"]
+    for t in reversed(fs.FIELDS_TABLES):
+        c.execute(f"DROP TABLE {t}")
+    ddls = statements(mig.TABLES)
+    migrate(c, ddls, grantees=mig.GRANTEES, never=mig.NEVER)
+    migrate(c, ddls, grantees=mig.GRANTEES, never=mig.NEVER)
+    assert [t for t, _ in ddls] == list(fs.FIELDS_TABLES)
+    assert all(table_exists(c, t) and grant_problems(c, t, mig.GRANTEES, mig.NEVER) == [] for t in fs.FIELDS_TABLES)

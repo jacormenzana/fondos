@@ -83,3 +83,30 @@ def test_cli_refuses_mixed_modes(capsys):
         with pytest.raises(SystemExit) as e:
             fs.main(argv)
         assert e.value.code == 2
+
+
+def test_profile_upsert_names_every_profile_column_and_keeps_values_by_coalesce():   # FND-0476: the literal SQL follows the parser keys
+    import re
+    cols = re.search(r"\((.*?)\) VALUES", fs.PROFILE_UPSERT).group(1).split(", ")
+    assert tuple(cols) == fs.PROFILE_COLUMNS + ("last_seen_at",)
+    for c in fs.PROFILE_COLUMNS[5:]:
+        assert f"{c} = COALESCE(EXCLUDED.{c}, fund_factsheet_profile.{c})" in fs.PROFILE_UPSERT
+
+
+def test_fields_rows_take_the_terms_key_and_skip_empty_parses():
+    stats = "STATISTICS\nVolatility\n13.53%\n13.17%\nGeographic Breakdown\nData to 09/2026\nSpain\n60.00%\n"
+    terms = [{"isin": "LU0000000001", "distributor": "DB", "as_of": "2026-11-11"}, {"isin": "LU0000000002", "distributor": "DB", "as_of": "2026-11-11"},
+             {"isin": "LU0000000003", "distributor": "DB", "as_of": "2026-11-11"}]
+    docs = fs.field_docs(stored={"LU0000000001": {"fast": [stats], "layout": {0: ""}, "pdf_sha256": "a" * 64},
+                                 "LU0000000002": {"fast": ["nothing"], "layout": {0: "nothing"}, "pdf_sha256": "b" * 64}})
+    out = fs.fields_rows(terms, docs)
+    assert out["empty"] == ["LU0000000002", "LU0000000003"]
+    assert [(p["isin"], p["as_of"], p["pdf_sha256"], p["volatility"], p["parser_version"]) for p in out["profiles"]] == [
+        ("LU0000000001", "2026-11-11", "a" * 64, 13.53, fs.fmdb_fields.PARSER_VERSION)]
+    assert [(b["isin"], b["section"], b["label"], b["weight_pct"]) for b in out["breakdowns"]] == [("LU0000000001", "geography", "Spain", 60.0)]
+
+
+def test_field_docs_prefer_the_text_extracted_this_run():
+    got = fs.field_docs(extracted={"LU0000000001": {"isin": "LU0000000001", "sha": "c" * 64, "doc": {"fast": ["new"], "layout": {0: "new"}}}},
+                        stored={"LU0000000001": {"fast": ["old"], "layout": {0: "old"}, "pdf_sha256": "a" * 64}})
+    assert got == {"LU0000000001": {"fast": ["new"], "layout": {0: "new"}, "sha": "c" * 64}}
