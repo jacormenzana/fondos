@@ -186,6 +186,17 @@ Unidades: las columnas de coste **no comparten unidad** (FND-0462). `Ongoing_Cha
 | Asset_Currency | TEXT | ISO-4217 (`EUR`/`USD`/…) \| `MCY` (multi-currency sentinel, PRINCIPIO_10) \| NULL |
 | Development_Status | TEXT | `Developed` \| `Emerging` \| `Frontier` \| `Global/Mixed` (MSCI classification) |
 
+### Condiciones de acceso que declara el KID (3 columnas, FND-0475 S3)
+
+Las escribe `proyecto1/harvest/p1_factsheet_sync.py` con `proyecto1/core/kid_access_terms.py`, **nunca `pipeline.py`**. Migración: `scripts/mig/fondos/migrate_fund_master_kid_access_terms.py`.
+`Not_Stated` = el texto del KID se leyó y no dice nada (P#10); NULL = nunca evaluado (sin texto).
+
+| Columna | Tipo | Valores |
+|---------|------|---------|
+| investor_restriction | TEXT | `Institutional Only` \| `Professional Only` \| `Not_Stated` \| NULL. Se **registra e informa, nunca filtra** (`CLASS_ACCESS_RESTRICTION_FILTER_ENABLED` OFF) |
+| kid_min_initial | DOUBLE | Mínimo de primera suscripción que declara el KID (≥ 0); NULL salvo que `kid_min_ccy` sea una unidad real |
+| kid_min_ccy | TEXT | ISO-4217 \| `SHR` (número de participaciones) \| `Not_Stated` \| NULL |
+
 ### Índices en fund_master
 
 ```sql
@@ -381,6 +392,62 @@ meses para mantener los nombres de benchmark actualizados (afecta la tokenizaci�
 **Nota de diseño:** las filas KIID se generan por el clasificador al parsear el KIID del fondo
 y son semi-redundantes (misma fuente que el clasificador); los errores que SC-H detecta
 típicamente proceden de la fila MORNINGSTAR, que es genuinamente independiente.
+
+---
+
+## TABLA 7: acceso a la clase en el distribuidor (FND-0475)
+
+Decisión: `doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`. Las tres tablas las escribe solo `proyecto1/harvest/p1_factsheet_sync.py` (paso 7 de
+`P1_harvestFunds.bat`) desde la ficha mensual de DB (`codSus` `FMDB`); DDL en `db/pg/` entre marcas BEGIN/END, aplicado por el propietario con su migración
+(dry run por defecto). Ninguna toca el universo ni `KIID_Status`.
+
+### `silver.fund_distributor_terms` — condiciones por clase y fecha de documento
+
+**Clave primaria:** `(isin, distributor, as_of)` (historia conservada; la vigente = `as_of` más reciente, `shared/class_access.load_latest_terms`).
+Migración: `scripts/mig/fondos/migrate_fund_distributor_terms.py`. Lectura BI: `superset_ro` sí.
+
+| Columna | Tipo | Nota |
+|---------|------|------|
+| isin, distributor | TEXT | `distributor` CHECK `DB` |
+| as_of | DATE | Fecha impresa en la línea de título; si no, la de descarga (`as_of_source` = `printed` \| `download`) |
+| min_initial / min_ccy | DOUBLE / TEXT | Mínimo de primera suscripción y su unidad (ISO-4217 o `SHR`). **NULL = desconocido** (guion, blanco o conflicto), nunca 0: solo un cero impreso es 0 |
+| min_source | TEXT | `own_row` \| `header` \| `conflict` |
+| hdr_min / row_min | DOUBLE | Evidencia: el valor de la cabecera y el de la fila propia, tal como se imprimen |
+| entry_applied_pct | DOUBLE | Comisión de suscripción que aplica el distribuidor (solo informe) |
+| class_code / name_stem | TEXT | Código de clase citado de la fila propia y raíz del nombre del subfondo: la **clave de hermanos** es la raíz de una fila con código citado; la gestora no forma parte de ella; una raíz sin código no enlaza |
+| parse_status | TEXT | `ok` \| `min_unknown` \| `empty_text`. Una fila `empty_text` **nunca sustituye** a una fila guardada del mismo ISIN |
+| doc_lang, doc_href | TEXT | `EN` \| `ES` (formatos de número y fecha); href del catálogo, literal |
+| last_seen_at | TIMESTAMPTZ | Última descarga o re-parseo que vio el documento |
+
+### `bronze.fund_factsheet_text` — almacén de documentos (S1b)
+
+**Clave primaria:** `(isin, distributor, pdf_sha256)`: una fila por **versión** del PDF (direccionada por contenido; un PDF republicado con la misma fecha es
+otra fila). Append-only. Migración: `scripts/mig/fondos/migrate_factsheet_document_store.py`. **No** concedida a `superset_ro` (BI fuera de bronze y control).
+
+| Columna | Tipo | Nota |
+|---------|------|------|
+| as_of | DATE | Fecha impresa, la pone el parseo (NULL: ilegible) |
+| downloaded_at | TIMESTAMPTZ | Hora de descarga (la `mtime` del fichero en el backfill) |
+| doc_href, doc_lang, page_count | | Href del catálogo literal; `EN` \| `ES`; número de páginas |
+| text_fast | JSONB | Texto plano PyMuPDF de **todas** las páginas, `["p0", "p1", ...]` (elige las páginas; lo leerá el paquete de campos de la ficha) |
+| text_layout | JSONB | Texto con disposición de pdfplumber de las páginas elegidas, `{"0": ..., "2": ...}` (lo que lee `fmdb_parser`) |
+| extractor_version | TEXT | Nuestra versión + la de PyMuPDF + la de pdfplumber (un cambio dispara la comprobación de deriva, `NORM-018`) |
+| extracted_at | TIMESTAMPTZ | |
+
+Retención: se conserva todo hasta 1 GB (`scripts/gov/repo/artifact_retention.py` imprime su tamaño; `NORMAS_IMPLEMENTACION.md` §4.10).
+
+### `control.factsheet_sources` — estado de cada ficha (S1b)
+
+**Clave primaria:** `(isin, distributor)`. El patrón de `KIID_Status` y `control.nav_sources`: la actualización se decide desde aquí
+(`proyecto1/harvest/factsheet_text.plan_from_state`), nunca desde la fecha de un fichero. **No** concedida a `superset_ro`.
+
+| Columna | Tipo | Nota |
+|---------|------|------|
+| status | TEXT | `OK` (versión actual extraída y guardada) \| `FORCE_REFRESH` (descargar en la siguiente corrida: ISIN que vuelve, o a mano) \| `EMPTY_TEXT` (la página de cabecera o la de la tabla de clases sin texto legible; la fila de condiciones se conserva) \| `NOT_FOUND` (la última descarga falló; se reintenta en cada corrida) \| `RETIRED` (salió del conjunto objetivo, `--retire-orphans`; su copia se archiva, nunca se borra) |
+| doc_href | TEXT | Href del catálogo en la descarga (un cambio fuerza la descarga) |
+| pdf_sha256 | CHAR(64) | La versión actual (la nombra en `bronze.fund_factsheet_text`) |
+| last_downloaded_at / last_checked_at | TIMESTAMPTZ | La edad de `last_downloaded_at` frente a `FACTSHEET_REFRESH_DAYS` (30) decide la descarga periódica |
+| fail_count / fail_reason | INT / TEXT | Fallos consecutivos de descarga; desde 3, aviso `NORM-017`, `repeated_failures` en el informe y la línea `class_access.factsheet_failing` de `class_access_health` |
 
 ---
 

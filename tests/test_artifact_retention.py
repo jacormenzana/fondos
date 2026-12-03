@@ -65,6 +65,48 @@ def test_report_never_deletes(tmp_path):
     assert res["harvest_raw"]["total"] == 2 and len(res["harvest_raw"]["candidates"]) == 1
 
 
+class _Cur:
+    def __init__(self):
+        self.sql = []
+
+    def execute(self, sql, params=None):
+        self.sql.append(sql)
+        self.params = params
+
+    def fetchone(self):
+        return {"n": 3, "b": 4096}
+
+
+class _Conn:
+    def __init__(self):
+        self.cur = _Cur()
+
+    def cursor(self):
+        return self.cur
+
+
+def test_db_store_sizes_is_read_only_and_covers_the_factsheet_store():
+    conn = _Conn()
+    assert ar.db_store_sizes(conn) == {"bronze.fund_factsheet_text": (3, 4096)}
+    assert all(s.lstrip().upper().startswith("SELECT") for s in conn.cur.sql)
+    assert conn.cur.params == ("bronze", "fund_factsheet_text")
+
+
+def test_db_store_sizes_leaves_out_an_absent_table():
+    conn = _Conn()
+    conn.cur.fetchone = lambda: None
+    assert ar.db_store_sizes(conn) == {}
+
+
 def test_every_rule_has_its_parameters():
     assert {"harvest_raw", "incident", "diag"} <= set(ar.RETENTION)
     assert ar.RETENTION["harvest_raw"]["keep_all_days"] > 0 and ar.RETENTION["incident"]["keep_days"] > 0
+
+
+def test_factsheet_reports_follow_the_harvest_rule(tmp_path):
+    log = tmp_path / "proyecto1" / "log"
+    for n in ("factsheet_sync_report_20260601_000001.json", "factsheet_sync_report_20260601_000002.json",
+              "factsheet_sync_report_20261020_000000.json"):
+        _touch(log / n)
+    res = ar.report(tmp_path, TODAY)
+    assert _names(res["factsheet_report"]["candidates"]) == ["factsheet_sync_report_20260601_000001.json"]

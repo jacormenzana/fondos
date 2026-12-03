@@ -156,6 +156,14 @@ one reason text for both paths (`shared/doc_eligibility.py`); live it is a `doc_
 `check_hard_filters`; the PIT backtest gets the same column from `pit_inputs.load_attributes` (it is part of the score cache key because scores depend on it) and applies today's
 status at every date (`KIID_Status` has no history; the run manifest says so). Validate with `scripts/audit/p3/wrong_doc_switch_diff.py` (read-only, 40-ISIN sample, live and PIT).
 
+**Class access at DB (FND-0475, `P3_CLASS_ACCESS_ENABLED`, **OFF** until the owner's order after the R6 verdict and a full PIT ON-vs-OFF re-baseline):** a share class the owner
+cannot buy at Deutsche Bank (DB's printed minimum above `CLASS_ACCESS_MIN_CAP`, 10,000 nominal; the KID minimum as tie-break; the sibling rule on the sub-fund key) would be ineligible
+(`exclusion_reason` `class_access: ...`, score 0), read second by `check_hard_filters`, right after WRONG_DOC. One predicate for both paths (`shared/class_access.access_reasons`):
+a `class_access_reason` column added by `load_fund_metrics_for_scoring`, and by `pit_inputs` for the PIT backtest (today's terms at every date). OFF = no query, no column.
+Shown read-only whatever the switch: the report's access column (`monthly_report`, `access_view`, which names an accessible class of the same sub-fund), the promotion printout
+and the `class_access_health` line. A clean status alone never excludes; the KID investor restriction is recorded, never filtered (`CLASS_ACCESS_RESTRICTION_FILTER_ENABLED` OFF).
+Validate with `scripts/audit/p3/class_access_switch_diff.py`. Terms: `silver.fund_distributor_terms`, written by P1 (`proyecto1/AGENTS.md`, DB factsheet state machine).
+
 **Data hold (owner order 2026-11-08, `P3_DATA_HOLD_ENABLED`, ON):** a fund under human review is ineligible in P3 (`exclusion_reason` `data_hold: <ticket> until <date> (<why>)`, score 0) while its entry in `shared.config.P3_DATA_HOLDS`
 is active. Each entry carries its ticket, `since` / `until` (at most 90 days: it lapses by itself, `shared/data_hold.py`) and a reason; the audit evidence stays visible, unlike an accepted residual. It is a `data_hold_reason` column added by
 `load_fund_metrics_for_scoring` and read second by `check_hard_filters`, independent of `FUND_DATA_ELIGIBILITY_ENABLED`; the PIT backtest does not carry it. Release early by deleting the entry once the ticket has its verdict. It acts at the

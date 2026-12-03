@@ -148,6 +148,9 @@ behaviour as P2 coverage grows). Ordering: run P2 before the P1 nature-first pas
 `UNIVERSE_NAV_QUARANTINE_RECENT_CHECK_DAYS` (30). Generic (no ISIN named), reversible by itself (a resumed NAV re-opens the fund on the next pass), data kept, kill switch
 `UNIVERSE_NAV_QUARANTINE_ENABLED`. It never derives a classification; it only decides membership, so the P#6 scope is untouched.
 
+**Share-class access at DB (FND-0475):** P1 stores what DB prints about each class (`silver.fund_distributor_terms`, from the monthly factsheet: `proyecto1/AGENTS.md`); P3 can make a class
+that cannot be bought there ineligible, next to WRONG_DOC, behind `P3_CLASS_ACCESS_ENABLED` (**OFF** until the owner's order after the R6 verdict: `proyecto3/AGENTS.md`). P1 never reads P2 or P3 for it.
+
 ---
 ## Area guides
 

@@ -48,6 +48,23 @@ Each block exposes `classify_fund(name, kiid_text, ...)` and `get_universe_isins
 HTTP policy: 3 retries (1s/2s/4s backoff), timeout 15s. 429 does NOT retry.  
 `scripts/launch/mark_stale.py` marks max 50 funds/cycle as FORCE_REFRESH (age > 180 days).
 
+### DB factsheet state machine (`control.factsheet_sources`, FND-0475)
+
+The same pattern for DB's monthly factsheet (codSus `FMDB`), kept apart from `KIID_Status`: `harvest/p1_factsheet_sync.py` decides every refresh from it
+(`harvest/factsheet_text.plan_from_state`), never from a file date, and stores the text of every PDF version in `bronze.fund_factsheet_text` (keyed by its SHA-256).
+
+| Status | Meaning |
+|--------|---------|
+| `OK` | The current version (`pdf_sha256`) is extracted and stored; downloaded again after `FACTSHEET_REFRESH_DAYS` (30) |
+| `FORCE_REFRESH` | Download on the next run (an ISIN that returns to the target set, or by hand) |
+| `EMPTY_TEXT` | The header page or the class-table page has no readable text; the stored terms row is kept |
+| `NOT_FOUND` | The last download failed; retried on every run; from 3 consecutive failures `NORM-017` and `class_access.factsheet_failing` |
+| `RETIRED` | The ISIN left the target set (`--retire-orphans`; copy archived, never deleted) |
+
+A download with the SHA of the stored text only moves the dates (`NORM-016`). A new SHA → extract, store, parse. Modes: `--sync` (the automatic step), `--reparse-local`
+(re-extract the disk copies: an extractor change), `--reparse-stored` (parse the stored texts in seconds: a parser or cap change). Downloads not due by age above 10 % of the
+targets are refused (RC 4) without `--allow-mass-download`. Log codes: `doc/reglas/NORMAS_IMPLEMENTACION.md` §4.12.
+
 ### Fund discovery & KIID lifecycle (`proyecto1/harvest/`) — new paradigm
 
 > **Paradigm note:** ISIN discovery and lifecycle management is now driven by the **Deutsche Bank

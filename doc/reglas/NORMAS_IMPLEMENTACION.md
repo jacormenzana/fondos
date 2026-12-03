@@ -224,6 +224,8 @@ sobre la lista que el informe imprime (`--list`).
 | Artefacto | Regla | Por qué |
 |---|---|---|
 | `harvest_raw_*.jsonl` (`proyecto1/harvest/` y los sueltos de `proyecto1/`) | Se conservan todos los de menos de 90 días; después, solo el **último de cada mes natural**; el más reciente nunca es candidato | Es la salida cruda de la cosecha (P1 spec: "raw output first"); el dato vive en `db_document_catalogue` y ningún código los relee |
+| `factsheet_sync_report_*.json` (`proyecto1/log`, FND-0475) | La regla de la cosecha: todos los de menos de 90 días; después, el último de cada mes natural; el más reciente nunca es candidato | Informe por corrida de la sincronización de fichas; las condiciones y el estado viven en la base de datos |
+| `bronze.fund_factsheet_text` (base de datos, FND-0475) | **Nunca se borra** mientras no pase de 1 GB (`DB_STORES[...]['review_bytes']`); el informe imprime su tamaño y avisa del umbral, y entonces decide el propietario | Es el linaje de las condiciones parseadas (una fila por versión del PDF); 2.942 filas = 35 MB el 2026-12-03 |
 | `out/incident_*` | Candidata a los 180 días de la fecha del nombre de carpeta, salvo que contenga un fichero más reciente | Evidencia de incidentes; si su ticket sigue abierto, no se retira |
 | `out/diag/*.csv` | `_tmp_*` a los 30 días; el resto a los 365 (por fecha de modificación) | Los `_tmp_*` son restos de depuración; los diagnósticos fechados sirven de comparación histórica |
 
@@ -241,6 +243,30 @@ declara aquí su regla y su entrada en `RETENTION`.
 | `NORM-004` | WARNING | Una clase conocida con 0 filas en esta cosecha, o por debajo del 50 % (`KNOWN_CLASS_DROP_RATIO`) de la cosecha **inmediatamente anterior** (`MAX(harvest_ts) < la actual`, nunca por orden de inserción). Sin cosecha anterior (primera corrida o tabla vacía) solo se aplica la comprobación de 0 filas: no se calcula ningún porcentaje y la falta de base no genera aviso |
 
 Una clase nueva se clasifica añadiéndola a `KNOWN_NON_KIID_CODSUS` (decisión de quien revisa `--report-codsus`), nunca silenciando el aviso. Pruebas: `proyecto1/tests/test_p1_db_harvest_known_classes.py`.
+
+### §4.12 Códigos de la sincronización de fichas DB (`p1_factsheet_sync.py`, FND-0475)
+
+Decisión: `doc/analisis/P1/ANALISIS_CLASE_ACCESO_MINIMO.md`. Códigos de salida: 0 ok (avisos incluidos), 1 error, 2 uso / tabla ausente, 3 escritura de
+condiciones retenida por el canario, 4 rechazada (demasiados huérfanos o demasiadas descargas no debidas por edad).
+
+| Código | Nivel | Cuándo |
+|---|---|---|
+| `NORM-010` | WARNING | Falló la descarga de una ficha (`isin`, `reason`); el estado pasa a `NOT_FOUND` con `fail_count` + 1. Mismo código que la descarga de KIID (`p1_kiid_sync.py`) |
+| `NORM-013` | WARNING | Canario: un documento difiere de `shared/class_access.CANARY`, un documento canario no se pudo comprobar (sin copia o fuera del objetivo), o una de las 12 filas **guardadas** difiere (se compara en cada corrida, también en dry run) |
+| `NORM-014` | WARNING | Faltan las columnas de acceso del KID en `fund_master`; el paso se omite hasta que el propietario aplique `migrate_fund_master_kid_access_terms.py --apply` |
+| `NORM-015` | WARNING | Falta el almacén de documentos (`bronze.fund_factsheet_text`, `control.factsheet_sources`): la actualización la decide la regla anterior (fila de condiciones + fecha del fichero) hasta que se aplique `migrate_factsheet_document_store.py --apply` |
+| `NORM-016` | INFO | Descargas con el SHA de su último texto guardado: solo se mueven las fechas del estado, no se extrae nada |
+| `NORM-017` | INFO / WARNING | INFO: el estado escrito en la corrida (transiciones, textos guardados, mismo SHA). WARNING: una ficha que falla 3 o más corridas seguidas (también `repeated_failures` en el informe y la línea `class_access.factsheet_failing` de `class_access_health`); sin escritor de backlog (FND-0370) |
+| `NORM-018` | WARNING | Deriva del extractor: con `extractor_version` cambiado, una copia canaria cuyo SHA en disco es el guardado se re-extrae distinta de su texto guardado. Avisa, nunca bloquea |
+| `NORM-019` | WARNING | Descarga masiva **autorizada** con `--allow-mass-download` (con el recuento) |
+| `ERROR-004` | ERROR | Falta `silver.fund_distributor_terms`: RC 2, el propietario aplica `migrate_fund_distributor_terms.py --apply` |
+| `ERROR-005` | ERROR | Retirada **rechazada**: con 100 copias o más, más del 10 % se archivarían (`MAX_ORPHAN_SHARE`; ¿cosecha truncada?): RC 4 |
+| `ERROR-006` | ERROR | El canario **retiene** la escritura de condiciones (dos discrepancias, o cobertura < 98 % en ≥ 50 documentos): no se escribe nada, RC 3; el texto y el estado ya se guardaron, así que la siguiente corrida re-parsea desde la base de datos |
+| `ERROR-007` | ERROR | Excepción no prevista en la sincronización (traza completa): RC 1 |
+| `ERROR-008` | ERROR | `--reparse-stored` sin la tabla de condiciones o sin el almacén de documentos: RC 2, nombra la migración |
+| `ERROR-009` | ERROR | Descarga **rechazada**: las descargas no debidas por edad (sin estado, `FORCE_REFRESH`, href cambiado) pasan del 10 % de los objetivos (`factsheet_text.MASS_DOWNLOAD_SHARE`), sin `--allow-mass-download`: RC 4. No aplica al primer llenado (estado vacío y sin copias) |
+
+Pruebas: `proyecto1/tests/test_factsheet_text.py`, `proyecto1/tests/test_factsheet_sync.py` y `test_factsheet_sync_pg.py` (las `*_pg` con `run_pg_tests.py`).
 
 ## §5. Convenciones de codificación DQ (`check_code`)
 
