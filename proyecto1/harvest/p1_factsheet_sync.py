@@ -47,6 +47,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 _HARVEST_DIR = Path(__file__).resolve().parent
 _ROOT = _HARVEST_DIR.parents[1]
@@ -296,9 +297,13 @@ def disk_index(folder: Path) -> dict:
     return {p.stem: datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc) for p in folder.glob("*.pdf")}
 
 
-def _cfg():
+def _cfg() -> SimpleNamespace:
+    """The three settings the sync reads, by name and at call time (a test's monkeypatch of shared.config holds). Never the module object itself: a
+    function that receives the whole module may read any constant, so the impact selector (FND-0385) would tie every shared/config.py change to this
+    sync and, through P1_harvestFunds.bat, to the cycle end-to-end tests."""
     from shared import config
-    return config
+    return SimpleNamespace(FACTSHEET_REFRESH_DAYS=config.FACTSHEET_REFRESH_DAYS, FACTSHEET_SYNC_ENABLED=config.FACTSHEET_SYNC_ENABLED,
+                           CLASS_ACCESS_MIN_CAP=config.CLASS_ACCESS_MIN_CAP)
 
 
 _tls = threading.local()

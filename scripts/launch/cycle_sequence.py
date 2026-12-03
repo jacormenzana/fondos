@@ -65,7 +65,7 @@ def required_options(projects: Iterable[str]) -> list:
     return sorted(out)
 
 
-_HARVEST = {"p1_db_harvest", "harvest_gate", "p1_kiid_sync"}
+_HARVEST = {"p1_db_harvest", "harvest_gate", "p1_kiid_sync", "p1_factsheet_sync"}   # p1_factsheet_sync: step 7 of P1_harvestFunds.bat (FND-0475)
 _P1_PIPELINE = {"mark_stale", "run_block", "fund_family_builder", "export_p1"}
 _DISCOVER = {"macro_discovery", "nav_discovery"}
 _P2_CALC = {"run_pipeline", "export_metrics"}
