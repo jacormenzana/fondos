@@ -188,6 +188,13 @@ def test_the_registration_names_the_task_the_ticket_probes_and_runs_the_monthly_
     text = REG.read_text(encoding="utf-8")
     assert "Name = 'FondosP1P2MonthlyRefresh'; Bat = 'P1P2_monthlyRefresh.bat'" in text     # task_ok condition of FND-0448
     assert "c:\\desarrollo" not in text.lower(), "the repo path is derived from the script's own location"
+    assert "-WakeToRun" in text, "plan B2: the monthly tasks wake the machine from sleep (11-29 and 12-01 were missed asleep)"
+
+
+@pytest.mark.parametrize("bat", ["P1P2_monthlyRefresh.bat", "P3_monthlyDraft.bat"])
+def test_each_scheduled_launcher_brings_the_database_up_before_its_status(bat):
+    text = (LAUNCH / bat).read_text(encoding="ascii")
+    assert text.index('call "%COMMON%" :db_up') < text.rindex(".py status")         # the code line, after the header's mention
 
 
 # ------------------------------------------------------------------------- FND-0452: this month's build is still missing

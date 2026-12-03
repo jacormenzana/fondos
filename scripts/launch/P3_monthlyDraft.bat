@@ -8,6 +8,7 @@ call "%COMMON%" :utf8_on
 :: P3_monthlyDraft.bat -- Construccion mensual programada, SOLO DRAFT (orden permanente del propietario): una vez por mes calendario.
 ::
 :: Lo lanza la tarea programada FondosP3MonthlyDraft (scripts\mnt\sched\register_monthly_cycle_tasks.ps1), que puede dispararse cada dia:
+::   0. lib\common.bat :db_up        si la BD en vivo no responde, arranca la sesion de WSL y espera (RC 104 si sigue caida)
 ::   1. p3_monthly_draft.py status   si este mes (UTC) ya tiene su DRAFT y una fila de cada sombra encendida, no hace nada (RC 0)
 ::   2. P3_runCycle.bat              DRAFT + auditoria P2 posterior + informe del DRAFT. NUNCA promueve: la promocion es una orden
 ::                                   del propietario (p3_promote_scenario.py), que este lanzador no invoca
@@ -20,7 +21,8 @@ call "%COMMON%" :utf8_on
 ::   --check     solo dice si este mes necesita construccion; no construye ni escribe nada
 ::   -h, --help  esta ayuda
 :: Codigos de salida: 0 OK (construido y capturado, o ya capturado) | 7 sombra sin fila tras los reintentos del mes | 100 argumentos invalidos | 101 interprete no encontrado |
-::   105 otra instancia en ejecucion | 106 driver PostgreSQL bloqueado | 1-99 = RC propagado (2 = entradas obsoletas de P3,
+::   104 BD en vivo sin respuesta tras arrancar WSL | 105 otra instancia en ejecucion | 106 driver PostgreSQL bloqueado |
+::   1-99 = RC propagado (2 = entradas obsoletas de P3 o precios del cierre de mes aun sin cargar,
 ::   5 = construccion RC 0 pero falta una fila del mes, otros = el paso que fallo).
 :: ============================================================
 
@@ -74,6 +76,16 @@ cd /d "%ROOT%"
 call "%COMMON%" :log_open "%LOG_DIR%" P3_monthlyDraft "P3 monthlyDraft"
 echo [%STAMP%] P3 monthlyDraft iniciado
 echo   Log: %LOG%
+
+:: -- 0. La BD en vivo responde (si no, se arranca WSL y se espera: la tarea no tiene a nadie que lo haga) --------
+call "%COMMON%" :db_up >> "%LOG%" 2>> "%ERR%"
+set "DB=!ERRORLEVEL!"
+call "%COMMON%" :tail "%LOG%" 1
+if !DB! NEQ 0 (
+    echo [ERROR] La BD en vivo no responde ^(RC=!DB!^). Detalle: %LOG%
+    set "RC=!DB!"
+    goto :finish
+)
 
 :: -- 1. Hace falta construir este mes? ------------------------------------------------
 "%PYTHON%" -u -X utf8 scripts\launch\p3_monthly_draft.py status >> "%LOG%" 2>> "%ERR%"

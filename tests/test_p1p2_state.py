@@ -462,3 +462,67 @@ def test_last_result_of_a_corrupt_state_is_none_not_ok(path, capsys):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("garbage")
     assert st.main(["last-result"]) == st.RC_OK and capsys.readouterr().out.strip() == "NONE"
+
+
+# ── db-up (reliability plan B2) ──────────────────────────────────────────────────────────────────────────────
+class _DbConn:
+    def execute(self, sql): return self
+    def fetchone(self): return (1,)
+    def close(self): pass
+
+
+def _connector(fail_times):
+    calls = {"n": 0}
+
+    def connect():
+        calls["n"] += 1
+        if calls["n"] <= fail_times:
+            raise ConnectionError("refused")
+        return _DbConn()
+    return connect, calls
+
+
+class _Clock:
+    def __init__(self): self.t = 0.0
+    def __call__(self): return self.t
+    def sleep(self, s): self.t += s
+
+
+def test_db_up_does_nothing_when_the_database_answers():
+    connect, _ = _connector(0)
+    started = []
+    assert st.wait_for_db(connect, lambda: started.append(1), 60, 5) == (True, 0, "")
+    assert started == []                                           # no keepalive started
+
+
+def test_db_up_starts_the_keepalive_once_and_waits_for_the_database():
+    connect, calls = _connector(4)                                 # first probe + 3 polls fail, the 4th poll answers
+    started, clock = [], _Clock()
+    up, polls, err = st.wait_for_db(connect, lambda: started.append(1), 60, 5, sleep=clock.sleep, clock=clock)
+    assert (up, polls, err) == (True, 4, "") and started == [1] and calls["n"] == 5
+
+
+def test_db_up_gives_up_after_the_timeout_with_the_last_error():
+    connect, _ = _connector(10 ** 6)
+    started, clock = [], _Clock()
+    up, polls, err = st.wait_for_db(connect, lambda: started.append(1), 20, 5, sleep=clock.sleep, clock=clock)
+    assert up is False and polls == 4 and err.startswith("ConnectionError") and started == [1]
+
+
+def test_the_keepalive_is_the_logon_tasks_command_and_falls_back_when_breakaway_is_refused(monkeypatch):
+    import subprocess
+    seen = []
+
+    def fake_popen(cmd, creationflags=0, **kw):
+        seen.append((cmd, creationflags))
+        if creationflags & getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0) and len(seen) == 1:
+            raise PermissionError("job forbids breakaway")
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    st.start_wsl_keepalive("wsl.exe", "Ubuntu")
+    assert seen[0][0] == ["wsl.exe", "-d", "Ubuntu", "-e", "sleep", "infinity"]
+    assert len(seen) == (2 if getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0) else 1)
+
+
+def test_db_up_is_a_subcommand_with_the_preflight_code_when_down(monkeypatch):
+    monkeypatch.setattr(st, "run_db_up", lambda: st.RC_PREFLIGHT_FAILED)
+    assert st.main(["db-up"]) == st.RC_PREFLIGHT_FAILED == 104

@@ -26,6 +26,7 @@
 ::   :log_open DIR TAG TITULO   fija STAMP, LOG, ERR y escribe la cabecera del log
 ::   :log_close TITULO RC       fija STAMP2 y escribe el pie del log
 ::   :telemetry SUBCMD [args]   telemetria de ciclo (shared/cycle_telemetry.py); nada sin FONDOS_CYCLE_ID
+::   :db_up                     la BD en vivo responde; si no, arranca la sesion de WSL y espera (RC 0 / RC_PREFLIGHT / RC_ENV_BLOCKED)
 ::   Las fases de auditoria compartidas por los orquestadores viven en lib\cyclePhases.bat (variable PHASES).
 :: ============================================================
 :: `shift` desplaza tambien %0: la ubicacion de la libreria se captura ANTES de consumir la etiqueta.
@@ -216,4 +217,17 @@ exit /b 0
 :telemetry
 if not defined FONDOS_CYCLE_ID exit /b 0
 "%PYTHON%" -X utf8 "%ROOT%\shared\cycle_telemetry.py" %1 %2 %3 %4 %5 %6 %7 %8 %9 >nul 2>nul
+exit /b 0
+
+:: ------------------------------------------------------------
+:: :db_up -- la BD en vivo vive en Docker dentro de WSL2, que se para sin una sesion `wsl` abierta y no arranca hasta que el usuario
+::   inicia sesion. Las tareas programadas no tienen a nadie que la arranque: `p1p2_state.py db-up` prueba la conexion y, si no
+::   responde, arranca la misma sesion de mantenimiento que la tarea de inicio de sesion y espera (logica y tiempos en Python).
+::   Devuelve RC 0 si responde, RC_PREFLIGHT (104) si sigue sin responder, RC_ENV_BLOCKED (106) si el driver no carga.
+::   Imprime una linea: redirigirla al log del llamante.
+:: ------------------------------------------------------------
+:db_up
+"%PYTHON%" -u -X utf8 "%LAUNCH%\p1p2_state.py" db-up
+if errorlevel 106 exit /b %RC_ENV_BLOCKED%
+if errorlevel 1 exit /b %RC_PREFLIGHT%
 exit /b 0

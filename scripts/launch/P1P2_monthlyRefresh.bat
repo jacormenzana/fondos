@@ -8,6 +8,7 @@ call "%COMMON%" :utf8_on
 :: P1P2_monthlyRefresh.bat -- Ciclo P1+P2 mensual programado (refresco de NAV) para que la construccion mensual SOLO DRAFT tenga datos frescos.
 ::
 :: Lo lanza la tarea programada FondosP1P2MonthlyRefresh (scripts\mnt\sched\register_monthly_cycle_tasks.ps1), que puede dispararse cada dia:
+::   0. lib\common.bat :db_up            si la BD en vivo no responde, arranca la sesion de WSL y espera (RC 104 si sigue caida)
 ::   1. p1p2_monthly_refresh.py status   fuera de la ventana (desde el dia 25) o con datos que la construccion del mes siguiente aceptaria
 ::                                       hasta su ultimo dia de reintento, no hace nada (RC 0)
 ::   2. P1P2_runCycle.bat                el ciclo P1+P2 con sus opciones por defecto (harvest en solo lectura: nunca --harvest-sync ni --harvest-retire)
@@ -22,7 +23,8 @@ call "%COMMON%" :utf8_on
 ::   -h, --help  esta ayuda
 :: Codigos de salida: 0 OK (ciclo hecho con datos frescos, nada que hacer, o datos aun viejos antes de los dos ultimos dias del mes con el DRAFT
 ::   del mes ya hecho: la fila dice STALE y se reintenta al dia siguiente) | 100 argumentos invalidos | 101 interprete no encontrado |
-::   105 otra instancia en ejecucion | 106 driver PostgreSQL bloqueado | 1-99 = RC propagado (6 = ciclo RC 0 pero los datos siguen viejos en los
+::   104 BD en vivo sin respuesta tras arrancar WSL | 105 otra instancia en ejecucion | 106 driver PostgreSQL bloqueado |
+::   1-99 = RC propagado (6 = ciclo RC 0 pero los datos siguen viejos en los
 ::   dos ultimos dias del mes o sin DRAFT del mes, otros = el paso que fallo) | 102-107 propios del ciclo P1+P2, propagados.
 :: ============================================================
 
@@ -74,6 +76,16 @@ cd /d "%ROOT%"
 call "%COMMON%" :log_open "%LOG_DIR%" P1P2_monthlyRefresh "P1P2 monthlyRefresh"
 echo [%STAMP%] P1P2 monthlyRefresh iniciado
 echo   Log: %LOG%
+
+:: -- 0. La BD en vivo responde (si no, se arranca WSL y se espera: la tarea no tiene a nadie que lo haga) --------
+call "%COMMON%" :db_up >> "%LOG%" 2>> "%ERR%"
+set "DB=!ERRORLEVEL!"
+call "%COMMON%" :tail "%LOG%" 1
+if !DB! NEQ 0 (
+    echo [ERROR] La BD en vivo no responde ^(RC=!DB!^). Detalle: %LOG%
+    set "RC=!DB!"
+    goto :finish
+)
 
 :: -- 1. Toca el ciclo hoy? ------------------------------------------------------------
 "%PYTHON%" -u -X utf8 scripts\launch\p1p2_monthly_refresh.py status >> "%LOG%" 2>> "%ERR%"

@@ -28,6 +28,8 @@ Sub-commands (exit codes):
     last-result                         prints OK | FAILED | NONE (no readable state): how the last cycle ended
     restore-point --stamp S             pg_create_restore_point('p1p2_start_S'); always exits 0
     preflight                           environment checks before the cycle: 0 ok | 104 a blocking check failed
+    db-up                               the live database answers, starting the WSL keepalive and waiting when it does not:
+                                        0 up | 104 still down after the wait | 106 driver blocked
     calc-version                        prints P2's CALC_VERSION (read from run_pipeline.py, no heavy import)
 
 The file is the guard because it must work when the database is down. The database is used only for
@@ -275,6 +277,90 @@ def run_preflight() -> int:
     return RC_PREFLIGHT_FAILED if any(lv == _FAIL for lv, _ in results) else RC_OK
 
 
+# ── db-up (reliability plan B2: a scheduled launcher brings the live database up by itself) ───────────────
+# The live Postgres runs in Docker inside the WSL2 distro, which stops (and stops its containers) when no `wsl` process is attached,
+# and is not started at all until the user logs on. The monthly tasks found it down after a sleep with nobody there to type the
+# keepalive. db-up starts the same keepalive the logon task starts (`wsl.exe -d <distro> -e sleep infinity`, detached, so it outlives
+# the launcher) and waits for the database: the containers restart by themselves when the distro boots.
+WSL_DISTRO = "Ubuntu"                   # FONDOS_WSL_DISTRO overrides
+DB_WAKE_SECONDS = 300                   # distro cold boot + Docker + Postgres recovery; FONDOS_DB_WAKE_SECONDS overrides (the tests)
+DB_WAKE_INTERVAL = 5
+
+
+def _db_answers(connect) -> "tuple[bool, str]":
+    try:
+        conn = connect()
+        try:
+            conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+        return True, ""
+    except Exception as exc:                                     # noqa: BLE001 -- any failure means "not up yet"
+        return False, f"{type(exc).__name__}: {str(exc)[:120]}"
+
+
+def wait_for_db(connect, start_keepalive, timeout: float, interval: float, sleep=None, clock=None) -> "tuple[bool, int, str]":
+    """(up, polls, last error). Pure over its callables (R-7): one probe; if the database does not answer, start_keepalive() ONCE, then
+    a probe every `interval` seconds until it answers or `timeout` seconds have passed."""
+    import time
+    sleep, clock = sleep or time.sleep, clock or time.monotonic
+    up, err = _db_answers(connect)
+    if up:
+        return True, 0, ""
+    start_keepalive()
+    t0, polls = clock(), 0
+    while clock() - t0 < timeout:
+        sleep(interval)
+        polls += 1
+        up, err = _db_answers(connect)
+        if up:
+            return True, polls, ""
+    return False, polls, err
+
+
+def start_wsl_keepalive(exe: str, distro: str) -> None:
+    """Start `exe -d distro -e sleep infinity` in its own hidden process group, out of the launcher's job when Windows allows it,
+    so the distro (and the database) stays up after the launcher ends, like the logon keepalive task."""
+    import subprocess
+    base = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    cmd = [exe, "-d", distro, "-e", "sleep", "infinity"]
+    io = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    try:
+        subprocess.Popen(cmd, creationflags=base | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), **io)
+    except OSError:                                              # the task's job forbids breakaway: it still keeps the distro up while the launcher runs
+        subprocess.Popen(cmd, creationflags=base, **io)
+
+
+def run_db_up() -> int:
+    """Prints one line; RC_OK when the database answers (at once or after the wake), RC_PREFLIGHT_FAILED when it is still down."""
+    sys.path.insert(0, str(ROOT))
+    from shared import env_guard
+    ok, detail = env_guard.check_driver()
+    if not ok:
+        print(f"[db-up] FAIL PostgreSQL driver cannot be loaded ({detail}): RC {RC_ENV_BLOCKED}")
+        return RC_ENV_BLOCKED
+    _load_dotenv()
+    exe = os.environ.get("FONDOS_WSL_EXE") or "wsl.exe"
+    distro = os.environ.get("FONDOS_WSL_DISTRO") or WSL_DISTRO
+    timeout = float(os.environ.get("FONDOS_DB_WAKE_SECONDS") or DB_WAKE_SECONDS)
+    interval = min(DB_WAKE_INTERVAL, max(timeout / 10, 0.1))
+    os.environ.setdefault("PGCONNECT_TIMEOUT", "10")             # libpq: a probe during the distro's boot must not hang (this process only)
+
+    def _connect():
+        from shared.db import get_connection
+        return get_connection()
+
+    started = []
+    up, polls, err = wait_for_db(_connect, lambda: started.append(start_wsl_keepalive(exe, distro)), timeout, interval)
+    if up and not started:
+        print("[db-up] OK   database reachable")
+    elif up:
+        print(f"[db-up] OK   database was down: started the WSL keepalive ({distro}) and it answered after {polls} probe(s)")
+    else:
+        print(f"[db-up] FAIL database still unreachable {timeout:.0f}s after starting the WSL keepalive ({distro}): {err}")
+    return RC_OK if up else RC_PREFLIGHT_FAILED
+
+
 def calc_version(path: Path | None = None) -> str | None:
     """P2's CALC_VERSION, read from the source text (no heavy import). The one reader lives in shared/governance/run_identity.py
     (FND-0263: the audit manifest records it too, P#11); None when the file or the constant cannot be found."""
@@ -355,6 +441,7 @@ def main(argv: list | None = None) -> int:
     r.add_argument("--stamp", required=True)
 
     sub.add_parser("preflight")
+    sub.add_parser("db-up")
     sub.add_parser("calc-version")
 
     s = sub.add_parser("step")
@@ -394,6 +481,8 @@ def main(argv: list | None = None) -> int:
         return RC_OK
     if args.cmd == "preflight":
         return run_preflight()
+    if args.cmd == "db-up":
+        return run_db_up()
     if args.cmd == "calc-version":
         print(calc_version() or "")                     # empty = not found: the launcher skips what needs it
         return RC_OK

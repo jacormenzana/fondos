@@ -422,6 +422,17 @@ def test_monthly_draft_does_nothing_when_the_month_is_already_captured(tree):
     assert tree.lines() == ["p3_monthly_draft status"]
 
 
+@pytest.mark.parametrize("launcher", ["P3_monthlyDraft", "P1P2_monthlyRefresh"])
+def test_a_scheduled_launcher_starts_wsl_when_the_database_is_down_and_stops_with_104(tree, launcher):
+    """Reliability plan B2: nobody is there to start WSL after a sleep or a restart. lib\\common.bat :db_up (p1p2_state.py db-up)
+    starts the keepalive (stubbed here, FONDOS_WSL_EXE) and waits; a database still down ends 104 before anything runs."""
+    stub = tree.trace.parent / "bin" / "wsl.bat"
+    stub.write_bytes(b'@echo off\r\necho wsl %* >> "%STUB_TRACE%"\r\nexit /b 0\r\n')
+    r = tree.run(launcher, STUB_DB_DOWN="1", FONDOS_WSL_EXE=str(stub), FONDOS_DB_WAKE_SECONDS="2")
+    assert r.returncode == 104, r.stdout + r.stderr
+    assert [ln.strip() for ln in tree.lines()] == ["wsl -d Ubuntu -e sleep infinity"], tree.lines()   # the keepalive, no status / build / cycle
+
+
 def test_monthly_draft_waiting_for_the_close_builds_nothing_and_ends_2(tree):
     """Reliability plan B3: status 2 (EXIT_WAIT_CLOSE, the build's own stale-inputs code) builds and records nothing; the task retries the next day."""
     r = tree.run("P3_monthlyDraft", STUB_RC_P3_MONTHLY_DRAFT="2")

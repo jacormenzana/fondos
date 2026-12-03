@@ -22,7 +22,9 @@
 # A failed day is retried by each task the next day. A running work cycle always wins: both launchers share the single-instance lock and exit 105.
 #
 # They run as the current user while logged on (like the WSL keepalive and the backup tasks, so the WSL distro with the live Postgres is up) and catch up after a
-# missed start. Nothing here touches the database; the tasks do, when they fire. The repository path is derived from this file's location: re-register after
+# missed start. Plan B2 (2026-12-03): they WAKE the machine from sleep (-WakeToRun; the power plan's wake timers must stay enabled, `powercfg /query
+# SCHEME_CURRENT SUB_SLEEP RTCWAKE`), and each launcher starts the WSL keepalive itself and waits when the database does not answer (lib\common.bat :db_up),
+# so a sleep no longer skips the 09:00 build (11-29 and 12-01 were missed that way). A restart that leaves nobody logged on still stops them until logon. Nothing here touches the database; the tasks do, when they fire. The repository path is derived from this file's location: re-register after
 # moving the repository.
 param([switch]$Register, [switch]$Unregister)
 
@@ -39,7 +41,7 @@ $tasks = @(
 foreach ($t in $tasks) {
     $bat = Join-Path $launch $t.Bat
     if (-not (Test-Path $bat)) { throw "launcher not found: $bat" }
-    $line = "{0,-26} daily at {1}: cmd.exe /c `"{2}`"" -f $t.Name, $t.At, $bat
+    $line = "{0,-26} daily at {1}, wakes the machine: cmd.exe /c `"{2}`"" -f $t.Name, $t.At, $bat
     if ($Unregister) {
         if (Get-ScheduledTask -TaskName $t.Name -ErrorAction SilentlyContinue) {
             Unregister-ScheduledTask -TaskName $t.Name -Confirm:$false
@@ -49,7 +51,7 @@ foreach ($t in $tasks) {
     elseif ($Register) {
         $action   = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$bat`"" -WorkingDirectory $launch
         $trigger  = New-ScheduledTaskTrigger -Daily -At $t.At
-        $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
+        $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -WakeToRun `
                         -ExecutionTimeLimit (New-TimeSpan -Hours $t.Hours) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
         $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
         Register-ScheduledTask -TaskName $t.Name -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
