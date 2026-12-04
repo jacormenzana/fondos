@@ -32,8 +32,15 @@ source only 1 (`LU0170475585`, "A(Mdis) USD").
    hedge: the four move together within 0.02-0.11 % a month, and the first two within 0.46 % of the EUR view of the fund's USD class (ECB fixing
    vs valuation time), against 2.0 % for its EUR-hedged class `LU0817818007`. They carry the USD move. `shared/fx_exposure.fund_exposure_currency`
    returns None for all four, so the 30 % budget, the construction constraint and the promotion gate do not count them. All four in universe, none held
-   (PRODUCTION, 12-04 DRAFT). The fix belongs to P1's `Hedging_Policy` / `Asset_Currency` classification (P#7); the size of the class is unmeasured
-   (469 in-universe EUR classes are stored `Hedged`). Logged on FND-0325, whose own text raises its priority once a case is found: the owner's decision.
+   (PRODUCTION, 12-04 DRAFT). The fix belongs to P1's `Hedging_Policy` / `Asset_Currency` classification (P#7). Logged on FND-0325.
+   **FND-0325 audit of the 469 in-universe EUR classes stored `Hedged` (owner order 2026-12-04, priority HIGH; `scripts/audit/nav/fx_hedge_audit.py`, evidence
+   `out/audit/fnd0325_hedge/`):** 15 EXPOSED (the same 15 over 60 and 120 months; 17 at 120), 338 NOT EXPOSED, 107 UNCERTAIN (85 equity: returns cannot
+   settle them), 9 NOT TESTABLE (< 36 months); none WRONG_DOC. Method: the sibling test (an unhedged EUR class tracks the EUR view of the fund's non-EUR class,
+   a hedged one its local return) and E = minus the summed betas on USD/GBP/JPY/CHF per EUR, against a measured ceiling (p90 of E over the sibling-hedged
+   classes, 0.85); EXPOSED = E above it at 90 % confidence, or sibling-unhedged and E above it. The 15: M&G Global Dividend (5 classes), M&G North American
+   Dividend, M&G Global Sustain Paris Aligned, Capital Group GHIO Z / ZD EUR, BGF World Bond E2, BGF Fixed Income Global Opportunities A2, BGF Dynamic High
+   Income D, Janus Henderson Balanced A, AB Global High Yield A2, Invesco Environmental Climate Opportunities Bond E. **Held:** none in PRODUCTION or the
+   newest DRAFT; `LU1797813448` and `LU1005243255` sit in two unpromoted DRAFTs of 2026-10-18.
 2. **For B7 (log lines on FND-0471, no ticket):** (a) the stale label: relabel on a currency change or stop storing it; (b) `pit_backtest.series_stats`
    measures drawdown from the first month's value, so a loss in the first month is not counted (no effect on published figures: the first month, 2005-01,
    is a gain and the worst drawdown is in 2008); the B4 script counts from the starting wealth.

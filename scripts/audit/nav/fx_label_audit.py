@@ -200,6 +200,13 @@ def vs_fred(daily: pd.DataFrame, fred: pd.Series) -> dict:
 
 _SQL_MISMATCH = """SELECT DISTINCT n.isin FROM fund_nav_monthly n JOIN fund_master fm ON fm.isin = n.isin
                    WHERE n.nav_currency IS NOT NULL AND n.nav_currency IS DISTINCT FROM fm.fund_currency"""
+
+
+def mismatched_isins(conn):
+    """The funds whose NAV rows carry another currency label than fund_master.fund_currency (shared with fx_hedge_audit)."""
+    return sorted(r[0] for r in conn.execute(_SQL_MISMATCH).fetchall())
+
+
 _SQL_FUNDS = """SELECT isin, fund_name, fund_currency, kid_currency, asset_currency, hedging_policy, fund_family_id, in_current_universe
                 FROM fund_master"""
 _SQL_LABELS = """SELECT isin, COALESCE(nav_currency, 'NULL') AS c, COUNT(*) AS n, MIN(date) AS first, MAX(date) AS last
@@ -425,7 +432,7 @@ def main(argv=None) -> int:
         daily = _load_series(conn, _cfg.EUR_FX_DAILY_INDICATOR)
         eom = _load_series(conn, _cfg.EUR_FX_MONTHLY_INDICATOR)
         rates = {c: daily.get(c, eom.get(c)) for c in NON_EUR}
-        isins = args.isin or sorted(r[0] for r in conn.execute(_SQL_MISMATCH).fetchall())
+        isins = args.isin or mismatched_isins(conn)
         c1 = audit_c1(conn, rates, isins)
         c2 = audit_c2(conn, rates)
         c3 = audit_c3(conn, daily, eom)
