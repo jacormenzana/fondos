@@ -111,7 +111,7 @@ its bound); the currency budget is a construction constraint too (see "Scenario 
 
 **`3_Backtesting` is the POINT-IN-TIME backtest (FND-0469)**, never `Backtester.run()` (look-ahead; a test forbids it in production). Figures and gates live in the pure `backtest_report.py`: `[GATE:BT_PIT_ENGINE]`, `[GATE:BT_REGIME_COVERAGE]`, `[GATE:BT_SAMPLE_PARITY]`, `[GATE:BT_TARGET]` raise and no report file is written.
 It shows both objectives (realised IPC+M3 over the window, and the one known at its start), the eligible pool free and costed (25 bp), a verdict, and how much of the reported scenario the PIT engine would select; the month table and a manifest are saved beside the Excel file. The PIT cache is content-hashed: new NAV means a cold run (about 10 min).
-Known differences with the live scorer (audit `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`): CPI publication lag, retired funds in the ranking pool, and `MIN_NAV_PERSIST` (84 months) applied by live P2 only; the NAV history is close to survivors-only.
+Known differences with the live scorer (audit `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`): CPI publication lag and retired funds in the ranking pool; the NAV history is close to survivors-only. The persistence floor `MIN_NAV_PERSIST` (84 months) is the same in both engines since FND-0472 (`shared/persistence_floor.py`, one predicate for live P2 and the PIT).
 
 ### Scenario lifecycle & currency exposure (`scenario_lifecycle.py`, `shared/fx_exposure.py`)
 

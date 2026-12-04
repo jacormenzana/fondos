@@ -24,6 +24,7 @@ if str(_ROOT) not in sys.path:
 
 from proyecto3.src.pit_metrics import expanding_risk_metrics, load_p2_calc
 from proyecto3.src.pit_peer_metrics import alpha_persistence, capture_ratios, momentum_rank
+from shared.persistence_floor import meets_persistence_floor
 
 @pytest.fixture(autouse=True)
 def _pin_switches_to_this_module_s_fixtures(monkeypatch):
@@ -157,7 +158,10 @@ def test_alpha_persistence_matches_p2_at_every_truncation(data, monkeypatch, fir
             if np.isnan(panel.loc[t, isin]):
                 continue
             conn = _FakePeerConn(panel, nature, t)
-            out = dict((m, v) for m, v, _ in p2_persistence.compute_persistence(isin, nature[isin], _nav_df(panel, isin, t), conn))
+            nav_t = _nav_df(panel, isin, t)
+            # FND-0472: live P2 runs the persistence family only when the shared floor passes on the NAV row count (run_pipeline sample_gate)
+            out = (dict((m, v) for m, v, _ in p2_persistence.compute_persistence(isin, nature[isin], nav_t, conn))
+                   if meets_persistence_floor(len(nav_t)) else {})
             _eq(res["alpha_persistence"].loc[t, isin], out.get("alpha_persistence"), f"persistence {isin} {t.date()}")
             _eq(res["alpha_persistence_n"].loc[t, isin], out.get("alpha_persistence_n"), f"persistence_n {isin} {t.date()}")
             checked += 1
@@ -176,7 +180,7 @@ def test_persistence_replicates_the_min_max_peer_bias(monkeypatch):
     peers = {f"P{i}": pd.Series(np.where(np.arange(n) == 18, 200.0, 100.0), index=dates) for i in range(5)}
     panel = pd.DataFrame({"F": flat_up, **peers})
     nature = pd.Series({c: "X" for c in panel.columns})
-    res = alpha_persistence(panel, nature, min_windows=1)
+    res = alpha_persistence(panel, nature, min_windows=1, min_history=0)       # 60 months: the peer formula, not the floor, is under test
     last = dates[-1]
     # fund +~5%/yr vs peers' MAX/MIN-based return of +100%**(12/36)-1 ~ 26%: persistence 0 where scored
     assert res["alpha_persistence"].loc[last, "F"] == 0.0

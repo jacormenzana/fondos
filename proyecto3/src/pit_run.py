@@ -141,7 +141,10 @@ def compute_pit_scores(
     peer_flags = {n: True for n in ("PERSISTENCE_FIRST_LAST_NAV_ENABLED", "CAPTURE_MONTH_END_ENABLED", "ANNUALIZATION_BY_DATES_ENABLED",
                                     "NAV_MONTH_END_ALIGN_ENABLED")
                   if getattr(_config, n, False)}
-    peers_key = content_hash(inputs.nav, nature, CODE_VERSION, *([peer_flags] if peer_flags else []))
+    # FND-0472: the persistence floor (MIN_NAV_PERSIST, read through the shared predicate) changes the persistence frames, so it is part of the key
+    from shared.persistence_floor import persistence_floor
+    peers_key = content_hash(inputs.nav, nature, CODE_VERSION, *([peer_flags] if peer_flags else []),
+                             {"persistence_floor": persistence_floor()})
     if COMMON_WINDOW_MONTHS:      # FND-0303 V2: the same two metrics over the common trailing window (the expanding ones are not needed)
         peers_key = content_hash(peers_key, {"common_window_months": COMMON_WINDOW_MONTHS})
         peers, hit, secs = cached_frames(cache, "peers_window", peers_key, lambda: {

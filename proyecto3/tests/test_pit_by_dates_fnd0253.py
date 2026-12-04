@@ -26,6 +26,7 @@ from proyecto3.src.pit_metrics import expanding_risk_metrics, load_p2_calc
 from proyecto3.src.pit_peer_metrics import alpha_persistence
 from shared import config
 from shared.config import RISK_FREE_RATE_ANN
+from shared.persistence_floor import meets_persistence_floor
 
 p2_returns = load_p2_calc("returns")
 p2_persistence = load_p2_calc("persistence")
@@ -175,7 +176,10 @@ def test_gappy_peer_panel_alpha_persistence_matches_p2_by_dates(by_dates, monkey
             if np.isnan(panel.loc[t, isin]):
                 continue
             conn = _FakePeerConn(panel, nature, t)
-            out = {m: v for m, v, _ in p2_persistence.compute_persistence(isin, nature[isin], _nav_df(panel, isin, t), conn)}
+            nav_t = _nav_df(panel, isin, t)
+            # FND-0472: live P2 runs the persistence family only when the shared floor passes on the NAV row count (run_pipeline sample_gate)
+            out = ({m: v for m, v, _ in p2_persistence.compute_persistence(isin, nature[isin], nav_t, conn)}
+                   if meets_persistence_floor(len(nav_t)) else {})
             for key in ("alpha_persistence", "alpha_persistence_n"):
                 exp, got = out.get(key), res[key].loc[t, isin]
                 if exp is None or (isinstance(exp, float) and np.isnan(exp)):

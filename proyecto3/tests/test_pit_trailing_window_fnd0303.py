@@ -123,6 +123,7 @@ def test_the_input_panel_is_not_modified():
 # ------------------------------------------------------------------ parts B and C: capture and persistence
 from proyecto3.src.pit_peer_metrics import (alpha_persistence, capture_ratios, trailing_alpha_persistence,   # noqa: E402
                                             trailing_capture_ratios)
+from shared.persistence_floor import meets_persistence_floor   # noqa: E402
 
 
 def _peers_panel():
@@ -178,9 +179,13 @@ def test_trailing_persistence_equals_the_expanding_persistence_of_the_window_row
     checked = valid = 0
     for t in panel.index[W + 2::6]:
         sl = _slice(panel, t)
-        exp = alpha_persistence(sl, nature)
+        exp = alpha_persistence(sl, nature, min_history=0)                  # the window mechanics; the floor is checked below
         for fund in panel.columns:
             if np.isnan(panel.loc[t, fund]):
+                continue
+            if not meets_persistence_floor(int(panel[fund].loc[:t].notna().sum())):
+                # FND-0472: the live floor applies to the fund's whole history observable at t, not to the window
+                assert np.isnan(res["alpha_persistence"].loc[t, fund]), (fund, t.date(), "below the persistence floor must be NaN")
                 continue
             if sl[fund].notna().sum() == W:                                 # a full window: the oracle applies
                 for metric in ("alpha_persistence", "alpha_persistence_n"):

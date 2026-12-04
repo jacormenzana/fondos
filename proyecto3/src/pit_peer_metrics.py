@@ -41,6 +41,7 @@ if str(_ROOT) not in sys.path:
 from shared import config as _config
 from shared.annualization import by_dates_enabled as _by_dates_enabled, month_ordinals as _month_ordinals   # FND-0253
 from shared.nav_month_end import persistence_windows   # FND-0300
+from shared.persistence_floor import meets_persistence_floor   # FND-0472: the live P2 floor (MIN_NAV_PERSIST), one predicate
 from shared.config import (
     CAPTURE_MIN_PERIODS,
     MIN_PEERS,
@@ -278,13 +279,16 @@ def alpha_persistence(
     window_months: int = PERSISTENCE_WINDOW_MONTHS,
     step_months: int = PERSISTENCE_STEP_MONTHS,
     min_windows: int = PERSISTENCE_MIN_WINDOWS,
+    min_history: "int | None" = None,
 ) -> dict:
     """Expanding alpha_persistence (share of rolling windows where the fund beats the mean of its nature,
     P2 persistence.compute_persistence) and alpha_persistence_n (windows evaluated).
 
     Windows start at the fund's first observation and step `step_months`; the window ending at we is
     scored once (its outcome only uses NAV in [ws, we]) and counts from the first observation date >= we.
-    Needs `window_months + step_months` observations and `min_windows` scored windows at t.
+    Needs `window_months + step_months` observations and `min_windows` scored windows at t, and -- the live P2 gate,
+    FND-0472 -- the persistence floor on the fund's observations dated <= t (`shared.persistence_floor`; `min_history`
+    None = shared.config.MIN_NAV_PERSIST, 0 = no floor, the mechanics alone).
     Returns {alpha_persistence, alpha_persistence_n} on `nav`'s index/columns."""
     dates = nav.index.to_numpy()
     values = nav.to_numpy(dtype=float)
@@ -300,7 +304,7 @@ def alpha_persistence(
             continue
         col = values[:, j]
         pos = np.flatnonzero(np.isfinite(col))
-        if len(pos) < window_months + step_months:
+        if len(pos) < window_months + step_months or not meets_persistence_floor(len(pos), min_history):
             continue
         fdates = nav.index[pos]
         fvals = col[pos]
@@ -347,7 +351,8 @@ def alpha_persistence(
         ti = np.clip(t_idx, 0, None)
         total = np.where(has, c_cum[ti], 0)
         wins = np.where(has, b_cum[ti], 0)
-        ok = (np.arange(1, len(pos) + 1) >= window_months + step_months) & (total >= min_windows)
+        n_seen = np.arange(1, len(pos) + 1)                                       # the fund's observations dated <= t
+        ok = (n_seen >= window_months + step_months) & (total >= min_windows) & meets_persistence_floor(n_seen, min_history)
         out_p[pos[ok], j] = wins[ok] / total[ok]
         out_n[pos[ok], j] = total[ok]
     return {
@@ -423,8 +428,12 @@ def trailing_alpha_persistence(
     window_months: int = PERSISTENCE_WINDOW_MONTHS,
     step_months: int = PERSISTENCE_STEP_MONTHS,
     min_windows: int = PERSISTENCE_MIN_WINDOWS,
+    min_history: "int | None" = None,
 ) -> dict:
     """alpha_persistence over the fund's trailing `common_months` instead of its whole history.
+
+    FND-0472: the live persistence floor still applies to the fund's WHOLE history observable at t (`shared.persistence_floor`,
+    `min_history` as in `alpha_persistence`): a young fund does not become eligible because the window is shorter than the floor.
 
     At every date t at which the fund has a full window (`common_months` observations with date > t - common_months), the rolling
     `window_months` windows start at the FIRST observation of that trailing window, step `step_months` and are scored exactly as
@@ -447,7 +456,7 @@ def trailing_alpha_persistence(
             continue
         col = values[:, j]
         pos = np.flatnonzero(np.isfinite(col))
-        if len(pos) < common_months:
+        if len(pos) < common_months or not meets_persistence_floor(len(pos), min_history):
             continue
         fdates = nav.index[pos]
         fvals = col[pos]
@@ -458,7 +467,7 @@ def trailing_alpha_persistence(
         mine = np.where(group == j)[0]
         for i in range(len(pos)):
             lo_w = int(starts[i])
-            if i - lo_w + 1 < common_months:
+            if i - lo_w + 1 < common_months or not meets_persistence_floor(i + 1, min_history):
                 continue
             wins = total = 0
             for ws, we in persistence_windows(fdates[lo_w], fdates[i], window_months, step_months):

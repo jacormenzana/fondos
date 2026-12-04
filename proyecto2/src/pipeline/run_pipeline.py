@@ -75,7 +75,8 @@ sys.path.insert(0, str(_P2_DIR))
 
 from shared.config import RISK_FREE_RATE_ANN, METRIC_VERSION
 from shared.config import CRISIS_WINDOWS, ROLLING_WINDOWS, REGION_IPC, MIN_NAV_ROWS
-from shared.config import MIN_NAV_MACRO, MIN_NAV_PERSIST, P2_QUARANTINE_ALERT_THRESHOLD
+from shared.config import MIN_NAV_MACRO, P2_QUARANTINE_ALERT_THRESHOLD
+from shared.persistence_floor import meets_persistence_floor   # FND-0472: one floor predicate for live P2 and the PIT engine
 from shared.config import SHORT_WINDOWS, SHORT_WINDOW_MIN_OBS, METRIC_VERSION_SHORT
 from shared.config import MIN_PEERS, REGIME_MIN_NAV_TOTAL
 from shared.config import (
@@ -423,6 +424,8 @@ class MetricFamilySpec:
     fn: Callable[["_FundMetricCtx"], list[tuple]]
     horizon: str = "since_inception"
     min_obs: int | None = None
+    # FND-0472: a shared predicate on the NAV row count, for a floor that another engine must apply identically (None = no gate)
+    sample_gate: Callable[[int], bool] | None = None
     requires_fund_nature: bool = False
     requires_has_macro: bool = False
     requires_nonempty_regime: bool = False
@@ -446,7 +449,7 @@ _PER_FUND_METRIC_FAMILIES: list[MetricFamilySpec] = [
     MetricFamilySpec(
         "persistence",
         lambda ctx: compute_persistence(ctx.isin, ctx.fund_nature, ctx.nav_df, ctx.conn),
-        requires_fund_nature=True, min_obs=MIN_NAV_PERSIST,
+        requires_fund_nature=True, sample_gate=meets_persistence_floor,
     ),
     MetricFamilySpec(
         "fx",
@@ -481,6 +484,8 @@ def _run_metric_family(
     if spec.requires_nonempty_regime and ctx.regime_df.empty:
         return 0
     if spec.min_obs is not None and len(ctx.nav_df) < spec.min_obs:
+        return 0
+    if spec.sample_gate is not None and not spec.sample_gate(len(ctx.nav_df)):
         return 0
     result = spec.fn(ctx)
     rows = _rows_from_metric_tuples(result, len(ctx.nav_df))

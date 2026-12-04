@@ -814,8 +814,8 @@ def _backtest_notes(survivors: dict) -> list:
         "casi no estan. Las rentabilidades pasadas y los aciertos frente al objetivo estan favorecidos, en una medida no cuantificada.",
         "- Atributos del fondo (naturaleza, gestora, estado KIID) de HOY; el modelo se diseno conociendo este mismo historico.",
         "- Las puntuaciones se recalculan en cada mes con la configuracion ACTUAL del scorer.",
-        f"- No es identico a produccion: IPC con {lag} meses de retraso, ordena tambien contra los fondos retirados y no aplica el suelo de "
-        f"{MIN_NAV_PERSIST} meses a la persistencia (ver la linea de coincidencia con el escenario).",
+        f"- No es identico a produccion: IPC con {lag} meses de retraso y ordena tambien contra los fondos retirados (ver la linea de "
+        f"coincidencia con el escenario). La persistencia exige {MIN_NAV_PERSIST} meses de historia, como en produccion.",
         f"- Costes: {_btr.PIT_REPORT_TX_COST_BPS:.0f} pb por lado; por ventana, una vez a la entrada; en la serie encadenada, por rotacion real.",
         "- El regimen de una ventana es el de su inicio; los 12 meses pueden cruzar otros. 2_Regimen usa etiquetas sin retraso y puede diferir.",
         "- Un fondo que desaparece dentro de una ventana deja su peso en liquidez (esa caida no se registra).",
