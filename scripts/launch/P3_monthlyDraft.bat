@@ -13,7 +13,7 @@ call "%COMMON%" :utf8_on
 ::   2. P3_runCycle.bat              DRAFT + auditoria P2 posterior + informe del DRAFT. NUNCA promueve: la promocion es una orden
 ::                                   del propietario (p3_promote_scenario.py), que este lanzador no invoca
 ::   3. p3_monthly_draft.py record   una fila de ingestion_log (paso P3_MONTHLY_DRAFT): OK, FAILED o INCOMPLETE
-::   4. lib\common.bat :heartbeat     ping externo de hombre muerto (FONDOS_HEARTBEAT_URL_P3_MONTHLY_DRAFT; sin --check)
+::   4. lib\common.bat :overdue      aviso local (ventana de mensaje) si el DRAFT o el refresco del mes van tarde (nunca con --check)
 :: Un dia fallido (entradas obsoletas, otra instancia, BD caida) se reintenta solo al dia siguiente. Comparte el bloqueo de instancia unica.
 :: FND-0454: si al DRAFT del mes le falta la auditoria P2 posterior o el informe, se reintenta SOLO eso, sin reconstruir; y si una sombra sigue sin fila
 :: tras 3 construcciones del mes, ya no se reconstruye (RC 7, visible en la tarea; una construccion a mano la captura).
@@ -59,7 +59,6 @@ set "RC=!ERRORLEVEL!"
 if not defined LOCK_HELD (
     echo [ERROR] Otro ciclo esta en ejecucion ^(%LOCK_FILE%^). No se hace nada; la tarea lo reintenta manana.
     set "RC=%RC_BUSY%"
-    if not defined FLAG_check call "%COMMON%" :heartbeat P3_MONTHLY_DRAFT !RC!
 )
 call "%COMMON%" :utf8_off
 endlocal & exit /b %RC%
@@ -72,7 +71,6 @@ endlocal & exit /b %RC%
 set "LOCK_HELD=1"
 set "FONDOS_CYCLE_LOCK=1"
 set "RC=0"
-set "HB_WAIT="
 set "FOLLOW_AUDIT="
 set "FOLLOW_REPORT="
 cd /d "%ROOT%"
@@ -106,7 +104,6 @@ if "!ST!"=="7" (
 if "!ST!"=="2" (
     echo Esperando los precios del cierre de mes: hoy no se construye ^(RC 2^); la tarea lo reintenta manana.
     set "RC=!ST!"
-    set "HB_WAIT=--waiting"
     goto :finish
 )
 if "!ST!"=="8" set "FOLLOW_AUDIT=1"
@@ -173,7 +170,7 @@ if "!RC!"=="0" if !REC! NEQ 0 (
 )
 
 :finish
-if not defined FLAG_check call "%COMMON%" :heartbeat P3_MONTHLY_DRAFT !RC! !HB_WAIT!
+if not defined FLAG_check call "%COMMON%" :overdue P3_MONTHLY_DRAFT !RC! >> "%LOG%" 2>> "%ERR%"
 call "%COMMON%" :log_close "P3 monthlyDraft" !RC!
 echo [%STAMP2%] P3 monthlyDraft -- Fin ^(RC=!RC!^)
 echo.

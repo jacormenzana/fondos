@@ -56,6 +56,8 @@ _PY_TOOLS = [
     "scripts/launch/p3_monthly_draft.py", "scripts/launch/p1p2_monthly_refresh.py",
 ]
 
+OVERDUE = "p1p2_monthly_refresh overdue"   # the trace line of lib\\common.bat :overdue (the stub records script name + args)
+
 _POWERCFG_STUB = """@echo off
 if /i "%~1"=="/query" (
     echo   Maximum: 0xffffffff
@@ -166,8 +168,12 @@ class Tree:
         """Names of the tools that ran, in order (the first word of each trace line)."""
         return [ln.split()[0] for ln in self.trace.read_text().splitlines() if ln.strip()] if self.trace.exists() else []
 
-    def lines(self) -> list:
+    def raw(self) -> list:
         return self.trace.read_text().splitlines() if self.trace.exists() else []
+
+    def lines(self) -> list:
+        """The work trace: every line but the monthly launchers' closing missed-run check (its own tests read `raw`)."""
+        return [ln for ln in self.raw() if not ln.startswith(OVERDUE)]
 
     def power_calls(self) -> list:
         return [ln.split()[-1] for ln in self.power.read_text().splitlines() if "standby-timeout-ac" in ln] \
@@ -433,50 +439,32 @@ def test_a_scheduled_launcher_starts_wsl_when_the_database_is_down_and_stops_wit
     assert [ln.strip() for ln in tree.lines()] == ["wsl -d Ubuntu -e sleep infinity"], tree.lines()   # the keepalive, no status / build / cycle
 
 
-@pytest.fixture()
-def ping_server():
-    """A local HTTP server that records the paths of the dead-man pings (no network leaves the machine)."""
-    import http.server
-    import threading
-    seen = []
-
-    class _H(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            seen.append(self.path)
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b"OK")
-
-        def log_message(self, *a):
-            pass
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _H)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{srv.server_address[1]}/uuid", seen
-    srv.shutdown()
-
-
-@pytest.mark.parametrize("env, want", [
-    ({}, ["/uuid"]),                                                          # built: success
-    ({"STUB_RC_P3_MONTHLY_DRAFT": "3"}, ["/uuid"]),                           # nothing to do: success (the daily proof of life)
-    ({"STUB_RC_P3_MONTHLY_DRAFT": "2"}, ["/uuid"]),                           # waiting for the month-end close: success
-    ({"STUB_RC_P3_BUILD_PORTFOLIO": "2"}, ["/uuid/fail"]),                    # the build refused stale inputs: fail
-    ({"STUB_DB_DOWN": "1", "FONDOS_DB_WAKE_SECONDS": "1"}, ["/uuid/fail"]),  # database still down after the wake: fail
+@pytest.mark.parametrize("launcher, task, env, rc", [
+    ("P3_monthlyDraft", "P3_MONTHLY_DRAFT", {}, 0),
+    ("P3_monthlyDraft", "P3_MONTHLY_DRAFT", {"STUB_RC_P3_MONTHLY_DRAFT": "3"}, 0),          # nothing to build
+    ("P3_monthlyDraft", "P3_MONTHLY_DRAFT", {"STUB_RC_P3_BUILD_PORTFOLIO": "2"}, 2),        # a failed build: the check still runs, the RC is kept
+    ("P1P2_monthlyRefresh", "P1P2_MONTHLY_REFRESH", {}, 0),
 ])
-def test_the_monthly_draft_pings_its_dead_man_check_once_per_run(tree, ping_server, env, want):
-    url, seen = ping_server
+def test_every_scheduled_monthly_run_ends_with_the_local_missed_run_check(tree, launcher, task, env, rc):
+    """Owner choice 2026-12-04 (local only): the last thing a scheduled run does is p1p2_monthly_refresh.py overdue --notify, once."""
+    r = tree.run(launcher, **env)
+    assert r.returncode == rc, r.stdout + r.stderr
+    raw = tree.raw()
+    assert raw[-1] == f"{OVERDUE} --task {task} --rc {rc} --notify" and sum(ln.startswith(OVERDUE) for ln in raw) == 1, raw
+
+
+@pytest.mark.parametrize("launcher", ["P3_monthlyDraft", "P1P2_monthlyRefresh"])
+def test_a_check_run_never_runs_the_missed_run_check(tree, launcher):
+    assert tree.run(launcher, "--check").returncode == 0
+    assert not [ln for ln in tree.raw() if ln.startswith(OVERDUE)]
+
+
+def test_a_database_still_down_after_the_wake_is_passed_to_the_check_as_104(tree):
     stub = tree.trace.parent / "bin" / "wsl.bat"
     stub.write_bytes(b'@echo off\r\nexit /b 0\r\n')
-    tree.run("P3_monthlyDraft", FONDOS_HEARTBEAT_URL_P3_MONTHLY_DRAFT=url, FONDOS_WSL_EXE=str(stub), **env)
-    assert seen == want
-
-
-def test_the_refresh_pings_and_a_check_never_does(tree, ping_server):
-    url, seen = ping_server
-    tree.run("P1P2_monthlyRefresh", FONDOS_HEARTBEAT_URL_P1P2_MONTHLY_REFRESH=url, STUB_RC_P1P2_MONTHLY_REFRESH="3")
-    assert seen == ["/uuid"]
-    tree.run("P1P2_monthlyRefresh", "--check", FONDOS_HEARTBEAT_URL_P1P2_MONTHLY_REFRESH=url)
-    tree.run("P3_monthlyDraft", "--check", FONDOS_HEARTBEAT_URL_P3_MONTHLY_DRAFT=url)
-    assert seen == ["/uuid"]                                                  # --check is a person asking, not the schedule
+    r = tree.run("P3_monthlyDraft", STUB_DB_DOWN="1", FONDOS_WSL_EXE=str(stub), FONDOS_DB_WAKE_SECONDS="2")
+    assert r.returncode == 104, r.stdout + r.stderr
+    assert tree.raw() == [f"{OVERDUE} --task P3_MONTHLY_DRAFT --rc 104 --notify"]
 
 
 def test_monthly_draft_waiting_for_the_close_builds_nothing_and_ends_2(tree):

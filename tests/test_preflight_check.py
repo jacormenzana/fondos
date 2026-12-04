@@ -366,3 +366,9 @@ def test_read_env_secrets_reports_names_only(tmp_path, monkeypatch):
     f.write_text("FONDOS_PG_DSN_OWNER=postgresql://u:topsecret@h/db\nFONDOS_BACKLOG_PG_DSN_AGENT=scoped\n", encoding="utf-8")
     monkeypatch.setenv("FONDOS_ENV_FILE", str(f))
     assert pf.read_env_secrets() == ["FONDOS_PG_DSN_OWNER"]                      # the scoped agent string belongs in .env and is not reported
+
+
+def test_a_monthly_task_that_is_overdue_is_a_caution():
+    v = pf.verdict(_report(db={"monthly_overdue": ["no DRAFT this month on day 5"]}))
+    assert v["level"] == "CAUTION" and v["cautions"] == ["MONTHLY OVERDUE: no DRAFT this month on day 5"]
+    assert pf.verdict(_report(db={"monthly_overdue": []}))["level"] == "CLEAR"

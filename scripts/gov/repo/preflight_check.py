@@ -218,6 +218,8 @@ def verdict(report: dict, audit_max_age_days: float = 3.0) -> dict:
     if not db.get("error"):
         if db.get("lifecycle_installed") and not db.get("production"):
             cautions.append("lifecycle installed but no PRODUCTION scenario")
+        for line in db.get("monthly_overdue") or []:
+            cautions.append(f"MONTHLY OVERDUE: {line}")
         if db.get("p2_rows_last_10min"):
             cautions.append(f"p2_pipeline_log wrote {db['p2_rows_last_10min']} row(s) in the last 10 minutes: a P2 run is in progress "
                             f"(possibly from another machine or WSL, invisible to the process table)")
@@ -341,6 +343,16 @@ def read_processes() -> dict:
     }
 
 
+def read_monthly_overdue(conn) -> list:
+    """The monthly tasks' local missed-run check (scripts/launch/p1p2_monthly_refresh.py overdue_lines; owner choice 2026-12-04): the same lines the
+    scheduled launchers raise in a message box, so a session also sees a missed DRAFT or refresh. Read-only."""
+    launch = str(ROOT / "scripts" / "launch")
+    if launch not in sys.path:
+        sys.path.insert(0, launch)
+    import p1p2_monthly_refresh as refresh
+    return refresh.overdue_lines(conn, datetime.now(timezone.utc))
+
+
 def read_db() -> dict:
     if not os.environ.get("FONDOS_PG_DSN") and not (ROOT / ".env").exists():
         return {"error": "skipped"}
@@ -378,6 +390,11 @@ def read_db() -> dict:
             "SELECT count(*) FROM p2_pipeline_log WHERE created_at > now() - make_interval(mins => %s)", (10,)).fetchone()[0])
     except Exception as exc:                                   # noqa: BLE001
         out["error"] = f"query failed: {type(exc).__name__}: {str(exc)[:80]}"
+    try:
+        conn.rollback()
+        out["monthly_overdue"] = read_monthly_overdue(conn)
+    except Exception as exc:                                   # noqa: BLE001 -- the other DB facts stay valid
+        out["monthly_overdue"] = [f"the monthly missed-run check failed: {type(exc).__name__}: {str(exc)[:80]}"]
     finally:
         try:
             conn.rollback()

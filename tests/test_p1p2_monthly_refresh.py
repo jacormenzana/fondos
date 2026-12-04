@@ -361,3 +361,78 @@ def test_build_waits_adds_the_p2_rule_to_the_close(monkeypatch):
     assert len(got) == 1 and got[0].startswith("p2")                       # close loaded, the calculation after it did not finish
     monkeypatch.setattr(M, "p2_stamps", lambda conn: (_t(8, 1), _t(21, 1)))
     assert M.build_waits(None, date(2026, 12, 2)) == []
+
+# ------------------------------------------------------------------------------------------------ local missed-run check (owner choice 2026-12-04)
+@pytest.mark.parametrize("day, captured, close, stale, want", [
+    (2, False, ["close"], [], []),                      # B3's normal wait: never a warning
+    (3, False, [], [], []),                             # day 3, close loaded: nothing late yet
+    (3, False, ["close"], [], ["prices are still not loaded"]),
+    (4, False, [], [], ["no DRAFT this month on day 4"]),
+    (15, False, [], [], ["no DRAFT this month on day 15"]),
+    (4, True, [], [], []),
+    (28, True, [], ["nav_p10 old"], []),                # the window's early days retry by themselves
+    (29, True, [], ["nav_p10 old"], ["would still fail the next build's gate"]),
+    (30, True, [], [], []),
+])
+def test_overdue_fires_only_at_the_deadlines(day, captured, close, stale, want):
+    got = M.overdue_reasons(date(2026, 11, day) if day > 4 else date(2026, 12, day), captured, stale, close)
+    assert len(got) == len(want) and all(w in g for w, g in zip(want, got)), got
+
+
+class _ClosingConn:
+    closed = False
+
+    def close(self):
+        self.closed = True
+
+
+def test_overdue_reads_the_freshness_inputs_only_on_a_deadline_day(monkeypatch):
+    calls = []
+    monkeypatch.setattr(M, "draft_captured", lambda conn, now: True)
+    monkeypatch.setattr(M, "newest_dates", lambda conn, today: calls.append(today) or {"nav_p10": date(2026, 11, 1), "harvest": date(2026, 11, 1)})
+    monkeypatch.setattr(M, "p2_stamps", lambda conn: (_t(8, 1), _t(21, 1)))
+    assert M.overdue_lines(None, datetime(2026, 11, 15, 12, tzinfo=timezone.utc)) == [] and calls == []
+    got = M.overdue_lines(None, datetime(2026, 11, 30, 12, tzinfo=timezone.utc))
+    assert len(calls) == 1 and len(got) == 1 and "FondosP1P2MonthlyRefresh" in got[0]
+
+
+def test_run_overdue_raises_one_message_box_and_never_crashes(monkeypatch, capsys):
+    sent = []
+    runner = lambda cmd, **kw: sent.append(cmd) or type("R", (), {"returncode": 0})()
+    monkeypatch.setattr(M, "overdue_lines", lambda conn, now: ["no DRAFT", "old data"])
+    conn = _ClosingConn()
+    now = datetime(2026, 12, 5, 9, tzinfo=timezone.utc)
+    assert M.run_overdue("P3_MONTHLY_DRAFT", 0, True, lambda: conn, now, runner=runner) == ["no DRAFT", "old data"]
+    assert conn.closed and len(sent) == 1 and sent[0][0] == "msg" and "no DRAFT | old data" in sent[0][2]
+    assert len(sent[0][2]) <= M.NOTIFY_MAX_CHARS
+    sent.clear()
+    assert M.run_overdue("X", 0, False, lambda: conn, now, runner=runner) and not sent                  # no --notify: log lines only
+    monkeypatch.setattr(M, "overdue_lines", lambda conn, now: [])
+    assert M.run_overdue("X", 0, True, lambda: conn, now, runner=runner) == [] and not sent              # nothing late: no box
+    assert "nothing overdue" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("rc", [104, 106])
+def test_a_database_that_did_not_answer_is_itself_the_warning(rc):
+    sent = []
+    def connect():
+        raise AssertionError("no second connection after the task's own wait")
+    got = M.run_overdue("P3_MONTHLY_DRAFT", rc, True, connect, datetime(2026, 12, 2, tzinfo=timezone.utc),
+                        runner=lambda cmd, **kw: sent.append(cmd) or type("R", (), {"returncode": 0})())
+    assert len(got) == 1 and f"RC {rc}" in got[0] and len(sent) == 1
+
+
+def test_a_check_that_cannot_connect_or_show_its_box_still_ends_quietly():
+    def connect():
+        raise ConnectionError("down")
+    def runner(cmd, **kw):
+        raise FileNotFoundError("msg")
+    got = M.run_overdue("X", 0, True, connect, datetime(2026, 12, 2, tzinfo=timezone.utc), runner=runner)
+    assert len(got) == 1 and "ConnectionError" in got[0]
+
+
+def test_the_overdue_check_is_wired_into_both_launchers_never_with_check():
+    for bat, name in (("P3_monthlyDraft.bat", "P3_MONTHLY_DRAFT"), ("P1P2_monthlyRefresh.bat", "P1P2_MONTHLY_REFRESH")):
+        text = (LAUNCH / bat).read_text(encoding="ascii")
+        assert f'if not defined FLAG_check call "%COMMON%" :overdue {name} !RC!' in text, bat
+    assert "heartbeat" not in (LAUNCH / "lib" / "common.bat").read_text(encoding="ascii").lower()

@@ -6,6 +6,8 @@ ingestion and calculation cycle. This helper refreshes nothing itself: `P1P2_mon
 is, and asks it to record the outcome.
 
     python scripts/launch/p1p2_monthly_refresh.py status            exit 0 = run the cycle, 3 = nothing to do (EXIT_NOTHING_TO_DO: nothing to prepare, or fresh enough)
+    python scripts/launch/p1p2_monthly_refresh.py overdue [--notify] local missed-run check (overdue_reasons; both monthly launchers run it at the end of
+                                                                    every scheduled run, the session preflight reads it); always exit 0
     python scripts/launch/p1p2_monthly_refresh.py record --rc N     one ingestion_log row (step P1P2_MONTHLY_REFRESH); exit 0, or 6 (EXIT_STILL_STALE) when the cycle
                                                                     ended RC 0, the data would still fail the P3 gate on the build's last retry day,
                                                                     AND the STALE alerts today (see stale_alerts: the last two days of the month, or
@@ -46,6 +48,9 @@ EXIT_STILL_STALE = 6
 ALERT_LAST_DAYS = 2        # the owner's alerting rule (2026-11-28): a STALE alerts on the last 2 days of the month, or while the month has no DRAFT
 CLOSE_WAIT_DAYS = BUILD_RETRY_DAYS   # B3: the build waits for the closed month's prices on days 1..3 and builds on its last retry day (4) whatever is loaded
 CHECKS = ("nav_p10", "harvest")
+DB_DOWN_RCS = (104, 106)   # the launcher's RC_PREFLIGHT (database still down after the wake) and RC_ENV_BLOCKED (driver blocked)
+ATTENTION = "[ATENCION] [MONTHLY]"
+NOTIFY_MAX_CHARS = 250     # msg.exe truncates longer bodies
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------
@@ -71,12 +76,17 @@ def stale_reasons(newest: dict, limits: dict, on: date) -> list:
     return out
 
 
+def month_end_near(today: date) -> bool:
+    """Is `today` one of the last ALERT_LAST_DAYS days of its month?"""
+    last_day = (today.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    return (last_day - today).days < ALERT_LAST_DAYS
+
+
 def stale_alerts(today: date, captured: bool) -> bool:
     """Does a STALE outcome alert today? The owner's rule (2026-11-28): yes on the last ALERT_LAST_DAYS days of the month (the build is near and a retry
     may not come in time), or while this month has no DRAFT (a missed or refused build: days 1-4 included). Any other day an early STALE is muted: the
     NAV sources often lag, the next day retries by itself, and the row still records STALE. A failed cycle is not decided here: it always alerts."""
-    last_day = (today.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-    return (last_day - today).days < ALERT_LAST_DAYS or not captured
+    return month_end_near(today) or not captured
 
 
 def outcome(cycle_rc: int, reasons: list, alert: bool = True) -> "tuple[str, int]":
@@ -116,6 +126,22 @@ def close_reasons(newest: dict, today: date) -> list:
 def close_waits(today: date) -> bool:
     """Does this month's build still wait for the close today? Days 1..CLOSE_WAIT_DAYS; on the last retry day it builds with what is loaded."""
     return today.day <= CLOSE_WAIT_DAYS
+
+
+def overdue_reasons(today: date, captured: bool, stale: list, close: list) -> list:
+    """What is overdue today (the local missed-run check, owner choice 2026-12-04: nothing leaves the machine). Deadlines only, never a normal wait:
+    no DRAFT on or after the build's last retry day (day CLOSE_WAIT_DAYS + 1; B3 normally builds on day 2); on day CLOSE_WAIT_DAYS the closed month's
+    prices still missing (`close`: tomorrow's build runs on older prices); on the last ALERT_LAST_DAYS days of the month, data that would still fail
+    the next build's gate (`stale`)."""
+    out = []
+    if not captured and today.day > CLOSE_WAIT_DAYS:
+        out.append(f"no DRAFT this month on day {today.day} (normally built on day 2; day {CLOSE_WAIT_DAYS + 1} is the last retry): "
+                   f"FondosP3MonthlyDraft missed or failed")
+    if not captured and today.day == CLOSE_WAIT_DAYS and close:
+        out.append(f"the closed month's prices are still not loaded on day {today.day}: tomorrow's build will use older prices ({'; '.join(close)})")
+    if in_window(today) and month_end_near(today) and stale:
+        out.append(f"the data would still fail the next build's gate near month end: FondosP1P2MonthlyRefresh missed or failed ({'; '.join(stale)})")
+    return out
 
 
 def p2_reasons(nav_write, full_run) -> list:
@@ -164,13 +190,78 @@ def draft_captured(conn, now: datetime) -> bool:
     return month in draft.months_by_item(conn, [draft.DRAFT_ITEM], now).get(draft.DRAFT_ITEM, set())
 
 
+def overdue_lines(conn, now: datetime) -> list:
+    """overdue_reasons on live data. The freshness inputs are read only on the days a deadline can fire (most days cost one DRAFT lookup)."""
+    from shared.config import P3_FRESHNESS_MAX_AGE_DAYS
+    today = now.astimezone().date()
+    captured = draft_captured(conn, now)
+    want_stale = in_window(today) and month_end_near(today)
+    want_close = not captured and today.day == CLOSE_WAIT_DAYS
+    stale, close = [], []
+    if want_stale or want_close:
+        newest = newest_dates(conn, today)
+        if want_stale:
+            stale = stale_reasons(newest, P3_FRESHNESS_MAX_AGE_DAYS, judge_day(today)) + p2_reasons(*p2_stamps(conn))
+        if want_close:
+            close = close_reasons(newest, today)
+    return overdue_reasons(today, captured, stale, close)
+
+
+def notify(text: str, runner=None, user: "str | None" = None) -> bool:
+    """A Windows message box on this PC (`msg.exe`, no time limit: it stays until clicked). Never raises."""
+    import os
+    import subprocess
+    runner = runner or subprocess.run
+    body = ("Fondos -- " + text)[:NOTIFY_MAX_CHARS]
+    try:
+        r = runner(["msg", user or os.environ.get("USERNAME") or "*", body], capture_output=True, timeout=15)
+        return getattr(r, "returncode", 1) == 0
+    except Exception:                                  # noqa: BLE001 -- the warning is best effort; the log line stays
+        return False
+
+
+def run_overdue(task: str, rc: int, do_notify: bool, connect, now: datetime, runner=None) -> list:
+    """The local missed-run check of one monthly task run (or of the session preflight): print each overdue item, and with `do_notify` raise one
+    message box. A database the task could not reach (RC 104 / 106) is itself the warning: no second connection is tried. Never raises."""
+    if rc in DB_DOWN_RCS:
+        lines = [f"{task}: the live database did not answer (RC {rc}); the monthly build and refresh cannot run until it does"]
+    else:
+        try:
+            conn = connect()
+            try:
+                lines = overdue_lines(conn, now)
+            finally:
+                conn.close()
+        except (Exception, SystemExit) as exc:         # noqa: BLE001 -- a check that cannot run is reported, never crashes the task
+            lines = [f"{task}: the monthly check could not read the database ({type(exc).__name__})"]
+    for ln in lines:
+        print(f"{ATTENTION} {ln}")
+    if not lines:
+        print(f"[MONTHLY] {now.astimezone().date()}: nothing overdue")
+    elif do_notify:
+        sent = notify("monthly task needs attention: " + " | ".join(lines), runner=runner)
+        print(f"[MONTHLY] message box {'shown' if sent else 'NOT shown (msg.exe failed)'}")
+    return lines
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Window and freshness check and record of the scheduled monthly P1+P2 cycle (FND-0448).")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="exit 0 = run the cycle, 3 = nothing to do")
     rec = sub.add_parser("record", help="write the outcome row of this attempt")
     rec.add_argument("--rc", type=int, required=True, help="the exit code of P1P2_runCycle.bat")
+    ovd = sub.add_parser("overdue", help="local missed-run check of the monthly tasks; always exit 0")
+    ovd.add_argument("--task", default="manual", help="the task that runs the check (for the message)")
+    ovd.add_argument("--rc", type=int, default=0, help="the task's exit code (104 / 106: the database did not answer)")
+    ovd.add_argument("--notify", action="store_true", help="raise a message box on this PC when something is overdue")
     args = p.parse_args(argv)
+
+    if args.cmd == "overdue":
+        import os
+        from shared.db import get_connection
+        os.environ.setdefault("PGCONNECT_TIMEOUT", "10")
+        run_overdue(args.task, args.rc, args.notify, get_connection, datetime.now(timezone.utc))
+        return 0
 
     from shared.config import P3_FRESHNESS_MAX_AGE_DAYS
     import p3_monthly_draft as draft
