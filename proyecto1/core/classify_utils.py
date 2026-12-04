@@ -194,8 +194,21 @@ FUNCIONES:
 import re
 import math
 import logging
+import sys as _sys
 import unicodedata
 from typing import Optional, Tuple
+
+# FND-0477 (R-1 / P#11): this module is THE single source of the normalisation maps, but P1 reaches it by two names --
+# `core.classify_utils` (proyecto1/ on sys.path: run_block.py, the blocks, pipeline.py) and `proyecto1.core.classify_utils`
+# (the repo root on sys.path: the try-first imports of fund_characterizer, fund_family_builder, fund_writer, kiid_parser, and P2/P3).
+# Python keys modules by name, so a process that used both loaded the file twice: two copies of every map and pattern, equal only
+# while re's compile cache happened to hand back the same objects (it stopped doing so under pytest: the receipt of 54004c2).
+# Registering the module under both names BEFORE its body runs makes whichever import comes second return this same object.
+# Only under the two canonical names: a test that loads the file by path under another name stays isolated.
+_CANONICAL_NAMES = ("core.classify_utils", "proyecto1.core.classify_utils")
+if __name__ in _CANONICAL_NAMES:
+    for _name in _CANONICAL_NAMES:
+        _sys.modules.setdefault(_name, _sys.modules[__name__])
 
 
 # ============================================================
