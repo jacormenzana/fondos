@@ -1,105 +1,96 @@
-# Handoff: fund-system reliability and efficiency, state of 2026-11-29 afternoon
+# Handoff: fund-system reliability, state of 2026-12-04 evening
 
-Supersedes `HANDOFF_P3_AC_ADOPTION.md` (2026-11-28); its still-live items are carried here. Rewrite this page in place, never amend it.
+Rewrite this page in place, never amend it.
 
-## 0. EXECUTE THIS PLAN
-**`C:\Users\jacor\.claude\plans\pasted-content-id-b76d-execut-snappy-rocket-of-5dba3cec-2579-48f1-be6b-d116f47f7d33.md`** (approved by the owner 2026-11-29). Read it whole before acting.
-Where it and this page differ, the plan wins, **except on the repo edit lock and the selection freeze**: both are lifted by owner overrides (FND-0467 log 3240, FND-0438 logs 3241 and 3243), whatever the plan says. Do not edit or overwrite that file. Backup if it is missing: `out/audit/fnd0469/PLAN_APPROVED_BACKUP.md`.
+## 0. What the next session does
+**One package per session, in this order** (recommended order; the owner may change it).
 
-| Order | What | By |
-|---|---|---|
-| **First** | Plan section A: rehearsal `scripts\launch\P3_generateReport.bat --draft` (owner runs; agent reads log and sheet). The Python entry point already ran on 11-29 with `8f04047` (all gates passed, 110 s warm) | 11-30 |
-| then | Section A checks around the 12-01 09:00 draft (started 09:05; finished about 10:00, alarm 10:30) | 12-01 |
-| then | Section B packages B1..B7b, one per session, by the plan's calendar | 12-07 onward |
-| alongside | Section C owner decisions | 12-31 |
+| # | Work | Why now | Done when |
+|---|---|---|---|
+| 1 | **FND-0472 phase a1**: the point-in-time backtest applies the 84-month persistence floor through one predicate shared with live scoring | Owner ruled it 11-29 (log 3264) to start once the 12-01 DRAFT was verified (it was, 12-03). Not built: the PIT effective floor is still 54 months (log 3260), so `3_Backtesting` reports a different rule than live | tests, full receipt; the report's "no es identico a produccion" note updated |
+| 2 | **FND-0415**: per-fund stale-alert cleanup in `run_pipeline._write_metric_alerts` | Approved 11-30 to build after the 12-01 DRAFT (design in log 3284). Not built; ticket still DEFERRED | tests, full receipt |
+| 3 | **Plan B4**: the currency mismatches (33 funds, 21 in universe, FND-0471 log 3233), FX rate age and outliers, survivorship scenarios for the eligible pool (FND-0436) | due 12-31 | each CONFIRMED or ruled out, with rerunnable evidence |
+| 4 | **B3 leftover**: the report / PIT stops evaluating windows ending after today | small | test |
+| January | B5 (FND-0471 audit), B6, B7, B7b | plan calendar | see the plan |
 
-The plan's "On approval" list is **done** (this page; pointer file; ticket notes FND-0447, FND-0471, FND-0436, logs 3232-3234). Do not repeat it.
+Plan (approved 11-29, do not edit): `C:\Users\jacor\.claude\plans\pasted-content-id-b76d-execut-snappy-rocket-of-5dba3cec-2579-48f1-be6b-d116f47f7d33.md`
+(backup `out/audit/fnd0469/PLAN_APPROVED_BACKUP.md`). Its repo edit lock and selection freeze were lifted by owner overrides (FND-0438 logs 3241, 3243). Sections A, B1, B2 and B3 are delivered.
 
-**Items the final plan does not list (recorded on FND-0471; fit them into the package shown):**
-| Item | Package |
-|---|---|
-| Backtest as a stored, versioned artifact outside report rendering | B7 |
-| Warn at promotion when the scenario has no report | B7 |
-| Inventory of which point-in-time calculations have a truncation test | B5 |
-| Delete legacy `Backtester.run()` | after R6 (a test already forbids production use) |
-| Survivorship scenarios for the eligible pool, not only the portfolio (FND-0436) | B4 |
+Still from the plan, inside the package shown: backtest as a stored versioned artifact (B7), warn at promotion when the scenario has no report (B7),
+inventory of point-in-time calculations with a truncation test (B5), delete legacy `Backtester.run()` (after R6).
 
 ## 1. Rules before anything
-- `python scripts/gov/repo/preflight_check.py` first. Interpreter `C:\Users\jacor\.conda\envs\des\python.exe`. WSL keepalive before database work.
+- `python scripts/gov/repo/preflight_check.py` first (it now also shows `MONTHLY OVERDUE`). Interpreter `C:\Users\jacor\.conda\envs\des\python.exe`. WSL keepalive before database work.
+- Before a ticket: read its description and logs, then `python scripts/gov/backlog/backlog_links.py --for FND-nnnn`.
 - Untracked `SKILL.md` belongs to another session: never touch it.
 - Replies: English, ultra-short, decision first. Side findings get a ticket or a log line.
-- **Source, test and doc edits are allowed** (FND-0467 log 3240). The monthly tasks run the working tree (11-29 20:00, 11-30 09:00, 12-01): leave no half-edited file at those times. The other steps and checks of log 3191 still apply to the FND-0467 patch.
-- **Selection development is allowed** (FND-0438 log 3241). Once a selection rule or input changes, the R6 reading must state what changed and when. The tickets that depend on FND-0438 stay linked: unlock one at a time, only if a priority case strictly needs it (log 3243).
-- Still not to be read (protects the R6 study): turnover, cost or selection-difference fields of the forward shadows, and the shadow lines of the P3 build logs of 2026-11-22 and of 2026-11-27 before `4b3be73`.
-- Every backlog write sets `FONDOS_ACTOR=agent:<model>` explicitly.
-- No live write, switch flip, study or promotion without the owner's order. Agents cannot start launcher `.bat` files or close delivery / `DOC_ONLY` tickets: give the owner the `cmd` line.
-- Do not pause the draft task. Do not run a NAV update only to measure something: stored returns would disagree with NAV and the report's reconciliation gate refuses.
+- The scheduled tasks run the working tree (09:00 draft, 20:00 refresh): leave no half-edited file at those times.
+- Selection development is allowed (FND-0438 log 3241); once a selection rule or input changes, the R6 reading must state what changed and when.
+- Not to be read (protects R6): turnover, cost or selection-difference fields of the forward shadows, and the shadow lines of the P3 build logs of 2026-11-22 and of 2026-11-27 before `4b3be73`.
+- Every backlog write sets `FONDOS_ACTOR=agent:<model>`.
+- No live write, switch flip, study or promotion without the owner's order. Agents cannot start launcher `.bat` files, never `-Register` tasks: give the owner the `cmd` line.
+- No external alerting service (owner, 12-04): warnings stay on this PC.
 
 ## 2. State (verify before relying on it)
 | Item | State |
 |---|---|
-| Git | last code and report delivery `f253893` (`master` = `origin/master` before this page's commit); untracked `SKILL.md` |
-| Reporting cases (11-29) | Case 4 (identical Sharpe horizons): closed, no defect, no new columns (FND-0471 logs 3244, 3245). Case 3 (inconsistent indicators): delivered `f33ca8a`, `01bd983`, `cfb2baf` (logs 3250-3253). Case 1 (return reconciliation engine vs report): delivered `8f04047` (one eligible pool, one chained cost, one Sharpe; gates `check_pool_parity` and table = verdict Sharpe; real-data proof on FND-0471 log 3255) and its leftovers `c1f5889` (one flat-series floor, N/D rotation cost; log 3256); nothing of Case 1 open. Case 2 (seniority / age penalty, FND-0470/0472): portfolio gate FAIL, no rule changed, Step 2 not built; full-universe PIT counterfactual in `doc/decisiones/DECISION_SENIORITY_PENALTY_FND-0470.md`, test `e82e03b` |
-| Monthly task triggers | Missing at 11-29 20:02 (the 11-29 20:00 refresh did not run); back by 20:43 (next draft 11-30 09:00, refresh 11-30 20:00). Removed twice (11-28, 11-29), cause not recorded |
-| PRODUCTION / newest DRAFT | `cartera_shock_energetico_202611_b20261115113822` / `..._b20261128175533` |
+| Git | last code delivery `bb0a939`, full receipt PASS 8828/0; `master` = `origin/master` before this page's commit; deploy watcher running since 12-04 10:35 |
+| Last cycle | `P1P2P3_runCycle` 12-04 10:38-16:29, RC 0; freshness gate all OK (NAV p10 12-02); P2 audit PASS_WITH_WARNINGS (`post_20261204_142806_p2`) |
+| PRODUCTION / newest DRAFT | `cartera_shock_energetico_202611_b20261115113822` / `cartera_shock_energetico_202612_b20261204142615` (not promoted; `class_access_health`: 11 of its 30 funds not accessible at DB, report-only) |
 | Autopilot | SHADOW (moves nothing) |
-| Backlog (11-29 11:35) | 56 not closed: 22 BLOCKED, 23 DEFERRED, 4 IN_PROGRESS, 5 OPEN, 2 READY_FOR_DEPLOY |
-| Delivered 11-29 | FND-0469 CLOSED: `3_Backtesting` is the point-in-time backtest with gates (`bb50ed6`, `9c460cf`, `f253893`) |
-| Open follow-ups | FND-0472 (backtest engine to 84 months, after the 12-01 DRAFT is verified; FND-0470 closed 11-29), FND-0471 (audit sweep), FND-0472 (one persistence-floor predicate), FND-0436 (survivorship) |
-| Monthly tasks | `FondosP3MonthlyDraft` missed 11-29 09:00, next 11-30 09:00 (builds nothing, November done); `FondosP1P2MonthlyRefresh` 11-29 20:00 |
-| Saved patch | `out/fnd0467/fnd0467_slices1-3_20261128_2320.patch` applies (`git apply --3way --check`) |
-| Backups | weekly, Saturdays, next 12-05. Never `-Register` without asking (`register_backup_tasks.ps1` still says daily) |
-| Switches OFF (flip only on the owner's order) | `CREDIT_QUALITY_HIGHYIELD_TOKEN_ENABLED`, `KID_FORMAT_EN_UCITS_COST_SIGNALS_ENABLED`, `P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED`, `P3_REPORT_P1_QUALITY_ENABLED` |
+| Backlog not closed | 16 BLOCKED, 23 DEFERRED, 6 IN_PROGRESS, 3 OPEN, 2 READY_FOR_DEPLOY (FND-0447, FND-0448) |
+| Monthly tasks | both have WakeToRun (re-registered by the owner). The 12-04 09:00 draft run logged "nothing overdue" |
+| Switches | `P3_CLASS_ACCESS_ENABLED` OFF (owner's order after the R6 verdict); the four of FND-0456/0458/0459 are ON since `3ac7ebe` |
 
-## 3. Facts not repeated in the plan (do not re-derive)
-Audit: `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`. Scripts: `out/audit/fnd0469/scripts/`. Test report: `out/audit/bt_fix_20261129/`.
-- Portfolio vs costed eligible pool (2005-2025 starts, 25 bp): Sharpe 0.61 vs 0.61, no demonstrable selection skill. Realised IPC+M3 beaten in 36% of 12-month windows (mean -3.1 pp). Max drawdown -14.5% (cap 15%).
-- Stored data behind the DRAFT: no defect in 117 funds (NAV vs stored returns and max drawdown).
-- Live vs PIT, same day: 16 of 30 = retired funds in the ranking pool (+4), 84-month persistence floor only in live (+5), 2-month CPI lag in PIT (+5). Live builder vs engine on the same scores: 25 of 30.
-- A missing metric scores 0; no `Fund_Nature` lacks a base metric entirely. Persistence floor simulated on live (not applied): 60 months keeps 24/30, 54 keeps 22/30.
-- PIT report: about 615 s cold, 112 s warm, 1.9 GB. Full receipt about 10 min.
-- The new report has been run only through the Python entry point, never through the `.bat`.
+**Monthly flow as delivered (12-03/04):** both monthly launchers start WSL and wait for the database (`p1p2_state.py db-up`); the draft waits on days 1-3 (RC 2) for the closed
+month's prices and builds on day 4 regardless; each scheduled run ends with `p1p2_monthly_refresh.py overdue --notify` (message box; the same lines in the preflight).
+Limit accepted: nothing alerts while the PC is off or a task never starts.
 
-## 4. Decisions the owner still owes
-| # | Question | Recommendation |
-|---|---|---|
-| D1 | FND-0470 persistence floor | RULED 11-29: 84 months in both engines (54/60 withdrawn); FND-0470 CLOSED (REJECTED, follow-up FND-0472, event 1088) |
-| D2 | When to align the backtest engine to 84 (FND-0472 a1) | RULED 11-29: once the 12-01 DRAFT is verified (it changes 3_Backtesting) |
-| D3 | Backtest both floors read-only first? | DONE 11-29 (Case 2, decision page above) |
-| D4 | Month-end timing of the NAV load and the draft (plan B3), by 12-18 | decide from measured publication delay |
-| D5 | Criteria to stop or redesign the model (plan section C), by 12-31, before any R6 result is read | write them down |
-| D6 | Data source for dead funds (FND-0436) | open |
+## 3. Open with the owner
+| # | Item |
+|---|---|
+| 1 | Sleep test, night of 12-04: `proyecto3/log/log_P3_monthlyDraft_20261205_*.log` must start about 09:00 (later = the PC did not wake) |
+| 2 | Did the 12-04 "Fondos TEST" message box appear? A box from a scheduled run has never been seen (it only shows when something is overdue) |
+| 3 | 12-04 cycle: report written 14:43, end line 16:29, no work logged between. Cause unverified (a click in the cmd window pausing it is one possibility) |
+| 4 | 12-04 telemetry `STEP_SLOW`: P2_DISCOVER 5371 s, P2_CALC 7425 s (3646 funds recalculated). That the baseline comes from cached runs is unverified; no ticket |
+| 5 | D5: criteria to stop or redesign the model, recorded on FND-0438 by **12-31**, before any R6 result is read |
+| 6 | D6: data source for dead funds (FND-0436) |
+| 7 | Promotion of the 12-04 DRAFT: his decision; look at the 11 inaccessible funds first |
 
-Already ruled (FND-0470, closed): missing metric keeps 0, no rescaling; persistence from 84 months in both engines.
+Ruled, do not reopen: persistence from 84 months in both engines; a missing metric scores 0; month-end timing (B3 "as recommended"); sleep, not shutdown, from day 25 to day 4.
 
-## 5. Other dated items
+## 4. Dated items
 | When | Item |
 |---|---|
-| 11-29 20:00 | refresh; a STALE result (rc 6) with a cached P2 run is the known FND-0448 defect |
-| 12-01 | FND-0447 closes on its December OK record |
-| 12-03 after 20:37 | autopilot decision |
-| 12-25 | monthly NAV refresh window opens |
+| 12-25 | monthly NAV refresh window opens; FND-0448 closes on its first OK row |
+| 12-31 | B4; D5; FND-0389 returns |
+| 2027-01-01..04 | first live test of the month-end wait (01-01 is a holiday) |
 | 2027-01-15 | FND-0413 with 0281 and 0282; FND-0385 returns |
-| about 2027-05 | R6 verdict releases the tickets still linked to FND-0438; flip the four switches in one commit |
+| about 2027-05 | R6 verdict releases the tickets still linked to FND-0438 |
 | 2027-05-31 | FND-0421, 0418, 0424 |
-| open | FND-0248 (owner: repoint DBeaver / Metabase), FND-0411 (re-date), FND-0239 (`control.cycle_run` has 2 rows: check it), FND-0466 (watcher auto-restart), FND-0464 (linked to FND-0438), FND-0468 |
+| open | FND-0248 (owner: repoint DBeaver / Metabase), FND-0411 (re-date), FND-0239, FND-0466 (watcher auto-restart), FND-0464, FND-0468 |
+
+## 5. Facts not to re-derive
+Audit: `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`. Persistence evidence: `doc/decisiones/DECISION_SENIORITY_PENALTY_FND-0470.md`, test `e82e03b`.
+- Portfolio vs costed eligible pool (2005-2025 starts, 25 bp): Sharpe 0.61 vs 0.61, no demonstrable selection skill. Realised IPC+M3 beaten in 36% of 12-month windows. Max drawdown -14.5% (cap 15%).
+- At 84 months (25 bp): Sharpe 0.647 vs 0.620 today, max drawdown -11.34% vs -14.51%, top decile retained 71.0% (log 3260).
+- Source publishes the month-end NAV within one business day (probe `out/audit/pub_delay/`, 40/40 at T+3).
+- PIT report: about 615 s cold, 112 s warm, 1.9 GB. Full receipt about 10-15 min.
 
 ## 6. Pitfalls
+- Test selector links by name: an import or script path reachable from `delivery_attest.py`, or a script named in `scripts/launch/lib/common.bat`, widens test selection.
+  Run `tests/test_test_impact_real_tree.py` on a clean clone (the working tree has a git-ignored dated `.py` that fails one test there). Receipt failures: `out/audit/delivery_attest_last_failure.log`.
 - Files with a date in the name are silently git-ignored (`*_2026[0-9]*`).
 - Report gate codes: `BT_PIT_ENGINE`, `BT_REGIME_COVERAGE`, `BT_SAMPLE_PARITY`, `BT_TARGET`. A report failure does not undo the DRAFT.
-- Inline Python with quotes breaks in PowerShell: write a script file. Never name one after a library.
-- Receipts and policy scanners from Git Bash only.
+- Inline Python with quotes breaks in PowerShell: write a script file. Bash heredocs halve backslashes.
 - `close_release`: only after the commit is on `origin/master`; needs `set FONDOS_ACTOR=human:<login>` (clear it after). Re-check `gate_blockers` just before giving the line.
-- `STALE_PROBES` in SHADOW: `READY_FOR_DEPLOY` + a `Closes:` commit + the next publication; add `tests_pass [sha]` and retire the unnamed one.
 - A `Refs:` trailer moves an OPEN ticket to IN_PROGRESS and reopens a closed one.
 
 ## 7. Starter prompt
 ```
-Read doc/backlog/HANDOFF_FUND_RELIABILITY.md and then execute the plan in
-C:\Users\jacor\.claude\plans\pasted-content-id-b76d-execut-snappy-rocket-of-5dba3cec-2579-48f1-be6b-d116f47f7d33.md
-(the plan wins where they differ, except as section 0 says). Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
-This session: plan section A only (12-01 readiness).
-Give me the exact commands for the steps I must run myself, with times, and read the results when I tell you they ran.
+Read doc/backlog/HANDOFF_FUND_RELIABILITY.md. Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
+First check the sleep test (section 3, item 1) and tell me the result.
+This session: work item 1 only (FND-0472 phase a1). Read the ticket and its logs and check its links before planning; show me the plan before editing.
 Repo edits are allowed, but leave no half-edited file when a monthly task runs. Do not read the shadow comparison fields. No live write, switch flip or promotion without my order.
-Stop after section A and report. Replies in English, ultra-short, decision first.
+Stop after that item and report. Replies in English, ultra-short, decision first.
 ```
