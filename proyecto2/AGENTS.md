@@ -129,6 +129,7 @@ proyecto2/
       test_fault_injection_fnd0392.py
       test_fingerprint.py
       test_fund_dossier_fnd0393.py
+      test_fx_label_audit_b4.py
       test_logger_structured.py
       test_nav_forensics_fnd0393.py
       test_validate_nav_stale_flat_20261108.py
