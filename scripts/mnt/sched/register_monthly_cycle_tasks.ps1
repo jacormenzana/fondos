@@ -27,7 +27,7 @@
 # so a sleep no longer skips the 09:00 build (11-29 and 12-01 were missed that way). A restart that leaves nobody logged on still stops them until logon
 # (owner ruling 2026-12-03: put the PC to sleep, not off, at least from day 25 to day 4).
 # Missed-run warning (owner choice 2026-12-04: local only, nothing leaves the machine): at the end of every scheduled run that gets the cycle lock, each launcher runs
-# `p1p2_monthly_refresh.py overdue --notify` (lib\common.bat :overdue), which raises a message box on this PC when the month's DRAFT or refresh is late
+# `p1p2_monthly_refresh.py overdue --notify`, which raises a message box on this PC when the month's DRAFT or refresh is late
 # (no DRAFT from day 4, the close still not loaded on day 3, data still too old on the last two days of the month) or the database did not answer;
 # the session preflight shows the same lines. Nothing here touches the database; the tasks do, when they fire. The repository path is derived from this file's location: re-register after
 # moving the repository.

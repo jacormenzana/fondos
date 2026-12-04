@@ -13,7 +13,7 @@ call "%COMMON%" :utf8_on
 ::   2. P3_runCycle.bat              DRAFT + auditoria P2 posterior + informe del DRAFT. NUNCA promueve: la promocion es una orden
 ::                                   del propietario (p3_promote_scenario.py), que este lanzador no invoca
 ::   3. p3_monthly_draft.py record   una fila de ingestion_log (paso P3_MONTHLY_DRAFT): OK, FAILED o INCOMPLETE
-::   4. lib\common.bat :overdue      aviso local (ventana de mensaje) si el DRAFT o el refresco del mes van tarde (nunca con --check)
+::   4. p1p2_monthly_refresh.py overdue aviso local (ventana de mensaje) si el DRAFT o el refresco del mes van tarde (nunca con --check)
 :: Un dia fallido (entradas obsoletas, otra instancia, BD caida) se reintenta solo al dia siguiente. Comparte el bloqueo de instancia unica.
 :: FND-0454: si al DRAFT del mes le falta la auditoria P2 posterior o el informe, se reintenta SOLO eso, sin reconstruir; y si una sombra sigue sin fila
 :: tras 3 construcciones del mes, ya no se reconstruye (RC 7, visible en la tarea; una construccion a mano la captura).
@@ -170,7 +170,7 @@ if "!RC!"=="0" if !REC! NEQ 0 (
 )
 
 :finish
-if not defined FLAG_check call "%COMMON%" :overdue P3_MONTHLY_DRAFT !RC! >> "%LOG%" 2>> "%ERR%"
+if not defined FLAG_check "%PYTHON%" -u -X utf8 scripts\launch\p1p2_monthly_refresh.py overdue --task P3_MONTHLY_DRAFT --rc !RC! --notify >> "%LOG%" 2>> "%ERR%"
 call "%COMMON%" :log_close "P3 monthlyDraft" !RC!
 echo [%STAMP2%] P3 monthlyDraft -- Fin ^(RC=!RC!^)
 echo.

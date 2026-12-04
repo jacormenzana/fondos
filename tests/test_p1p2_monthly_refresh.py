@@ -434,5 +434,8 @@ def test_a_check_that_cannot_connect_or_show_its_box_still_ends_quietly():
 def test_the_overdue_check_is_wired_into_both_launchers_never_with_check():
     for bat, name in (("P3_monthlyDraft.bat", "P3_MONTHLY_DRAFT"), ("P1P2_monthlyRefresh.bat", "P1P2_MONTHLY_REFRESH")):
         text = (LAUNCH / bat).read_text(encoding="ascii")
-        assert f'if not defined FLAG_check call "%COMMON%" :overdue {name} !RC!' in text, bat
-    assert "heartbeat" not in (LAUNCH / "lib" / "common.bat").read_text(encoding="ascii").lower()
+        assert f'p1p2_monthly_refresh.py overdue --task {name} --rc !RC! --notify' in text, bat
+        assert [ln for ln in text.splitlines() if " overdue --task " in ln][0].startswith("if not defined FLAG_check "), bat
+    shared = (LAUNCH / "lib" / "common.bat").read_text(encoding="ascii")
+    assert "p1p2_monthly_refresh" not in shared          # every launcher loads it: naming the monthly script there ties them all to its dependencies
+    assert "heartbeat" not in shared.lower()

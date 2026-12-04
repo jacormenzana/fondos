@@ -293,8 +293,8 @@ def _clean_env() -> dict:
 def _wait_for_cycle(wait_min: int) -> None:
     """A `full` run waits while the monthly cycle holds its lock (the two would fight over CPU and disk). Raises when it is still held after `wait_min`."""
     sys.path.insert(0, str(ROOT / "scripts" / "gov" / "delivery"))
-    sys.path.insert(0, str(ROOT / "scripts" / "gov" / "repo"))
-    from preflight_check import cycle_lock_held
+    sys.path.insert(0, str(ROOT))
+    from shared.cycle_lock import cycle_lock_held        # a leaf: never import the pre-flight here (its dependencies would become test infrastructure)
     deadline = time.time() + wait_min * 60
     while cycle_lock_held():
         if time.time() > deadline:

@@ -55,6 +55,9 @@ CI_LOOKBACK_HOURS = 6.0                 # how far back the CodeIntegrity 3077 qu
 
 # ---------------------------------------------------------------- pure helpers (unit-tested)
 
+MONTHLY_ATTENTION = "[ATENCION] [MONTHLY]"     # the line prefix of p1p2_monthly_refresh.py overdue (kept equal by a test)
+
+
 def parse_porcelain(text: str) -> list:
     """[(xy, path)] from `git status --porcelain` output; a rename keeps the NEW path."""
     out = []
@@ -214,12 +217,12 @@ def verdict(report: dict, audit_max_age_days: float = 3.0) -> dict:
                         f"or launcher until it ends")
     if p.get("lock_held"):
         cautions.append("launcher cycle lock present (proyecto1/log/fondos_cycle.lock)")
+    for line in report.get("monthly_overdue") or []:
+        cautions.append(f"MONTHLY OVERDUE: {line}")
     db = report.get("db", {})
     if not db.get("error"):
         if db.get("lifecycle_installed") and not db.get("production"):
             cautions.append("lifecycle installed but no PRODUCTION scenario")
-        for line in db.get("monthly_overdue") or []:
-            cautions.append(f"MONTHLY OVERDUE: {line}")
         if db.get("p2_rows_last_10min"):
             cautions.append(f"p2_pipeline_log wrote {db['p2_rows_last_10min']} row(s) in the last 10 minutes: a P2 run is in progress "
                             f"(possibly from another machine or WSL, invisible to the process table)")
@@ -251,6 +254,15 @@ def _run(cmd: list, timeout: int = 20) -> Optional[str]:
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None
+
+
+def read_monthly_overdue(run=_run) -> list:
+    """The monthly tasks' local missed-run check (owner choice 2026-12-04): the same lines the scheduled launchers raise in a message box, so a session also
+    sees a missed DRAFT or refresh. Read-only. Run as a PROCESS, so the pre-flight carries no import of the monthly modules and a failure there stays theirs."""
+    text = run([sys.executable, "-X", "utf8", str(ROOT / "scripts" / "launch" / "p1p2_monthly_refresh.py"), "overdue", "--task", "preflight"], 90)
+    if text is None:
+        return ["the monthly missed-run check did not run"]
+    return [ln.split(MONTHLY_ATTENTION, 1)[1].strip() for ln in text.splitlines() if ln.startswith(MONTHLY_ATTENTION)]
 
 
 def read_driver(lookback_hours: float = CI_LOOKBACK_HOURS) -> dict:
@@ -318,20 +330,11 @@ def list_processes() -> Optional[list]:
 
 
 def cycle_lock_held() -> bool:
-    """True when ANOTHER process holds the launcher's cycle lock: the repo's own predicate (the file merely existing means nothing; the
-    launcher holds it open with write sharing denied, so opening it for append fails while held)."""
-    try:
-        sys.path.insert(0, str(ROOT / "scripts" / "mig" / "fondos"))
-        from migrate_fund_metric_state_ols_calc_version import lock_file_held
-        return bool(lock_file_held(LOCK_FILE))
-    except Exception:                                          # noqa: BLE001 -- predicate unavailable: same test, locally
-        if not LOCK_FILE.exists():
-            return False
-        try:
-            with open(LOCK_FILE, "a"):
-                return False
-        except OSError:
-            return True
+    """True when ANOTHER process holds the launcher's cycle lock (shared/cycle_lock.py: the file merely existing means nothing)."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from shared.cycle_lock import cycle_lock_held as lock_held
+    return lock_held(LOCK_FILE)
 
 
 def read_processes() -> dict:
@@ -341,16 +344,6 @@ def read_processes() -> dict:
         "unreadable": rows is None,
         "lock_held": cycle_lock_held(),
     }
-
-
-def read_monthly_overdue(conn) -> list:
-    """The monthly tasks' local missed-run check (scripts/launch/p1p2_monthly_refresh.py overdue_lines; owner choice 2026-12-04): the same lines the
-    scheduled launchers raise in a message box, so a session also sees a missed DRAFT or refresh. Read-only."""
-    launch = str(ROOT / "scripts" / "launch")
-    if launch not in sys.path:
-        sys.path.insert(0, launch)
-    import p1p2_monthly_refresh as refresh
-    return refresh.overdue_lines(conn, datetime.now(timezone.utc))
 
 
 def read_db() -> dict:
@@ -390,11 +383,6 @@ def read_db() -> dict:
             "SELECT count(*) FROM p2_pipeline_log WHERE created_at > now() - make_interval(mins => %s)", (10,)).fetchone()[0])
     except Exception as exc:                                   # noqa: BLE001
         out["error"] = f"query failed: {type(exc).__name__}: {str(exc)[:80]}"
-    try:
-        conn.rollback()
-        out["monthly_overdue"] = read_monthly_overdue(conn)
-    except Exception as exc:                                   # noqa: BLE001 -- the other DB facts stay valid
-        out["monthly_overdue"] = [f"the monthly missed-run check failed: {type(exc).__name__}: {str(exc)[:80]}"]
     finally:
         try:
             conn.rollback()
@@ -574,6 +562,7 @@ def build_report(args) -> dict:
         "git": read_git(mine),
         "processes": read_processes(),
         "db": {"error": "skipped"} if args.no_db else read_db(),
+        "monthly_overdue": [] if args.no_db else read_monthly_overdue(),
         "memory": read_memory(args.memory_dir, args.recent_hours),
         "backlog": {"error": "skipped", "new": [], "since_hours": args.since_hours} if args.no_db else read_backlog(args.since_hours),
         "calc_version": code_calc_version(src.read_text(encoding="utf-8", errors="replace")) if src.exists() else None,

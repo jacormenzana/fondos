@@ -13,7 +13,7 @@ call "%COMMON%" :utf8_on
 ::                                       hasta su ultimo dia de reintento, no hace nada (RC 0)
 ::   2. P1P2_runCycle.bat                el ciclo P1+P2 con sus opciones por defecto (harvest en solo lectura: nunca --harvest-sync ni --harvest-retire)
 ::   3. p1p2_monthly_refresh.py record   una fila de ingestion_log (paso P1P2_MONTHLY_REFRESH): OK, FAILED o STALE
-::   4. lib\common.bat :overdue          aviso local (ventana de mensaje) si el DRAFT o el refresco del mes van tarde (nunca con --check)
+::   4. p1p2_monthly_refresh.py overdue     aviso local (ventana de mensaje) si el DRAFT o el refresco del mes van tarde (nunca con --check)
 :: Un dia fallido (otra instancia, BD caida, fuentes de NAV aun sin datos) se reintenta solo al dia siguiente. Comparte el bloqueo de instancia unica.
 :: Datos viejos incluye un ciclo que cargo NAV y no termino el calculo P2 (FND-0451). Mientras el mes en curso no tenga DRAFT tambien actua fuera de la
 :: ventana (FND-0452).
@@ -122,7 +122,7 @@ if "!RC!"=="0" if !REC! NEQ 0 (
 )
 
 :finish
-if not defined FLAG_check call "%COMMON%" :overdue P1P2_MONTHLY_REFRESH !RC! >> "%LOG%" 2>> "%ERR%"
+if not defined FLAG_check "%PYTHON%" -u -X utf8 scripts\launch\p1p2_monthly_refresh.py overdue --task P1P2_MONTHLY_REFRESH --rc !RC! --notify >> "%LOG%" 2>> "%ERR%"
 call "%COMMON%" :log_close "P1P2 monthlyRefresh" !RC!
 echo [%STAMP2%] P1P2 monthlyRefresh -- Fin ^(RC=!RC!^)
 echo.

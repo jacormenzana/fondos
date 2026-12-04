@@ -56,7 +56,7 @@ _PY_TOOLS = [
     "scripts/launch/p3_monthly_draft.py", "scripts/launch/p1p2_monthly_refresh.py",
 ]
 
-OVERDUE = "p1p2_monthly_refresh overdue"   # the trace line of lib\\common.bat :overdue (the stub records script name + args)
+OVERDUE = "p1p2_monthly_refresh overdue"   # the trace line of the monthly launchers' closing check (the stub records script name + args)
 
 _POWERCFG_STUB = """@echo off
 if /i "%~1"=="/query" (

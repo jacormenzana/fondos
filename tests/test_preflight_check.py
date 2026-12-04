@@ -267,9 +267,6 @@ def test_cli_json_is_parseable_and_strict_maps_caution_to_exit_1(monkeypatch, ca
 def test_the_cycle_lock_is_held_only_when_the_repos_own_predicate_says_so(monkeypatch, tmp_path):
     lock = tmp_path / "fondos_cycle.lock"
     monkeypatch.setattr(pf, "LOCK_FILE", lock)
-    sys.path.insert(0, str(ROOT / "scripts" / "mig" / "fondos"))
-    import migrate_fund_metric_state_ols_calc_version as mig
-    monkeypatch.setattr(mig, "LOCK_FILE", lock)
     assert pf.cycle_lock_held() is False                      # no file
     lock.write_text("")
     assert pf.cycle_lock_held() is False                      # a stale file nobody holds open is NOT a held lock
@@ -369,6 +366,28 @@ def test_read_env_secrets_reports_names_only(tmp_path, monkeypatch):
 
 
 def test_a_monthly_task_that_is_overdue_is_a_caution():
-    v = pf.verdict(_report(db={"monthly_overdue": ["no DRAFT this month on day 5"]}))
+    v = pf.verdict(_report(monthly_overdue=["no DRAFT this month on day 5"]))
     assert v["level"] == "CAUTION" and v["cautions"] == ["MONTHLY OVERDUE: no DRAFT this month on day 5"]
-    assert pf.verdict(_report(db={"monthly_overdue": []}))["level"] == "CLEAR"
+    assert pf.verdict(_report(monthly_overdue=[]))["level"] == "CLEAR"
+
+
+def test_the_delivery_tool_never_imports_the_preflight():
+    """delivery_attest.py is test infrastructure: whatever it imports is too. Importing the pre-flight made the monthly modules and shared/config.py
+    infrastructure, so every config change forced a full run (receipt FAIL of f32efbe)."""
+    attest = (ROOT / "scripts" / "gov" / "delivery" / "delivery_attest.py").read_text(encoding="utf-8")
+    assert "import preflight_check" not in attest and "from preflight_check" not in attest
+    leaf = (ROOT / "shared" / "cycle_lock.py").read_text(encoding="utf-8")
+    assert "from shared" not in leaf and "import shared" not in leaf
+
+
+def test_the_monthly_check_is_read_from_a_process_never_imported():
+    seen = []
+    out = "\n".join(["[DB] backend=postgres", pf.MONTHLY_ATTENTION + " no DRAFT this month on day 5"])
+    assert pf.read_monthly_overdue(run=lambda cmd, timeout: seen.append(cmd) or out) == ["no DRAFT this month on day 5"]
+    assert seen[0][-3:] == ["overdue", "--task", "preflight"] and "--notify" not in seen[0]
+    assert pf.read_monthly_overdue(run=lambda cmd, timeout: "nothing overdue") == []
+    assert pf.read_monthly_overdue(run=lambda cmd, timeout: None) == ["the monthly missed-run check did not run"]
+    assert "import p1p2_monthly_refresh" not in (ROOT / "scripts" / "gov" / "repo" / "preflight_check.py").read_text(encoding="utf-8")
+    sys.path.insert(0, str(ROOT / "scripts" / "launch"))
+    import p1p2_monthly_refresh as refresh
+    assert refresh.ATTENTION == pf.MONTHLY_ATTENTION

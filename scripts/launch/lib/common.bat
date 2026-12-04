@@ -27,7 +27,6 @@
 ::   :log_close TITULO RC       fija STAMP2 y escribe el pie del log
 ::   :telemetry SUBCMD [args]   telemetria de ciclo (shared/cycle_telemetry.py); nada sin FONDOS_CYCLE_ID
 ::   :db_up                     la BD en vivo responde; si no, arranca la sesion de WSL y espera (RC 0 / RC_PREFLIGHT / RC_ENV_BLOCKED)
-::   :overdue NOMBRE RC         aviso local (ventana de mensaje) si el DRAFT o el refresco del mes van tarde; siempre RC 0
 ::   Las fases de auditoria compartidas por los orquestadores viven en lib\cyclePhases.bat (variable PHASES).
 :: ============================================================
 :: `shift` desplaza tambien %0: la ubicacion de la libreria se captura ANTES de consumir la etiqueta.
@@ -231,14 +230,4 @@ exit /b 0
 "%PYTHON%" -u -X utf8 "%LAUNCH%\p1p2_state.py" db-up
 if errorlevel 106 exit /b %RC_ENV_BLOCKED%
 if errorlevel 1 exit /b %RC_PREFLIGHT%
-exit /b 0
-
-:: ------------------------------------------------------------
-:: :overdue NOMBRE RC -- aviso local de ejecucion perdida (decision del propietario 2026-12-04: nada sale del PC). Al final de cada
-::   ejecucion programada de las tareas mensuales, `p1p2_monthly_refresh.py overdue` mira si el DRAFT o el refresco del mes van tarde
-::   (o si la BD no respondio, RC 104/106) y, si es asi, abre una ventana de mensaje en este PC. Logica en Python. Nunca cambia el RC.
-::   Imprime lineas: redirigirlas al log del llamante.
-:: ------------------------------------------------------------
-:overdue
-"%PYTHON%" -u -X utf8 "%LAUNCH%\p1p2_monthly_refresh.py" overdue --task %~1 --rc %~2 --notify
 exit /b 0
