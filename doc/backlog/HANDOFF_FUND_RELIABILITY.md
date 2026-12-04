@@ -1,4 +1,4 @@
-# Handoff: fund-system reliability, state of 2026-12-04 night
+# Handoff: fund-system reliability, state of 2026-12-04 late night
 
 Rewrite this page in place, never amend it.
 
@@ -7,13 +7,12 @@ Rewrite this page in place, never amend it.
 
 | # | Work | Why now | Done when |
 |---|---|---|---|
-| 1 | **FND-0415**: per-fund stale-alert cleanup in `run_pipeline._write_metric_alerts` | Approved 11-30 to build after the 12-01 DRAFT (design in log 3284). Not built; the ticket is still DEFERRED: move it to IN_PROGRESS (`backlog_client.transition`) and give it a close condition before editing | tests, full receipt |
-| 2 | **Plan B4**: the currency mismatches (33 funds, 21 in universe, FND-0471 log 3233), FX rate age and outliers, survivorship scenarios for the eligible pool (FND-0436) | due 12-31 | each CONFIRMED or ruled out, with rerunnable evidence |
-| 3 | **B3 leftover**: the report / PIT stops evaluating windows ending after today | small | test |
+| 1 | **Plan B4**: the currency mismatches (33 funds, 21 in universe, FND-0471 log 3233), FX rate age and outliers, survivorship scenarios for the eligible pool (FND-0436) | due 12-31 | each CONFIRMED or ruled out, with rerunnable evidence |
+| 2 | **B3 leftover**: the report / PIT stops evaluating windows ending after today | small | test |
 | January | B5 (FND-0471 audit), B6, B7, B7b | plan calendar | see the plan |
 
-Done on 12-04: **FND-0472 phase a1** (`54004c2`: `shared/persistence_floor.py`, the 84-month floor in live P2 and the PIT through one predicate) and **FND-0477** (`f4e599e`: `classify_utils` was loaded twice, as `core.*` and `proyecto1.core.*`, in production too; it failed every full receipt).
-Full receipt `f4e599e` PASS 8859/0, published. Both tickets wait for the owner's `close_release` (section 3, item 1).
+Done on 12-04: **FND-0472 phase a1** (`54004c2`) and **FND-0477** (`f4e599e`), both CLOSED (`R2026.12-P3-PERSIST-FLOOR`). FND-0478 (stale auto_publish alert) CLOSED DUPLICATED of FND-0477.
+**FND-0415** delivered `b1ac12f`: `_write_metric_alerts` deletes, in the upsert's transaction, an evaluated fund's alert rows the run did not produce (owner 12-04: no switch, low-peer windows purged too). Full receipt `b1ac12f` PASS 8862/0, published; condition 245 = `tests_pass` on that sha. Waits for the owner's `close_release` (section 3, item 1). The 7,258 legacy `roll_*` rows go on the next full P2 run (6 funds not evaluated keep theirs).
 
 Plan (approved 11-29, do not edit): `C:\Users\jacor\.claude\plans\pasted-content-id-b76d-execut-snappy-rocket-of-5dba3cec-2579-48f1-be6b-d116f47f7d33.md`
 (backup `out/audit/fnd0469/PLAN_APPROVED_BACKUP.md`). Its repo edit lock and selection freeze were lifted by owner overrides (FND-0438 logs 3241, 3243). Sections A, B1, B2 and B3 are delivered.
@@ -36,12 +35,12 @@ inventory of point-in-time calculations with a truncation test (B5), delete lega
 ## 2. State (verify before relying on it)
 | Item | State |
 |---|---|
-| Git | `master` = `origin/master` = `f4e599e` (before this page's commit); full receipt PASS 8859/0; deploy watcher running |
+| Git | `master` = `origin/master` = `b1ac12f` (before this page's commit); full receipt PASS 8862/0; deploy watcher running |
 | Last cycle | `P1P2P3_runCycle` 12-04 10:38-16:29, RC 0; freshness gate all OK (NAV p10 12-02); P2 audit PASS_WITH_WARNINGS (`post_20261204_142806_p2`) |
 | PRODUCTION / newest DRAFT | `cartera_shock_energetico_202611_b20261115113822` / `cartera_shock_energetico_202612_b20261204142615` (not promoted; `class_access_health`: 11 of its 30 funds not accessible at DB, report-only) |
 | Backtest | since `54004c2` the PIT applies the 84-month floor; the next `3_Backtesting` recomputes the peer and score caches (cold, about 10 min) and reports the live rule (Case 2 at 25 bp: Sharpe 0.647, max DD -11.34%) |
 | Autopilot | SHADOW (moves nothing) |
-| Backlog not closed | 23 DEFERRED, 16 BLOCKED, 7 IN_PROGRESS (incl. FND-0472, FND-0477), 4 OPEN, 2 READY_FOR_DEPLOY (FND-0447, FND-0448) |
+| Backlog not closed | 22 DEFERRED, 16 BLOCKED, 5 IN_PROGRESS (incl. FND-0415), 3 OPEN, 2 READY_FOR_DEPLOY (FND-0447, FND-0448) |
 | Monthly tasks | both have WakeToRun. The 12-04 09:00 draft run logged "nothing overdue" |
 | Switches | `P3_CLASS_ACCESS_ENABLED` OFF (owner's order after the R6 verdict); the four of FND-0456/0458/0459 are ON since `3ac7ebe` |
 
@@ -52,7 +51,7 @@ Limit accepted: nothing alerts while the PC is off or a task never starts.
 ## 3. Open with the owner
 | # | Item |
 |---|---|
-| 1 | `close_release` of FND-0472 + FND-0477 (release `R2026.12-P3-PERSIST-FLOOR`; line given 12-04; gates were clear, re-check `gate_blockers` before repeating it) |
+| 1 | `close_release` of FND-0415 (release `R2026.12-P2-ALERT-PRUNE`, unused; line given 12-04 22:30; gates clear then, re-check `gate_blockers` before repeating it) |
 | 2 | Sleep test, night of 12-04: `proyecto3/log/log_P3_monthlyDraft_20261205_*.log` must start about 09:00 (later = the PC did not wake) |
 | 3 | Did the 12-04 "Fondos TEST" message box appear? A box from a scheduled run has never been seen (it only shows when something is overdue) |
 | 4 | 12-04 cycle: report written 14:43, end line 16:29, no work logged between. Cause unverified (a click in the cmd window pausing it is one possibility) |
@@ -96,8 +95,8 @@ Audit: `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`. Persistence evidence
 ## 7. Starter prompt
 ```
 Read doc/backlog/HANDOFF_FUND_RELIABILITY.md. Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
-First tell me: the sleep test result (section 3, item 2) and whether FND-0472 / FND-0477 are CLOSED (if not, re-check their gates and give me the close_release line again).
-This session: work item 1 only (FND-0415). Read the ticket and its logs (design in log 3284) and check its links before planning; it is DEFERRED, so move it to IN_PROGRESS and give it a close condition first; show me the plan before editing.
+First tell me: the sleep test result (section 3, item 2) and whether FND-0415 is CLOSED (if not, re-check its gates and give me the close_release line again).
+This session: work item 1 only (Plan B4). Read FND-0471 log 3233 and FND-0436 and check their links before planning; show me the plan before editing.
 Repo edits are allowed, but leave no half-edited file when a monthly task runs. Do not read the shadow comparison fields. No live write, switch flip or promotion without my order.
 One full receipt at the end; if it fails, check whether the failure predates the change before fixing anything.
 Stop after that item and report. Replies in English, ultra-short, decision first.
