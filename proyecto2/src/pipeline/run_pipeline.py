@@ -502,11 +502,19 @@ def _write_metric_alerts(
     conn: "psycopg.Connection",
     alert_rows: list[dict],
     dry_run: bool,
+    logger=None,
 ) -> int:
     """Escribe fund_metric_alerts (estado actual — INSERT OR REPLACE).
 
     La tabla es current-state: se sobreescribe la alerta existente.
     Devuelve el nº de filas escritas.
+
+    FND-0415: the upsert key holds the metric name, so a rename (roll_max_dd -> max_dd) or a
+    (metric, window) the run no longer evaluates left its old row behind for good. In the SAME
+    transaction as the upsert, each fund present in `alert_rows` loses the rows whose
+    (metric, window_label) this run did not produce: its alert set is replaced, as
+    prune_timeseries replaces its rolling series. A fund absent from `alert_rows` (outside the
+    run's category snapshot) is not touched; a dry run writes and deletes nothing.
     """
     if not alert_rows or dry_run:
         return 0
@@ -528,12 +536,26 @@ def _write_metric_alerts(
         )
         for r in alert_rows
     ]
+    produced = sorted({(r["isin"], r["metric"], r["window"]) for r in alert_rows})
+    prune_sql = """
+        DELETE FROM fund_metric_alerts a
+        WHERE a.isin = ANY(%s)
+          AND NOT EXISTS (
+              SELECT 1 FROM unnest(%s::text[], %s::text[], %s::text[]) AS p(isin, metric, window_label)
+              WHERE p.isin = a.isin AND p.metric = a.metric AND p.window_label = a.window_label)
+    """
     # `except sqlite3.OperationalError` below: SQLite-only by design, verified safe under Postgres
     # — see _upsert_metric_state()'s comment above for the full reasoning (same retry-wrapper shape).
     begin_immediate(conn)
     try:
         executemany(conn, sql, data)
+        n_pruned = conn.execute(prune_sql, (
+            sorted({k[0] for k in produced}),
+            [k[0] for k in produced], [k[1] for k in produced], [k[2] for k in produced],
+        )).rowcount
         conn.execute("COMMIT")
+        if n_pruned and logger is not None:
+            logger.info(f"[ROLLING] FND-0415: {n_pruned} alertas obsoletas eliminadas (fondos evaluados en esta corrida)")
         return len(data)
     except Exception:
         conn.execute("ROLLBACK")
@@ -1926,7 +1948,7 @@ def run(
                     )
 
                     al_rows  = compute_alerts(cat_df, ALERT_RULES, min_peers=MIN_PEERS)
-                    n_alerts = _write_metric_alerts(conn, al_rows, dry_run)
+                    n_alerts = _write_metric_alerts(conn, al_rows, dry_run, logger=logger)
                     logger.info(
                         f"[ROLLING] {len(al_rows)} alertas evaluadas, "
                         f"{n_alerts} escritas"

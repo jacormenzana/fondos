@@ -129,6 +129,73 @@ def test_write_metric_alerts_upsert(pg_session_conn, pg_conn_module_schema):
     assert rp._write_metric_alerts(conn, rows, dry_run=True) == 0
 
 
+# ── FND-0415: an evaluated fund's alert set is replaced; funds outside the run are kept ─────────
+
+def _alert(isin, metric, window, level="OK"):
+    return {"isin": isin, "metric": metric, "window": window, "level": level,
+            "rule_code": "R", "value": 0.1, "reference_value": 0.2, "ref_type": "category"}
+
+
+def _seed_legacy(conn):
+    for isin, metric, window in (("ES0001", "roll_max_dd", "rolling_1y"),     # retired name, evaluated fund
+                                 ("ES0001", "max_dd", "rolling_3y"),          # current name, window not produced
+                                 ("ES0002", "roll_max_dd", "rolling_1y")):    # fund outside this run
+        conn.execute("INSERT INTO fund_metric_alerts (isin,metric,window_label,level,rule_code) "
+                     "VALUES (%s,%s,%s,'ALARM','OLD')", (isin, metric, window))
+
+
+def _keys(conn):
+    return set(conn.execute("SELECT isin, metric, window_label FROM fund_metric_alerts").fetchall())
+
+
+def test_write_metric_alerts_prunes_unproduced_rows_of_evaluated_funds_fnd0415(pg_session_conn, pg_conn_module_schema):
+    conn = pg_session_conn
+    conn.execute(f"SET search_path = {pg_conn_module_schema}")
+    _make_fund_metric_alerts(conn)
+    _seed_legacy(conn)
+
+    n = rp._write_metric_alerts(conn, [_alert("ES0001", "max_dd", "rolling_1y"),
+                                       _alert("ES0003", "vol_ann", "rolling_1y")], dry_run=False)
+    assert n == 2
+    assert _keys(conn) == {
+        ("ES0001", "max_dd", "rolling_1y"),       # produced: written
+        ("ES0003", "vol_ann", "rolling_1y"),      # produced: written
+        ("ES0002", "roll_max_dd", "rolling_1y"),  # fund not in the run: kept
+    }
+
+
+def test_write_metric_alerts_dry_run_keeps_every_row_fnd0415(pg_session_conn, pg_conn_module_schema):
+    conn = pg_session_conn
+    conn.execute(f"SET search_path = {pg_conn_module_schema}")
+    _make_fund_metric_alerts(conn)
+    _seed_legacy(conn)
+    before = _keys(conn)
+
+    assert rp._write_metric_alerts(conn, [_alert("ES0001", "max_dd", "rolling_1y")], dry_run=True) == 0
+    assert _keys(conn) == before
+
+
+def test_write_metric_alerts_upsert_and_prune_are_one_transaction_fnd0415(pg_session_conn, pg_conn_module_schema):
+    """A failing prune rolls the upsert back: the table is left exactly as it was."""
+    import pytest
+
+    conn = pg_session_conn
+    conn.execute(f"SET search_path = {pg_conn_module_schema}")
+    _make_fund_metric_alerts(conn)
+    _seed_legacy(conn)
+    before = set(conn.execute("SELECT isin, metric, window_label, level FROM fund_metric_alerts").fetchall())
+    conn.execute("CREATE FUNCTION fnd0415_no_delete() RETURNS trigger LANGUAGE plpgsql AS "
+                 "$$ BEGIN RAISE EXCEPTION 'fnd0415 forced prune failure'; END $$")
+    conn.execute("CREATE TRIGGER fnd0415_no_delete BEFORE DELETE ON fund_metric_alerts "
+                 "FOR EACH ROW EXECUTE FUNCTION fnd0415_no_delete()")
+
+    with pytest.raises(Exception, match="fnd0415 forced prune failure"):
+        rp._write_metric_alerts(conn, [_alert("ES0001", "roll_max_dd", "rolling_1y", level="OK"),
+                                       _alert("ES0001", "max_dd", "rolling_1y")], dry_run=False)
+    after = set(conn.execute("SELECT isin, metric, window_label, level FROM fund_metric_alerts").fetchall())
+    assert after == before   # the OK upsert of the legacy row and the new row were rolled back
+
+
 def test_log_writes_row_and_batches_inside_caller_transaction(pg_session_conn, pg_conn_module_schema):
     conn = pg_session_conn
     conn.execute(f"SET search_path = {pg_conn_module_schema}")

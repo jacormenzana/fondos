@@ -172,6 +172,7 @@ recompute. The build-time continuity guard (`FUND_DATA_ELIGIBILITY_ENABLED`, `P3
 `momentum_1y` / `momentum_3y` = the fund's ANNUALISED return over `returns.trailing_window(nav, N months)` (the one definition of a rolling window,
 shared with the rolling horizons) minus the mean of its peers' stored `rolling_Ny` `return_ann`: same window, same units. A fund's rolling time series
 is REPLACED on every run (`metrics_writer.prune_timeseries` before `write_timeseries`), so a date the run no longer computes disappears. A window the coverage rule rejects ENTIRELY produces no row; with `ROLLING_UNCOVERED_PRUNE_ENABLED` (FND-0443, ON since 2026-11-27 by owner order, after an export; False is the rollback) the pruner receives those windows and clears them too, and the audit rule `TIMESERIES_WINDOW_COVERAGE` judges the stored series.
+The alert set is replaced the same way (FND-0415): `run_pipeline._write_metric_alerts` deletes, in the upsert's transaction, the `fund_metric_alerts` rows of each fund in the run's category snapshot whose (metric, window) the run did not produce (a renamed metric, a window below `MIN_PEERS`); funds outside the snapshot keep theirs.
 
 ### Idempotency & caching
 
