@@ -43,8 +43,21 @@ SECOND = {"IE00B3L10570": {"ap": "FND-0404", "since": "2026-11-09", "until": "20
 
 def test_the_second_hold_was_lifted_once_the_manager_confirmed_the_flat_nav():
     # FND-0404 (2026-11-15, owner): the flat NAV before 2019-03-18 is the constant EUR 1 price of a Distributing class (Reverse Distribution Mechanism) rebased x100: verdict GENUINE, the entry was deleted.
-    assert "IE00B3L10570" not in cfg.P3_DATA_HOLDS and cfg.P3_DATA_HOLDS == {}
+    assert "IE00B3L10570" not in cfg.P3_DATA_HOLDS
     assert validate_holds(SECOND) == []                                          # the entry as it shipped is still a well-formed hold
+
+
+def test_every_live_hold_is_well_formed():
+    assert validate_holds(cfg.P3_DATA_HOLDS) == []
+
+
+def test_the_credit_hold_of_2026_12_05_is_bound_to_its_ticket():
+    # FND-0402 (owner order 2026-12-05): IE00008TZ2E8 held while its nature-derived 'Investment Grade' is reviewed against DB's factsheet ratings.
+    h = cfg.P3_DATA_HOLDS["IE00008TZ2E8"]
+    assert h["ap"] == "FND-0402" and h["since"] == "2026-12-05" and h["until"] == "2027-03-05"
+    assert "IE00008TZ2E8" not in hold_reasons(cfg.P3_DATA_HOLDS, date(2026, 12, 4))
+    assert hold_reasons(cfg.P3_DATA_HOLDS, date(2026, 12, 5))["IE00008TZ2E8"].startswith("data_hold: FND-0402 until 2027-03-05 (")
+    assert "IE00008TZ2E8" not in hold_reasons(cfg.P3_DATA_HOLDS, date(2027, 3, 6))   # lapses by itself
 
 
 def test_a_hold_names_its_ticket_and_acts_from_the_day_it_was_ordered():

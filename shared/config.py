@@ -529,7 +529,13 @@ P3_DATA_HOLD_ENABLED: bool = True
 # The second, IE00B3L10570 (FND-0404, since 2026-11-09), was lifted on 2026-11-15 (owner: "release") on the manager's own page: the class was a Distributing class at a constant EUR 1 per share (Reverse Distribution Mechanism),
 # converted to Accumulating and rebased to EUR 100 on 2019-03-18, so the flat NAV is genuine and the Sharpe of -66 was arithmetic on its zero volatility (withdrawn by RATIO_MIN_VOL_ANN and DATA_SUSPECT_LOW_VOL_FLOOR).
 # Entry shape: "ISIN": {"ap": "FND-nnnn", "since": "YYYY-MM-DD", "until": "YYYY-MM-DD", "reason": "..."}.
-P3_DATA_HOLDS: dict = {}
+# IE00008TZ2E8 (owner order 2026-12-05, FND-0402 log 3492): held in Defensiva in PRODUCTION with Credit_Quality 'Investment Grade', which derive_credit_quality
+# infers from the nature and name only; DB's factsheet prints 81.4% of its rated weight at BB+ or below, so the Defensiva High Yield filter cannot catch it.
+# Release = delete the entry once FND-0402 has its verdict (credit evidence rule, old-vs-new measured).
+P3_DATA_HOLDS: dict = {
+    "IE00008TZ2E8": {"ap": "FND-0402", "since": "2026-12-05", "until": "2027-03-05",
+                     "reason": "Credit_Quality 'Investment Grade' is nature/name-derived; DB factsheet shows 81% high-yield ratings; under review in FND-0402"},
+}
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last
