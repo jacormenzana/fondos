@@ -31,7 +31,6 @@ non-EUR exposure after the rule (today 30.0 %, at the 30 % budget: it will likel
 - Measure before deciding: read-only replay over the whole universe; no live write, switch flip, P1 pass or promotion without the owner's order.
 - Backlog writes: `FONDOS_ACTOR=agent:claude-opus-5-5`; commit trailer `Refs: FND-0325` in the last paragraph with Co-Authored-By; collision pairs: decide them
   yourself (`agent_adjudicate_overlap`). One full receipt at the end (background); a failure: check whether it predates the change first.
-- A working-tree run of the whole suite fails one test because of the git-ignored local file `scripts/audit/stat/run_statistical_audit_20261129.py`: not a defect.
 
 ## 3. Starter prompt
 ```
