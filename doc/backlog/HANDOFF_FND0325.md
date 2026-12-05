@@ -1,62 +1,47 @@
-# Handoff: FND-0325, EUR classes stored `Hedged` that carry non-EUR exposure, state of 2026-12-05
+# Handoff: FND-0325, Hedging_Policy and the currency exposure of EUR classes, state of 2026-12-05 afternoon
 
-Rewrite this page in place, never amend it. One package: fix the classification root cause, measure it, stop.
+Rewrite this page in place, never amend it. One package: fix the root cause, measure it, stop.
 
-## 0. What the next session does
-| # | Work | Done when |
+## 0. Decision needed (owner)
+| # | Decision | What happens |
 |---|---|---|
-| 1 | Find why the 15 EXPOSED classes are stored `Hedged` (read code and KIID text; no edit), and what the DB factsheet can add (section 1: asset currency yes, hedge to be discovered) | root cause and evidence sources stated, shown to the owner with a plan |
-| 2 | Fix it in the P1 classifier (P#7, R-2), with tests | old-vs-new replay over the whole universe: the 15 move, nothing else moves without a reason |
-| 3 | Stop and report. The FORCE_REFRESH / P1 pass on the live store is the owner's order | |
+| 1 | Flip `HEDGING_RETRACTION_ENABLED` (`shared/config.py`, ships False) | The next P1 pass retracts the stored `Hedged` with no signal (BL-66). Either order a list-limited run of the 56 ISINs (`out/audit/fnd0325_hedge/replay/moves.csv`) or flip before the 25th and the monthly cycle applies it |
+| 2 | Accept the 7 residual retractions without a document signal (section 1) or ask for a stricter rule | Today they move Hedged -> NULL / Unhedged; KPI effect 0 (EUR, asset currency NULL), 2 M&G Optimal Income J move to the MCY line |
+| 3 | Next package: `Asset_Currency` from the DB factsheet currency breakdown | The lever on the 54.5 % of PRODUCTION whose exposure is unknown |
 
-Ticket: **FND-0325**, IN_PROGRESS, priority HIGH (owner 12-04). Exit metric: of the 15 EXPOSED, how many the new rule stops counting as hedged, and how many
-of the 338 NOT EXPOSED it moves (target 0 without a stated reason).
+Live acceptance after the run: snapshot of the listed rows before, column diff after, stored == replay, cycle report `hedging_unsupported` = 0. If listed funds were
+not rewritten, the remedy is the owner's FORCE_REFRESH (KIID status) for those ISINs only (`run_block.py` has no `--force-refresh` flag).
 
-## 1. Verified facts (do not re-derive)
-- Audit: `scripts/audit/nav/fx_hedge_audit.py` (read-only, `cdbcce1`), evidence `out/audit/fnd0325_hedge/` (60 months) and `m120/` (120 months), record
-  `doc/audit/AUDIT_B4_FX_SURVIVORSHIP.md` finding 1, ticket log 3439. 469 in-universe EUR classes stored `Hedged`: 15 EXPOSED, 338 NOT EXPOSED, 107 UNCERTAIN
-  (85 equity), 9 NOT TESTABLE.
-- The 15: `LU1670710075`, `LU1670710158`, `LU1670710232`, `LU1670710315`, `LU1797813448` (M&G Global Dividend), `LU1670627253` (M&G North American Dividend),
-  `LU1670715207` (M&G Global Sustain Paris Aligned), `LU0817815839`, `LU0817816308` (Capital Group GHIO Z / ZD EUR), `LU0277197678` (BGF World Bond E2),
-  `LU1005243255` (BGF Fixed Income Global Opp A2), `LU1811365615` (BGF Dynamic High Income D), `IE00BK26DX94` (Janus Henderson Balanced A),
-  `LU0232560531` (AB Global High Yield A2), `LU0115143918` (Invesco Env Climate Opp Bond E).
-- All 15 stored: `hedging_policy` Hedged, `fund_currency` EUR, `kid_currency` EUR, `asset_currency` NULL; no hedge marker in the name.
-  **Hypothesis (unverified):** the label comes from the KIID-text fallback (`classify_utils.detect_currency_hedged_from_kiid`, patterns H01-H10 / U01-U08,
-  called from `fund_characterizer.detect_currency_hedged`), matching generic or permissive language ("the fund may hedge", "hedged share classes are
-  available") rather than a statement that THIS class is hedged.
-- Consequence: `shared/fx_exposure.fund_exposure_currency` returns None for a EUR class stored Hedged, so the 30 % non-EUR budget (hard promotion gate,
-  construction constraint, report cover) does not count them. `asset_currency` NULL also keeps them out if the label were Unhedged: check both.
-- Held: none in PRODUCTION (`cartera_shock_energetico_202611_b20261115113822`) or the newest DRAFT (`..._202612_b20261204142615`); `LU1797813448` and
-  `LU1005243255` sit in two unpromoted DRAFTs of 2026-10-18.
-- Returns cannot tell a hedged EUR class from a USD class (same raw series); the audit's sibling test and the exposure signature are the evidence.
-- **DB factsheet (FND-0476, `silver.fund_factsheet_breakdown`, section `currency`; owner question 12-05; not used by the audit):** 447 of the 469 have a
-  currency breakdown, 14 of the 15 (55-100 % USD; `LU1005243255` has none). It is the **portfolio's mix before the class hedge**: the 310 classes whose
-  name says hedged show a median EUR weight of 3.9 % (93 % under half EUR), the 137 with no marker in the name 11.1 %. So it is evidence for
-  `Asset_Currency` (NULL on all 15 today, the second half of the defect), **not** for `Hedging_Policy`. Only factsheet fields audited against the KID
-  exist today (`harvest/fmdb_fields.py`, `kid_pairs`): the factsheet never writes `fund_master`, so using it for `Asset_Currency` is a design decision
-  (P1 rule plus the owner's agreement), not a quick fix. Still to discover: whether the factsheet's class table or header carries the full (not truncated)
-  class name with its hedge marker (`fmdb_parser._NAME_TAIL` already knows `HDG` / `HEDGED`), which would be independent evidence for the hedge.
-- The 137 EUR classes stored `Hedged` with no hedge marker in the name are the population whose label rests on the KIID text (or a class code) alone:
-  the replay must report how each of them moves.
+## 1. Delivered (commit `05451c1`, `Refs: FND-0325`; receipt: see section 3)
+- **Root cause.** COALESCE never writes NULL, so the `Hedged` labels left by patterns later fixed for precision (FIX-HEDGCCY-1, FIX-HEDGE-5) stayed: R-2 step 3
+  never ran. Two live defects added more: the name rule read `H INC` in `CGR GLOB H INC OP Z` as hedged (H = High), and the Spanish pattern
+  "cobertura de la clase de acciones" fired on the Janus cash-position sentence. The FND-0244 drift check only looked toward Hedged. The budget
+  (`shared/fx_exposure`) reads a NULL asset currency as no exposure.
+- **P1 fix, behind the switch** (OFF = old behaviour, checked fund by fund by the replay): pattern fixes (`H ACC|INC|DIST` only as the class tail, `HEDGE`
+  marker, cash-sentence guard); pure `kiid_parser.hedging_retraction` / `decide_hedging_retraction`: retract only when the text, the name, the characterizer,
+  a truncated hedged-class code in the name (`EUH`, `EH`, `AEH`, `CH`, `... HE`, `C2 H`: keep-only) and the factsheet own-row marker (`(EURHDG)` and variants)
+  all say nothing; fail-safe keeps it (WRONG_DOC, KIID < 2,000 chars, factsheet error / empty text / ambiguous rows). Pipeline BL-66, then the rules as for a
+  new fund (BL-45, natural-currency default, now `classify_utils.natural_currency_hedging_default`); writer `'ow'` only on a retraction.
+- **Drift both ways:** `p1p2_cycle_report.py` `hedging_unsupported` (same pure decision, whatever the switch).
+- **Visibility (owner decision 12-05):** `fx_exposure` reports `unknown` (EUR, not Hedged, asset currency NULL) apart in the build / promotion log and the
+  report cover; the gate rule is unchanged.
+- **Replay** (`scripts/audit/p1/hedging_policy_replay.py`, read-only, 2,942 active funds): switch-OFF equivalence PASS, fixpoint PASS; 56 moves: 53 retractions
+  (32 -> Unhedged by the natural default, 21 -> NULL) and 3 name-marker additions (2 Unhedged -> Hedged, 1 NULL -> Hedged; EUR, asset currency NULL, none held).
+  All 15 EXPOSED retracted. Retracted against the NAV audit: 15 EXPOSED, 12 UNCERTAIN, 1 NOT TESTABLE, 11 USD classes (no KPI effect: a USD class always
+  counts as USD), 14 NOT EXPOSED: 7 with EUR assets (Nordea European HY x3, Invesco Pan European High Income x4: no exposure either way) and **7 with no
+  signal in any document** (`IE00BYV1RN13`, `IE00BZ090894`, `LU1112750929`, `LU1191877965`, `LU2034656020`, `LU1823601049`, `LU1992162443`). Rows stored
+  Unhedged (44) or NULL (55) with a characterizer-only signal: 0 changed. Held: `IE00B7KXQ091` (Janus USD class, PRODUCTION and newest DRAFT): Hedged -> NULL,
+  KPI unchanged. PRODUCTION 30.0 % non-EUR (USD 24.5 %, GBP 5.5 %), unknown 54.5 %; newest DRAFT 30.0 %, unknown 55.5 %: unchanged by the fix.
 
-## 2. Rules
-- `python scripts/gov/repo/preflight_check.py` first; WSL keepalive before database work; leave `SKILL.md` alone; interpreter `C:\Users\jacor\.conda\envs\des\python.exe`.
-- Read `proyecto1/AGENTS.md`, `doc/reglas/MODELO_SEMANTICO.md` (Hedging_Policy, Asset_Currency) and the `crossValidateFundAttribute` skill (its bug classes:
-  hedge-target confusion, permissive / secondary language, negation). Generic text signals only (P#5): no ISIN or fund name in code.
-- R-2: classifier, INTER rules, then FORCE_REFRESH of the affected funds (owner's order). R-6: bounded window around the keyword. R-8: AST after every edit.
-- Measure before deciding: the old-vs-new replay (memory `reference_old_vs_new_replay_and_inmemory_audit_20261113`), read-only, whole universe.
-- Tests on the 40-ISIN sample only for any pipeline run. No live write, switch flip, P1 pass or promotion without the owner's order.
-- Every backlog write: `FONDOS_ACTOR=agent:claude-opus-5-5`. Commit trailer `Refs: FND-0325` in the last paragraph with Co-Authored-By. A collision pair from the
-  commit gate: decide it yourself (`agent_adjudicate_overlap`).
-- One full receipt at the end (`delivery_attest.py --scope full`, background, about 20 min); a failure: check whether it predates the change first.
-- Scheduled tasks run the working tree (09:00 draft, 20:00 refresh): no half-edited file at those times.
+## 2. Next (not started)
+- `Asset_Currency` from `silver.fund_factsheet_breakdown` (section `currency`: the portfolio mix before the class hedge; 447 of the 469 EUR Hedged classes have
+  one). The factsheet never writes `fund_master` today: a P1 rule plus the owner's agreement.
+- The factsheet own-row marker as a source that CREATES a Hedged value (today it only keeps one).
+- The 44 Unhedged + 55 NULL rows with a characterizer-only hedge signal.
+- A generic census: every COALESCE text attribute whose patterns were fixed for precision keeps its stale values the same way (one ticket if it outlives the package).
 
-## 3. Starter prompt
-```
-Read doc/backlog/HANDOFF_FND0325.md. Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
-This session: FND-0325 only. Read its description and logs and check its links (backlog_links.py --for FND-0325) before planning.
-Step 1 is read-only: find why the 15 EXPOSED classes are stored Hedged, with evidence from the code and their KIID text, and what the DB factsheet adds (asset currency; whether it carries the hedge); show me the root cause and the plan before editing.
-Fix in the P1 classifier only, generic signals, with tests and an old-vs-new replay over the whole universe. No live write, FORCE_REFRESH, P1 pass, switch flip or promotion without my order.
-One full receipt at the end; if it fails, check whether the failure predates the change before fixing anything.
-Stop after that and report. Replies in English, ultra-short, decision first.
-```
+## 3. Rules and state
+- Receipt of `05451c1`: FAIL, one test caused by it (a missing canned row set for the new query), fixed in the next commit; that commit's receipt is in the FND-0325 log.
+- Preflight first; WSL keepalive before database work; leave `SKILL.md` alone; interpreter `C:\Users\jacor\.conda\envs\des\python.exe`.
+- No live write, switch flip, P1 pass, FORCE_REFRESH or promotion without the owner's order. Backlog writes: `FONDOS_ACTOR=agent:claude-opus-5-5`.
+- Collision pairs of `05451c1` decided (adjudications 91-93, NONE: FND-0239, FND-0384, FND-0438).
