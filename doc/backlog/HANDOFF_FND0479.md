@@ -1,68 +1,45 @@
-# Handoff: Layer-3 macro multipliers (FND-0479)
+# Handoff: Layer-3 macro multipliers (FND-0479), Phase 1b
 
-One page, rewritten in place. Written 2026-12-05 for a fresh session. Paste the block below as the session's first message.
+One page, rewritten in place. Written 2026-12-05 at the end of Phase 1a for a fresh session. Paste the block below as the session's first message.
 
 ```
-Continue FND-0479 (Layer-3 macro multipliers): read-only audit and a two-phase plan, then STOP for the owner's approval.
+Continue FND-0479 (Layer-3 macro multipliers): Phase 1b = wire the within-nature macro legs into the scorer and the PIT, build the gate with its
+self-test, ONE full receipt. Everything ships OFF. Then STOP and give the owner the cmd.exe lines of the OFF run.
 
-STATE (verified 2026-12-05; re-verify, another session may have moved things)
-- FND-0479 is BLOCKED on FND-0402 (DEPENDS_ON link 832). FND-0402 S0-S5 are done and approved; S6 is held until FND-0438 (R6) clears;
-  CREDIT_QUALITY_FACTSHEET_ENABLED stays OFF. Do not touch FND-0402.
-- This session's work is read-only, so the block does not stop it. Any code, commit or backtest needs the owner to approve the plan AND lift the block.
-- The ticket text (backlog.backlog.scenario_description) carries the premise correction measured on 2026-12-05:
-  (a) beta_spread_hy is non-null for ~90% of funds (iterative VIF), not ~10%;
-  (b) the 0% trigger rate was a 15-40x unit mismatch: betas are fitted on monthly log returns against factors in percent units, while the retired
-      static thresholds (BETA_OIL_THRESHOLD 0.01, VIX_CRISIS_THRESHOLD 0.02, HY-spread cuts) were written for another scale.
-  The multipliers were retired on 2026-10-04. Their code and constants are GONE: compute_regime_multiplier keeps only a comment, and the old values
-  survive in proyecto3/src/pit_crisis_variants.py and in git history. "Restore" means re-adding, not re-tuning.
-  The retirement's PIT runs used the mis-scaled thresholds and must be redone.
-- Ticket logs 3498-3503. Log 3502: a document pointer with "Refs: FND-0479" once moved the ticket by mistake.
+STATE (verified 2026-12-05; re-verify: preflight first, another session may have moved things)
+- FND-0479 IN_PROGRESS (block lifted on owner order: link 832 REJECTED, event 837). Plan approved after four owner ruling rounds.
+- THE SPEC IS doc/decisiones/PREREG_FND-0479.md (committed 2d6374b, before any result). Read it first; it overrides anything else. Edits before the
+  tag prereg-fnd0479 go to its section 10 with a reason.
+- Phase 1a DONE (2d6374b): proyecto3/src/macro_legs.py (pure, 18 tests), shared/config.py MACRO_LEGS* (all OFF; NOT in scorer_params.yaml, frozen
+  for FND-0299), scripts/audit/p3/macro_legs_feasibility.py (6 tests), sentinels synced.
+- A2 PASSED for both families (log 3527): mean top-10 change crisis 26.1 %, inflation 31.0 % (threshold 5.0 %). Out: out/audit/fnd0479_macro/.
+  Expect the +5 pp turnover ceiling (criterion 5) to bind.
+- Audit and logs: 3522 (audit + ruling), 3527 (A2). Side ticket FND-0481 (energy_sensitivity_pct 100x, LOW) is not part of this work.
 
-STEP 1 - preflight and context (read-only)
-- C:\Users\jacor\.conda\envs\des\python.exe scripts/gov/repo/preflight_check.py --mine
-  Never edit, stage or test over another session's files (.claude/settings.local.json, SKILL.md).
-- Read: AGENTS.md, proyecto3/AGENTS.md (Layer 3 section), doc/backlog/HANDOFF_CREDIT_QUALITY.md ("Next package" section),
-  doc/reglas/NORMAS_SQL_TOKENS.md (before any query).
-- Read the code: proyecto3/src/fund_scorer.py::compute_regime_multiplier and its callers; shared/config.py (macro, VIF and regime constants);
-  proyecto3/src/pit_macro.py, pit_run.py (macro_variant), pit_crisis_variants.py; scripts/launch/p3_pit_backtest.py (--macro-variant).
-- Find how P2 fits the betas: the factor units, the return frequency, the VIF and which factors Geography / Development_Status protect
-  (proyecto2/src/calculations/macro_sensitivity.py and proyecto2/AGENTS.md).
-- Backlog reads: table backlog.backlog (text in scenario_description), logs in backlog.backlog_logs (log_ts, comment).
-  Load .env with shared.config.load_env_file('.env'). Never print a DSN.
-
-STEP 2 - empirical audit (read-only, live gold.fund_metrics)
-- Verify the real column names first (information_schema). Scope as in the ticket: since_inception, real_flag = 0, in-universe funds.
-  Report the calc_version mix; metrics are on mixed versions until the owner's full P2 run.
-- For every macro beta (beta_oil, beta_vix, beta_spread_hy, beta_rate_eu, and any other macro_* / beta_* column found) and macro_r2, per Fund_Nature:
-  coverage (n, non-null %), p1 / p5 / p25 / p50 / p75 / p95 / p99, min / max, the same for |beta|, and the share of |beta| above each retired static
-  threshold (to quantify the mismatch).
-- Within each nature, compare Geography_Source = 'default' against evidenced sources (the FND-0442 question): |beta| median, IQR and coverage,
-  with group sizes. Say when n is too small to conclude.
-- Aggregates only; any sample <= 50 rows, ordered. Put the full tables under out/audit/fnd0479_macro/.
-- Log ONE summary on FND-0479 through shared.backlog_client.append_log, with FONDOS_ACTOR=agent:claude-opus-5-5 set explicitly.
-
-STEP 3 - plan (present it, do not build it)
-- Phase 1, scale and intra-nature calibration: replace the static thresholds with cross-sectional quantiles or z-scores computed strictly within each
-  Fund_Nature (RF Corto / RF Flexible never compared with equity), behind a new kill switch that ships OFF.
-  State: the statistic (quantile vs robust z on median/MAD), minimum n per nature and the fallback below it, how the cut-offs are kept point-in-time
-  (computed at each PIT date from data available then, never from the whole series: see the 11-29 PIT look-ahead lesson), the multiplier shape and
-  cap, and the tests (R-7).
-- Phase 2, PIT empirical gate: p3_pit_backtest.py with the PIT macro path (--macro-variant), ON vs OFF, focused on Crisis_Financiera and the
-  inflation regimes. Metrics: ranking change (rank correlation, top-N turnover), net return after costs, and how often the 15% max drawdown is
-  breached. Name the pass/fail criteria the owner must fix, and the out-of-sample requirement (FND-0193 SIMPLIFY, FND-0299 checkpoints).
-  Full-universe PIT runs are owner-run; give the exact cmd.exe lines.
-- List the calibration parameters the owner must rule on (quantile level or z cut per leg, minimum n, multiplier size and cap, gate thresholds).
-  Do not choose values for the owner.
-- Flag any recurring manual step with [CARGA MANUAL] and propose its automation (D-0).
-
-STEP 4 - gate
-- STOP after the audit log and the plan. No code edits, no commits, no backtests, no switch flips, until the owner approves the plan and rules on
-  the parameters.
+PHASE 1b (PREREG sections 5-6)
+1. Scorer: in fund_scorer.score_funds_from_df, when MACRO_LEGS_CALIBRATED_ENABLED, compute macro_legs.macro_leg_multipliers(df, regime,
+   families=MACRO_LEGS_ACTIVE_FAMILIES) once per call (the frame of ONE date) and multiply score_final; record the per-leg factors in mult_detail.
+   MACRO_LEGS_SHADOW_ENABLED: only a macro_mult_shadow key in score_detail (selection untouched; never read the R6 forward-shadow fields).
+   Load the four betas and vol_ann (since_inception) in scoring_metric_requests ONLY when a switch is ON: OFF must stay byte-identical (golden test).
+2. PIT: the per-date frame must carry the pit_macro betas (variant iterative_hy) and the PIT vol_ann; add --macro-legs on|off and
+   --macro-families crisis|inflation|crisis,inflation to scripts/launch/p3_pit_backtest.py (CLI, not config, so OFF and ON share one code state);
+   both go into the score cache key (pit_run) and manifest.json, with code_hash (proyecto3/src/**/*.py + shared/config.py, information only) and
+   the clean-tree record (proyecto1/ proyecto2/ proyecto3/ shared/ scripts/ db/; ignore .claude/, root *.md, doc/).
+   Bit-exact PIT test: rows after t never change the multipliers at t.
+3. Gate: scripts/audit/p3/macro_legs_gate.py --off DIR --on DIR [--family crisis|inflation|combined]: criteria 1-5 and the placebo exactly as in
+   PREREG section 6 (one fund mapping per Fund_Nature fixed across dates, 1,000 permutations, p95, Holm across tested families), DSR with the
+   pit_trial_ledger trial count, parity (git diff OFF..ON only doc/, clean tree), INCOMPLETE rules, reported metrics. Self-test first: a synthetic
+   harness where a planted effect passes and the null false-pass rate is <= alpha.
+4. P#11: pit_crisis_variants.signal's residualisation may call macro_legs (keep its MIN_GROUP=8 behaviour and tests).
+5. Tests R-7, AST, policy scanners (shared.delivery_receipt.POLICY_TESTS) after the last edit, sync_agents_md --check, then commits with
+   "Refs: FND-0479" in the last paragraph with Co-Authored-By; ONE full receipt in the background on the last commit
+   (python scripts/gov/delivery/delivery_attest.py --scope full).
+6. Agent may run the 40-ISIN PIT sample OFF and ON (--sample-per-nature 4) as a smoke test. Full-universe runs are the owner's: give him
+   PREREG section 5 step 2 as a cmd.exe line, then the rule-2 re-check and the tag, then the ON lines.
 
 STANDING ORDERS
-- Never cite FND-0225 or FND-0224 in Refs:/Closes: or in backlog links; mention them as plain text only. Do not cite FND-0479 in a Refs: trailer
-  before the owner lifts its block.
-- No live writes to fund data; backlog logs through shared.backlog_client only. Pipeline runs that write go only on the 40-ISIN sample.
-- Python: C:\Users\jacor\.conda\envs\des\python.exe. AST check after every Python edit; policy scanners before every commit.
-- Reports: English, ultra-short, lead with the decision needed, what is running and the ETA.
+- Never cite FND-0225 or FND-0224 in Refs:/Closes: or links (plain text only). No switch flip without an owner order. No live writes to fund data.
+- Backlog writes only through shared.backlog_client with FONDOS_ACTOR=agent:claude-opus-5-5 set explicitly.
+- Never edit, stage or test over another session's files (today .claude/settings.local.json, SKILL.md).
+- Python: C:\Users\jacor\.conda\envs\des\python.exe. Reports: English, ultra-short, lead with the decision needed, what runs, the ETA.
 ```
