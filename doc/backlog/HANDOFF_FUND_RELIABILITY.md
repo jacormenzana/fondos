@@ -1,4 +1,4 @@
-# Handoff: fund-system reliability, state of 2026-12-04 late night
+# Handoff: fund-system reliability, state of 2026-12-05 morning
 
 Rewrite this page in place, never amend it.
 
@@ -7,8 +7,10 @@ Rewrite this page in place, never amend it.
 
 | # | Work | Why now | Done when |
 |---|---|---|---|
-| 1 | **B3 leftover**: the report / PIT stops evaluating windows ending after today | small | test |
-| January | B5 (FND-0471 audit), B6, B7, B7b | plan calendar | see the plan |
+| 1 (January) | B5 (FND-0471 audit), B6, B7, B7b | plan calendar | see the plan |
+
+Done on 12-05: **B3 leftover** (`b1e34a0`): `pit_backtest.forward_returns` never evaluates a window ending on a month-end not reached yet, whatever the caller (the Case 3 cut was in `run_pit` only). Plan B3 complete; FND-0448 still closes on its first OK refresh row.
+**FND-0325 audit** (`cdbcce1`, read-only, owner order 12-04): of the 469 in-universe EUR classes stored `Hedged`, 15 EXPOSED (same 15 at 60 and 120 months), 338 not, 107 UNCERTAIN, 9 not testable; none in PRODUCTION or the newest DRAFT (2 in unpromoted 10-18 DRAFTs). Record: `doc/audit/AUDIT_B4_FX_SURVIVORSHIP.md` finding 1. The fix (P1 `Hedging_Policy`) is not started.
 
 Done on 12-04: **FND-0472 phase a1** (`54004c2`) and **FND-0477** (`f4e599e`), both CLOSED (`R2026.12-P3-PERSIST-FLOOR`). FND-0478 (stale auto_publish alert) CLOSED DUPLICATED of FND-0477.
 **Plan B4** done 12-04 (read-only): `doc/audit/AUDIT_B4_FX_SURVIVORSHIP.md`. No FX conversion error; rate age and ECB series PASS; first confirmed case on FND-0325 (4 EUR classes counted as not exposed).
@@ -16,7 +18,7 @@ Done on 12-04: **FND-0472 phase a1** (`54004c2`) and **FND-0477** (`f4e599e`), b
 **FND-0415** delivered `b1ac12f`: `_write_metric_alerts` deletes, in the upsert's transaction, an evaluated fund's alert rows the run did not produce (owner 12-04: no switch, low-peer windows purged too). Full receipt `b1ac12f` PASS 8862/0, published; condition 245 = `tests_pass` on that sha. CLOSED by the owner 12-04 22:31 (`R2026.12-P2-ALERT-PRUNE`). The 7,258 legacy `roll_*` rows go on the next full P2 run (6 funds not evaluated keep theirs).
 
 Plan (approved 11-29, do not edit): `C:\Users\jacor\.claude\plans\pasted-content-id-b76d-execut-snappy-rocket-of-5dba3cec-2579-48f1-be6b-d116f47f7d33.md`
-(backup `out/audit/fnd0469/PLAN_APPROVED_BACKUP.md`). Its repo edit lock and selection freeze were lifted by owner overrides (FND-0438 logs 3241, 3243). Sections A, B1, B2 and B3 are delivered.
+(backup `out/audit/fnd0469/PLAN_APPROVED_BACKUP.md`). Its repo edit lock and selection freeze were lifted by owner overrides (FND-0438 logs 3241, 3243). Sections A, B1, B2, B3 and B4 are delivered.
 
 Still from the plan, inside the package shown: backtest as a stored versioned artifact (B7), warn at promotion when the scenario has no report (B7),
 inventory of point-in-time calculations with a truncation test (B5), delete legacy `Backtester.run()` (after R6).
@@ -52,8 +54,8 @@ Limit accepted: nothing alerts while the PC is off or a task never starts.
 ## 3. Open with the owner
 | # | Item |
 |---|---|
-| 1 | FND-0325 has a confirmed case: raise its priority? (the 30 % non-EUR budget is a hard gate and does not count those classes; none held today) |
-| 2 | Sleep test, night of 12-04: `proyecto3/log/log_P3_monthlyDraft_20261205_*.log` must start about 09:00 (later = the PC did not wake) |
+| 1 | FND-0325 priority HIGH (owner order 12-04): agents are refused; the owner runs `update_attributes('FND-0325', priority='HIGH')` as `human:jacor`. Then: order the P1 `Hedging_Policy` fix for the 15 EXPOSED? |
+| 2 | Sleep test of 12-04 NOT valid: Windows logged an unexpected shutdown at 23:30:42 and booted 12-05 09:31; the draft task caught up at 09:37 (RC 0). Repeat it: sleep, not power-off |
 | 3 | Did the 12-04 "Fondos TEST" message box appear? A box from a scheduled run has never been seen (it only shows when something is overdue) |
 | 4 | 12-04 cycle: report written 14:43, end line 16:29, no work logged between. Cause unverified (a click in the cmd window pausing it is one possibility) |
 | 5 | 12-04 telemetry `STEP_SLOW`: P2_DISCOVER 5371 s, P2_CALC 7425 s (3646 funds recalculated). That the baseline comes from cached runs is unverified; no ticket |
@@ -97,7 +99,7 @@ Audit: `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`. Persistence evidence
 ```
 Read doc/backlog/HANDOFF_FUND_RELIABILITY.md. Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
 First tell me: the sleep test result (section 3, item 2).
-This session: work item 1 only (B3 leftover). Read its ticket logs and check links before planning; show me the plan before editing.
+This session: work item 1 only (B5). Read its ticket logs and check links before planning; show me the plan before editing.
 Repo edits are allowed, but leave no half-edited file when a monthly task runs. Do not read the shadow comparison fields. No live write, switch flip or promotion without my order.
 One full receipt at the end; if it fails, check whether the failure predates the change before fixing anything.
 Stop after that item and report. Replies in English, ultra-short, decision first.
