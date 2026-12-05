@@ -115,7 +115,8 @@ def candidates_by_sub(scores_t: pd.DataFrame, attrs: pd.DataFrame, fx_exposed: "
 
 def build_weights(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.DataFrame, at: pd.DatetimeIndex,
                   constraints=DEFAULT_CONSTRAINTS, use_incumbents: bool = False, rebalance_every: int = 1,
-                  phase: int = 0, regime_trigger=False, fx_exposed: "pd.Series | None" = None) -> "tuple[pd.DataFrame, pd.Series]":
+                  phase: int = 0, regime_trigger=False, fx_exposed: "pd.Series | None" = None,
+                  sub_out: "dict | None" = None) -> "tuple[pd.DataFrame, pd.Series]":
     """Master weights per date: (W [dates x isin], cash [dates]). regime_hist has weight_defensive/balanced/dynamic
     (the lagged classifier's classify_historical()); dates without scores or regime row give an empty portfolio.
 
@@ -135,12 +136,16 @@ def build_weights(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.Dat
 
     fx_exposed (bool Series by isin): the currency-exposure flags of the funds. When supplied, the portfolio is built under the SAME
     construction constraint as the live builder (score_candidates.exposure_constrained: exposed weight of every sub-portfolio <=
-    MAX_NON_EUR_UNHEDGED_WEIGHT), so the backtest evaluates the model that production runs. None = unconstrained (previous behaviour)."""
+    MAX_NON_EUR_UNHEDGED_WEIGHT), so the backtest evaluates the model that production runs. None = unconstrained (previous behaviour).
+
+    sub_out (FND-0479 gate, criterion 5): a dict that receives {date: {sub-portfolio: {isin: INTERNAL weight}}} (the selection before the blend;
+    {} for an empty month, the held one between rebalances). None = nothing is kept; W and cash are the same either way."""
     if fx_exposed is not None:
         constraints = exposure_constrained(constraints)
     rows, cash = {}, {}
     incumbents: dict = {}
     held_master, held_cash, held_regime = None, np.nan, None
+    held_sub: dict = {}
     hist = regime_hist.sort_index()
     by_date = dict(tuple(scores.groupby("as_of"))) if len(scores) else {}
     for i, t in enumerate(at):
@@ -149,6 +154,8 @@ def build_weights(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.Dat
             rows[t], cash[t] = {}, np.nan
             incumbents = {}
             held_master, held_cash, held_regime = None, np.nan, None
+            if sub_out is not None:
+                sub_out[t], held_sub = {}, {}
             continue
         h = hist.iloc[pos]
         changed = bool(regime_trigger) and held_regime is not None and h["regime"] != held_regime
@@ -156,6 +163,8 @@ def build_weights(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.Dat
             changed = h["regime"] in regime_trigger or held_regime in regime_trigger
         if rebalance_every > 1 and held_master is not None and (i - phase) % rebalance_every != 0 and not changed:
             rows[t], cash[t] = held_master, held_cash                  # between rebalances: hold
+            if sub_out is not None:
+                sub_out[t] = held_sub
             continue
         sub_w = dict(zip(SUB_NAMES, (h["weight_defensive"], h["weight_balanced"], h["weight_dynamic"])))
         selection = select_and_weight(candidates_by_sub(by_date[t], attrs, fx_exposed), sub_w, constraints,
@@ -163,6 +172,9 @@ def build_weights(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.Dat
         if use_incumbents:
             incumbents = {sub: frozenset(df["isin"]) for sub, df in selection.items() if not df.empty}
         master = _blend_to_master(selection, sub_w)
+        if sub_out is not None:
+            held_sub = {sub: dict(zip(df["isin"], df["weight"].astype(float))) for sub, df in selection.items() if not df.empty} if master else {}
+            sub_out[t] = held_sub
         rows[t], cash[t] = master, (cash_weight(master) if master else np.nan)
         held_master, held_cash, held_regime = (master, cash[t], h["regime"]) if master else (None, np.nan, None)
     W = pd.DataFrame.from_dict(rows, orient="index").reindex(at)
