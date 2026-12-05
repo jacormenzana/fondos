@@ -431,7 +431,7 @@ def reported(off: dict, on: dict, family: str, dsr: bool = True) -> dict:
 
     out = {"flag_churn_by_leg": churn, "active_month_share_by_leg_and_nature": coverage,
            "worst_2008_2009_drawdown": {"off": worst(off), "on": worst(on)},
-           "baseline": {k: off["manifest"].get(k) for k in ("git_sha_full", "git_commit", "code_hash", "scorer_config_hash", "cache_code_version")}}
+           "baseline": {k: off["manifest"].get(k) for k in ("git_sha_full", "git_commit", "code_hash", "scorer_cfg", "cache_code_version")}}
     if not dsr:
         return out
     try:

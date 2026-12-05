@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 FND-0479 Phase 1b: the PIT CLI's macro-leg options (--macro-legs, --macro-families) and the manifest fields the gate reads (macro_legs,
-git_sha_full, code_hash, clean_tree, scorer_config_hash). The Backtester is the stub of test_p3_pit_backtest_cli; git is stubbed. No DB (R-7).
+git_sha_full, code_hash, clean_tree, scorer_cfg = the scorer parameters hash). The Backtester is the stub of test_p3_pit_backtest_cli; git is stubbed. No DB (R-7).
 
     python -m pytest proyecto3/tests/test_macro_legs_cli_fnd0479.py -q
 """
@@ -50,7 +50,7 @@ def test_default_follows_the_switch_and_records_it(env):
     m = _manifest(out)
     assert m["macro_legs"] == {"cli": None, "enabled": False, "families": None, "signature": None}
     assert m["clean_tree"]["clean"] is True and m["clean_tree"]["paths"] == list(cli.CLEAN_TREE_PATHS)
-    assert len(m["code_hash"]) == 64 and m["git_sha_full"] == "f" * 40 and m["scorer_config_hash"]
+    assert len(m["code_hash"]) == 64 and m["git_sha_full"] == "f" * 40 and m["scorer_cfg"]
     assert m["cache_keys"] == {}                                               # the stub run has none; a real run records risk / macro / score
 
 

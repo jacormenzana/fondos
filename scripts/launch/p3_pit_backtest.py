@@ -221,7 +221,7 @@ WRONG_DOC_NOTICE = ("P3_WRONG_DOC_EXCLUSION_ENABLED is ON: funds whose KIID_Stat
                     "(the status has no history; same documented look-ahead as every static attribute of the PIT universe, FND-0323)")
 
 
-def _scorer_config_hash() -> "str | None":
+def _scorer_cfg() -> "str | None":
     try:
         from proyecto3.src.scorer_config import SCORER_CONFIG_HASH
         return SCORER_CONFIG_HASH
@@ -358,7 +358,7 @@ def main(argv=None, conn=None) -> int:
 
     manifest = {
         "started": stamp, "elapsed_seconds": round(elapsed, 1), "git_commit": _git_commit(), "git_sha_full": git_sha_full(), "scope": scope,
-        "macro_legs": legs, "code_hash": code_hash(), "clean_tree": clean_tree_record(), "scorer_config_hash": _scorer_config_hash(),   # FND-0479
+        "macro_legs": legs, "code_hash": code_hash(), "clean_tree": clean_tree_record(), "scorer_cfg": _scorer_cfg(),   # FND-0479
         "cache_keys": dict(getattr(bt.last_pit_run, "cache_keys", None) or {}),     # FND-0479: which cached risk / macro panels this run used
         "n_isins_requested": None if isins is None else len(isins), "n_funds_with_nav": int(n_universe),
         "args": vars(args), "p2_bundle_flags": flag_state, "cache_code_version": CODE_VERSION,
