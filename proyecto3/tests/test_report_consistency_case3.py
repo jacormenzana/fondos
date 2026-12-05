@@ -148,6 +148,23 @@ def test_a_month_end_not_reached_yet_is_not_a_close():
     assert pb.drop_unreached_months(nav, "2026-12-01").equals(nav)                  # a no-op once the month has ended
 
 
+def test_the_engine_never_evaluates_a_window_ending_on_an_unreached_month_end():
+    """Plan B3: the cut is in forward_returns itself, so a caller that loads the panel without drop_unreached_months
+    (pit_oos's reload, an audit script) cannot evaluate a window on an open month."""
+    idx = pd.date_range("2025-01-31", "2026-11-30", freq=ME)
+    nav = pd.DataFrame({"A": np.linspace(100, 120, len(idx)), "B": np.linspace(50, 55, len(idx))}, index=idx)
+    at = pd.DatetimeIndex([pd.Timestamp("2025-10-31"), pd.Timestamp("2025-11-30"), pd.Timestamp("2026-10-31")])
+    on_29 = pb.forward_returns(nav, at, 12, 45, as_of="2026-11-29")              # uncut panel, November still open
+    assert on_29.loc[pd.Timestamp("2025-10-31")].notna().all()                   # ends 10-31: reached, evaluated
+    assert on_29.loc[pd.Timestamp("2025-11-30")].isna().all()                    # ends 11-30: not reached
+    assert pb.forward_returns(nav, at, 1, 45, as_of="2026-11-29").loc[pd.Timestamp("2026-10-31")].isna().all()
+    on_1 = pb.forward_returns(nav, at, 12, 45, as_of="2026-12-01")               # November closed: same as before the rule
+    assert on_1.loc[pd.Timestamp("2025-11-30")].notna().all()
+    assert on_1.equals(pb.forward_returns(nav, at, 12, 45, as_of="2030-01-31"))  # later dates change nothing already evaluable
+    t = pd.DatetimeIndex([pd.Timestamp("2025-10-31")])
+    assert pb.forward_returns(nav, t, 12, 45).equals(pb.forward_returns(nav, t, 12, 45, as_of="2026-12-05"))   # default = today
+
+
 def test_the_point_in_time_run_cuts_the_nav_panel_before_anything_reads_it():
     src = Path(sys.modules["proyecto3.src.backtesting"].__file__).read_text(encoding="utf-8")
     body = src[src.index("def run_pit("):]

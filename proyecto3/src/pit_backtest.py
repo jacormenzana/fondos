@@ -192,15 +192,17 @@ def cash_index(rate: "pd.DataFrame | None", months: pd.DatetimeIndex) -> pd.Seri
     return pd.Series(np.concatenate([[1.0], np.cumprod(factors)]), index=months)
 
 
-def forward_returns(nav: pd.DataFrame, at: pd.DatetimeIndex, months: int, max_stale_days: int) -> pd.DataFrame:
+def forward_returns(nav: pd.DataFrame, at: pd.DatetimeIndex, months: int, max_stale_days: int, as_of=None) -> pd.DataFrame:
     """Simple return of every fund from t to t+months (month-end grid): NAV as-of t and as-of t+months, each
     not older than max_stale_days (so a window running past the data is NaN once the last NAV is that old);
     NaN when either end is unusable. A window whose END lies after the last month the data fully covers
     (last_complete_month_end) is NaN too: without this, the as-of rule would let a window that ends in the
     future use the last NAV as its end and silently evaluate a SHORTER period as if it were complete (FND-0204).
+    So is a window whose END is a month-end not reached at `as_of` (default today; plan B3): a NAV labelled with
+    an open month's end is not a close, whichever caller loaded the panel (Case 3 cut it in run_pit only).
     Shape (dates x funds)."""
     ends = pd.DatetimeIndex([t + pd.offsets.MonthEnd(months) for t in at])
-    data_end = last_complete_month_end(nav.index.max())
+    data_end = min(last_complete_month_end(nav.index.max()), reached_month_end(as_of))
     start, _ = asof_snapshot(nav, at, max_stale_days)
     end, _ = asof_snapshot(nav, ends, max_stale_days)
     s = start.to_numpy()
