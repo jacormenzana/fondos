@@ -242,6 +242,35 @@ ROLLING_PCTILE_P3_ENABLED: bool = False
 # since_inception, so the old read returned nothing. rolling_3y matches the slope signals read next to them.
 ROLLING_PCTILE_HORIZON: str = "rolling_3y"
 
+# FND-0479 (owner ruling 2026-12-05; spec doc/decisiones/PREREG_FND-0479.md): the Layer-3 macro multipliers, re-added with cut-offs computed at each scoring
+# date strictly WITHIN each Fund_Nature (proyecto3/src/macro_legs.py, one implementation for the live scorer and the PIT). The retired static thresholds
+# (2026-10-04) were 7-118x off the scale of the stored betas (monthly log returns against factors in percent units) and never fired. Not the data-freshness
+# "macro legs" of P3_MACRO_LEG_CHECK_ENABLED. MACRO_LEGS_CALIBRATED_ENABLED is the master switch that moves the score; only the families in
+# MACRO_LEGS_ACTIVE_FAMILIES act (crisis = HY + VIX legs, inflation = oil + rate legs); a family left out gives 1.0. MACRO_LEGS_SHADOW_ENABLED only records the
+# would-be multiplier in fund_scores.score_detail (passive monitoring; never reads the R6 forward-shadow fields). Both ship OFF: the flips are owner orders
+# after the PIT gate (PASS per family). Rollback = False. The parameters live here, NOT in proyecto3/config/scorer_params.yaml (sha256 frozen for FND-0299).
+MACRO_LEGS_CALIBRATED_ENABLED: bool = False
+MACRO_LEGS_SHADOW_ENABLED: bool = False
+MACRO_LEGS_ACTIVE_FAMILIES: tuple = ("crisis", "inflation")
+MACRO_LEGS_MIN_FAMILIES: int = 20                  # non-null signals, counted as fund families, per (date, Fund_Nature); below it the leg is 1.0 for that nature
+MACRO_LEGS_PRODUCT_CAP: tuple = (0.70, 1.25)       # bounds of the product of the macro legs of one fund
+# One row per leg: family, signal, tail ("low" = at or below the quantile, "high" = at or above), quantile, multiplier, regimes where it acts, natures where it is neutral.
+# beta_vix_resid = beta_vix minus its within-pool linear fit on vol_ann (the base score already sees volatility). HY sign from the regressor convention only:
+# spread_hy is the ICE BofA HY OAS LEVEL in percent (+ = wider), so a low beta loses in wide-spread months. Mixtos VIX neutral until FND-0442 (default
+# Geography doubles its low tail).
+MACRO_LEGS: dict = {
+    "hy_malus":   {"family": "crisis",    "signal": "beta_spread_hy", "tail": "low",  "q": 0.20, "mult": 0.80,
+                   "regimes": ("Crisis_Financiera",), "neutral_natures": ()},
+    "hy_bonus":   {"family": "crisis",    "signal": "beta_spread_hy", "tail": "high", "q": 0.80, "mult": 1.15,
+                   "regimes": ("Crisis_Financiera",), "neutral_natures": ()},
+    "vix_malus":  {"family": "crisis",    "signal": "beta_vix_resid", "tail": "low",  "q": 0.20, "mult": 0.80,
+                   "regimes": ("Crisis_Financiera",), "neutral_natures": ("Mixtos",)},
+    "oil_bonus":  {"family": "inflation", "signal": "beta_oil",       "tail": "high", "q": 0.80, "mult": 1.15,
+                   "regimes": ("Shock_Energetico", "Estanflacion", "Recalentamiento"), "neutral_natures": ()},
+    "rate_malus": {"family": "inflation", "signal": "beta_rate_eu",   "tail": "low",  "q": 0.20, "mult": 0.85,
+                   "regimes": ("Recalentamiento_Tardio", "Shock_Energetico", "Estanflacion"), "neutral_natures": ()},
+}
+
 # Kill-switch P3 optimization plan Phase 2c (2026-09-18): activa la carga
 # automática de la cartera del escenario anterior en PortfolioBuilder.build()
 # cuando no se pasa previous_portfolio explícitamente, habilitando el bonus

@@ -18,6 +18,7 @@ Loaded by Claude Code the first time a file under `proyecto3/` is read (`proyect
 | `fee_penalty_shadow.py` | `proyecto3/src` |
 | `fund_scorer.py` | `proyecto3/src` |
 | `hysteresis_shadow.py` | `proyecto3/src` |
+| `macro_legs.py` | `proyecto3/src` |
 | `monthly_report.py` | `proyecto3/src` |
 | `pit_backtest.py` | `proyecto3/src` |
 | `pit_baselines.py` | `proyecto3/src` |
@@ -96,7 +97,7 @@ Sub-portfolio keys in code and YAML are spelled `Dinamica` (no accent); the tabl
 | capture_ratio | 5% | 10% | 15% |
 | momentum_rank | 5% | 10% | 10% |
 
-**Layer 3 – Structural multipliers: NEUTRAL since the FND-0193 SIMPLIFY verdict (2026-10-19).** Every `MULT_*` in `proyecto3/config/scorer_params.yaml` is 1.0, so the final score is the base score: removing the layer changed the out-of-sample Sharpe by −0.0003 (90 % CI −0.058..+0.058) with the same drawdown (`doc/decisiones/SIMPLIFY_RUNBOOK_FND-0193.md`; the previous values — FX ×0.80, alpha ×1.15, empirical regime-return and crisis-stress multipliers — are in the file's previous commit; the code paths go after two stable cycles). Do not re-enable a multiplier without new out-of-sample evidence (FND-0299 checkpoints). The macro multipliers (beta_oil, beta_rate_eu, macro_r2, crisis beta_spread_hy / beta_vix) were **retired 2026-10-04** (FND-0225): the oil / VIX / HY legs never fired in production (threshold scale and sign), and the full-universe PIT backtests showed no robust benefit beyond one episode (2008-09). The scorer no longer reads the macro betas; P2 still computes them. Do not reintroduce without out-of-sample validation (FND-0193).
+**Layer 3 – Structural multipliers: NEUTRAL since the FND-0193 SIMPLIFY verdict (2026-10-19).** Every `MULT_*` in `proyecto3/config/scorer_params.yaml` is 1.0, so the final score is the base score: removing the layer changed the out-of-sample Sharpe by −0.0003 (90 % CI −0.058..+0.058) with the same drawdown (`doc/decisiones/SIMPLIFY_RUNBOOK_FND-0193.md`; the previous values — FX ×0.80, alpha ×1.15, empirical regime-return and crisis-stress multipliers — are in the file's previous commit; the code paths go after two stable cycles). Do not re-enable a multiplier without new out-of-sample evidence (FND-0299 checkpoints). The macro multipliers (beta_oil, beta_rate_eu, macro_r2, crisis beta_spread_hy / beta_vix) were **retired 2026-10-04** (FND-0225): the oil / VIX / HY legs never fired in production (threshold scale and sign), and the full-universe PIT backtests showed no robust benefit beyond one episode (2008-09). The scorer no longer reads the macro betas; P2 still computes them. Do not reintroduce without out-of-sample validation (FND-0193). **FND-0479 (2026-12-05):** the retirement's thresholds were 7-118x off the betas' scale (monthly log returns against factors in percent units), so its PIT runs did not test the design. The legs are being re-added as cut-offs computed per scoring date WITHIN each Fund_Nature (`proyecto3/src/macro_legs.py`; families crisis = HY + VIX, inflation = oil + rate; r2 dropped), all behind `MACRO_LEGS_CALIBRATED_ENABLED` (OFF) and not wired into the scorer yet; the experiment, its gate and its frozen parameters are `doc/decisiones/PREREG_FND-0479.md`.
 
 ### Portfolio construction constraints
 
