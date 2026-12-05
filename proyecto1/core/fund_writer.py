@@ -549,6 +549,15 @@ def upsert_fund_master(conn: "psycopg.Connection",
     # valor explicito, asi que la flag NUNCA se escribe. El par de numeros si (la marca _fee_pairs_resolved la pone el pipeline).
     spec = [row for row in spec if row[0] != "Fee_Known_Flag"]
 
+    # FND-0402 S4: Credit_Quality_Source travels with Credit_Quality -- both or neither. A pass that writes a value overwrites the source with the one of the same
+    # pass ('ow', so a stale source can never sit next to a new value); a pass with no value keeps both (COALESCE). Column absent (migration not applied yet):
+    # never named, one [NORM-022] warning (shared.credit_breakdown.source_column_present).
+    from shared.credit_breakdown import source_column_present
+    if source_column_present(conn):
+        _cq_has_value = record.get("Credit_Quality") is not None
+        _cq_key = getattr(_cu, "CQ_SOURCE_KEY", "_credit_quality_source")     # classify_utils.CQ_SOURCE_KEY (the import above may fail in odd entry points)
+        spec.append(("Credit_Quality_Source", record.get(_cq_key) if _cq_has_value else None, 'ow' if _cq_has_value else 'co'))
+
     insert_cols = [c for c, _v, _p in spec]
     # Postgres migration Phase 5c, 2026-09-20: the only dialect-specific piece of this whole
     # function. SQLite's UPSERT syntax (ON CONFLICT/DO UPDATE/excluded.col/COALESCE below) was

@@ -7891,6 +7891,75 @@ def resolve_credit_quality(value, source, *, nature, family=None, fund_name=None
     return value, source
 
 
+# ── FND-0402 plan v3.2 S3: the DB factsheet tier (behind CREDIT_QUALITY_FACTSHEET_ENABLED) ───────────────────────────────────────────────────
+CQ_DQ_RETAINED = "CQ_FACTSHEET_RETAINED"
+CQ_DQ_RETAINED_STALE = "CQ_FACTSHEET_RETAINED_STALE"
+CQ_DQ_APPLIED = "CQ_FACTSHEET"
+
+
+def _cq_months_old(d, today) -> Optional[int]:
+    """Whole calendar months between a `data_as_of` (the month the factsheet data refers to) and `today`; None when unknown."""
+    if d is None or today is None:
+        return None
+    return (today.year * 12 + today.month) - (d.year * 12 + d.month)
+
+
+def resolve_credit_quality_factsheet(value, source, *, nature, edition, stored_value=None, stored_source=None, today=None, params) -> tuple:
+    """(Credit_Quality, source, dq) after the factsheet tier, given the S1 pair of this pass (FND-0402 plan v3.2 S3). Pure.
+
+    `edition` = shared.credit_breakdown measures of the latest credit edition (None when there is none); `stored_value` / `stored_source` = what fund_master holds
+    (the hysteresis memory; the source is None before the S4 column exists); `dq` = None or a pipeline DQ tuple (check_code, dq_level, log_status, message).
+    Evaluation order (owner notes 2026-12-05):
+      1. structural: a nature without a threshold in params['t_hy'] (not_applicable / regulatory natures, and a fund whose nature left RF: never kept on an old
+         factsheet value) and a name / KIID High Yield mandate return the S1 pair unchanged;
+      2. retention guard: a stored ('factsheet') value with no usable edition (missing, invalid, rated share below the floor) is kept with a DQ WARN, and
+         evaluation stops (no silent revert); a name / KIID Mixed mandate still wins over a retained IG or Mixed;
+      3. rule 2: HY_rated >= T_hy -> High Yield; hysteresis: a stored ('High Yield', 'factsheet') stays while HY_rated >= T_hy - band (short circuit);
+      4. rule 3: IG when no HY / Mixed mandate AND HY_upper < T_ig AND rated share >= the cap AND data_as_of within the window; T_ig <= HY_rated < T_hy -> Mixed
+         (a name / KIID Mixed keeps its own source);
+      5. otherwise the S1 pair (source 'default' = IG not confirmed)."""
+    t_hy = params["t_hy"].get(nature)
+    if t_hy is None:
+        return value, source, None
+    if source in ("name", "kiid") and value == "High Yield":
+        return value, source, None
+    mandate_mixed = source in ("name", "kiid") and value == "Mixed"
+    usable = bool(edition) and bool(edition.get("valid")) and edition.get("HY_rated") is not None \
+        and (edition.get("rated_share") or 0.0) >= params["usable_min_rated_share"]
+
+    if stored_source == "factsheet" and stored_value and not usable:
+        if mandate_mixed and stored_value != "High Yield":
+            return value, source, None                     # the mandate is a higher layer: it wins over a retained IG / Mixed
+        why = "no credit edition" if not edition else (f"invalid edition ({edition.get('invalid_reason')})" if not edition.get("valid")
+                                                       else f"rated share {edition.get('rated_share') or 0:.0%} below the floor")
+        age = _cq_months_old(edition.get("data_as_of"), today) if edition else None
+        code = CQ_DQ_RETAINED_STALE if age is not None and age > params["retained_stale_months"] else CQ_DQ_RETAINED
+        return stored_value, "factsheet", (code, "WARN", "WARN", f"Credit_Quality '{stored_value}' (factsheet) retained: {why}")
+
+    if not usable:
+        return value, source, None
+    hy, hy_up, share = edition["HY_rated"], edition.get("HY_upper"), edition.get("rated_share") or 0.0
+
+    def applied(new_value, rule):
+        dq = None if new_value == value else (CQ_DQ_APPLIED, "INFERRED", "INFO",
+                                              f"Credit_Quality {value}->{new_value} ({rule}; factsheet HY {hy:.1%} of rated, data to {edition.get('data_as_of')})")
+        return new_value, "factsheet", dq
+
+    if hy >= t_hy:
+        return applied("High Yield", f"rule 2, T_hy {t_hy:.0%}")
+    if stored_value == "High Yield" and stored_source == "factsheet" and hy >= t_hy - params["band"]:
+        return applied("High Yield", f"hysteresis, exit below {t_hy - params['band']:.0%}")
+    age = _cq_months_old(edition.get("data_as_of"), today)
+    if (not mandate_mixed and hy_up is not None and hy_up < params["t_ig"] and share >= params["ig_min_rated_share"]
+            and age is not None and age <= params["ig_window_months"]):
+        return applied("Investment Grade", f"rule 3, HY_upper {hy_up:.1%} < {params['t_ig']:.0%}")
+    if params["t_ig"] <= hy < t_hy:
+        if mandate_mixed:
+            return value, source, None
+        return applied("Mixed", f"rule 3 mid-band {params['t_ig']:.0%}-{t_hy:.0%}")
+    return value, source, None
+
+
 def derive_liquidity_profile(name_l):
     """Frecuencia de contratación (dealing). UCITS retail (KIID) → Daily por norma
     (liquidez mínima reglamentaria; >95% diaria). Degradar solo con señal explícita."""

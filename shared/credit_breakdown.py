@@ -102,6 +102,46 @@ def load_latest(conn, isins: Optional[Iterable[str]] = None, *, min_weight: floa
     return out
 
 
+def factsheet_params() -> dict:
+    """The parameters of the S3 factsheet tier (classify_utils.resolve_credit_quality_factsheet), read by name from shared.config: one reading for the pipeline, the replay and the tests."""
+    from shared.config import (CQ_T_HY_BY_NATURE, CQ_HY_EXIT_BAND, CQ_T_IG, CQ_IG_MIN_RATED_SHARE, CQ_IG_WINDOW_MONTHS, CQ_USABLE_MIN_RATED_SHARE,
+                               CQ_RETAINED_STALE_MONTHS)
+    return {"t_hy": dict(CQ_T_HY_BY_NATURE), "band": float(CQ_HY_EXIT_BAND), "t_ig": float(CQ_T_IG), "ig_min_rated_share": float(CQ_IG_MIN_RATED_SHARE),
+            "ig_window_months": int(CQ_IG_WINDOW_MONTHS), "usable_min_rated_share": float(CQ_USABLE_MIN_RATED_SHARE), "retained_stale_months": int(CQ_RETAINED_STALE_MONTHS)}
+
+
+_Q_SOURCE_COLUMN = ("SELECT 1 FROM pg_attribute WHERE attrelid = 'silver.fund_master'::regclass AND attname = 'credit_quality_source' "
+                    "AND NOT attisdropped")
+_Q_STORED_PAIRS = "SELECT isin, credit_quality, credit_quality_source FROM silver.fund_master"
+_source_column_seen: dict = {}
+
+
+def source_column_present(conn) -> bool:
+    """Whether fund_master.credit_quality_source exists (FND-0402 S4, added by db/migrations/20261205_fund_master_credit_quality_source.sql, owner-applied).
+    Checked once per connection, in its own SAVEPOINT; absent -> one [NORM-022] warning per process and the column is never named."""
+    key = id(conn)
+    if key not in _source_column_seen:
+        from shared.db import fail_soft_block
+        try:
+            with fail_soft_block(conn):
+                _source_column_seen[key] = conn.execute(_Q_SOURCE_COLUMN).fetchone() is not None
+        except Exception:                                            # noqa: BLE001 -- unreadable catalog = absent (the writer then skips the column)
+            _source_column_seen[key] = False
+        if not _source_column_seen[key] and not _source_column_seen.get("warned"):
+            _source_column_seen["warned"] = True
+            import logging
+            logging.getLogger(__name__).warning("[NORM-022] fund_master.credit_quality_source absent: Credit_Quality_Source is not written until the owner applies "
+                                                "scripts/mig/fondos/migrate_fund_master_credit_quality_source.py --apply")
+    return _source_column_seen[key]
+
+
+def load_stored_pairs(conn) -> dict:
+    """{isin: (credit_quality, credit_quality_source)} from fund_master: the hysteresis / retention memory of the S3 tier. {} while the column is absent. One read-only query."""
+    if not source_column_present(conn):
+        return {}
+    return {r[0]: (r[1], r[2]) for r in conn.execute(_Q_STORED_PAIRS).fetchall()}
+
+
 def watch(conn, isins: Iterable[str]) -> list:
     """The S0b credit watch for the selected Defensiva funds `isins`, with the thresholds of `shared.config`. The read runs in its own SAVEPOINT (a failed query never aborts the caller's
     transaction) and re-raises: the caller prints an AVISO and carries on."""

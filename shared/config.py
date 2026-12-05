@@ -547,6 +547,21 @@ CQ_EDITION_MIN_WEIGHT_PCT: float = -10.0
 CQ_EDITION_SUM_MIN_PCT: float = 80.0
 CQ_EDITION_SUM_MAX_PCT: float = 110.0
 P3_CREDIT_WATCH_HY_RATED_MIN: float = 0.50
+# FND-0402 plan v3.2 S3: the DB factsheet tier of Credit_Quality (classify_utils.resolve_credit_quality_factsheet), RF Corto and RF Flexible only. Credit_Quality = effective credit-risk
+# exposure (owner decision 2026-12-05, FND-0402 log 3496): a name / KIID High Yield mandate prevails; factsheet HY_rated >= CQ_T_HY_BY_NATURE makes the fund High Yield (source 'factsheet',
+# hence ineligible for Defensiva); a fund made High Yield by the factsheet leaves it only below T_hy - CQ_HY_EXIT_BAND (hysteresis on the stored state); Investment Grade needs no HY / Mixed mandate
+# AND HY_upper < CQ_T_IG AND rated share >= CQ_IG_MIN_RATED_SHARE AND data_as_of within CQ_IG_WINDOW_MONTHS; T_ig <= HY_rated < T_hy -> Mixed. A usable edition is valid and has a rated share of
+# at least CQ_USABLE_MIN_RATED_SHARE; with none, a stored factsheet value is retained with DQ WARN CQ_FACTSHEET_RETAINED (CQ_FACTSHEET_RETAINED_STALE past CQ_RETAINED_STALE_MONTHS).
+# Values fixed by the owner on 2026-12-05 from the S2 tables (FND-0402 log 3515): T_hy RF Corto 0.40, RF Flexible 0.50, band 0.10, T_ig 0.15, rated share 0.80, window 6 months.
+# Ships OFF: production waits for FND-0438 (plan v3.2 S6: migration, flip, P1 pass by the owner). OFF = the S1 chain, unchanged (nothing read, nothing written). Rollback = False.
+CREDIT_QUALITY_FACTSHEET_ENABLED: bool = False
+CQ_T_HY_BY_NATURE: dict = {"Renta Fija Corto Plazo": 0.40, "Renta Fija Flexible": 0.50}
+CQ_HY_EXIT_BAND: float = 0.10
+CQ_T_IG: float = 0.15
+CQ_IG_MIN_RATED_SHARE: float = 0.80
+CQ_IG_WINDOW_MONTHS: int = 6
+CQ_USABLE_MIN_RATED_SHARE: float = 0.50
+CQ_RETAINED_STALE_MONTHS: int = 12
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last

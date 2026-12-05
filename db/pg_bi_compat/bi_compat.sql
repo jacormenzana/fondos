@@ -74,7 +74,8 @@ SELECT
        "geography_source" AS "Geography_Source",
        "investor_restriction" AS "Investor_Restriction",
        "kid_min_initial" AS "KID_Min_Initial",
-       "kid_min_ccy" AS "KID_Min_Ccy"
+       "kid_min_ccy" AS "KID_Min_Ccy",
+       "credit_quality_source" AS "Credit_Quality_Source"
 FROM   silver.fund_master;
 GRANT SELECT ON bi_compat.fund_master TO superset_ro;
 

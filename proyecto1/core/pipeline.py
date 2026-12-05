@@ -238,6 +238,7 @@ from core.classify_utils import (
     RFC_INCOMPATIBLE_FAMILIES,                              # BL-64e / BL-64E-INLINE (P#11 DRY)
     natural_currency_hedging_default,                       # FND-0325: the v22 default, one definition (pipeline + replay)
     resolve_credit_quality,                                 # FND-0402 S1: P14 defaults + BL-B6-HY-KIID as (value, source)
+    resolve_credit_quality_factsheet,                       # FND-0402 S3: the DB factsheet tier (behind its switch)
     CQ_SOURCE_KEY,                                          # FND-0402 S1: private record key of the Credit_Quality source
 )
 try:
@@ -337,6 +338,21 @@ def _attribute_group_write_enabled() -> bool:
             return bool(_f)
         except ImportError:
             return False
+
+def _credit_factsheet_context(conn):
+    """FND-0402 S3: None while CREDIT_QUALITY_FACTSHEET_ENABLED is OFF (nothing is read: the S1 chain is unchanged). ON: ONE bulk read per run of the latest credit
+    edition of every fund (shared.credit_breakdown) and of the stored (Credit_Quality, Credit_Quality_Source) pairs (the hysteresis / retention memory; empty until the
+    S4 column exists). A failed read raises: with the switch ON a silent fallback would revert factsheet values without the retention guard."""
+    from shared import config as _cfg_cq
+    if not getattr(_cfg_cq, "CREDIT_QUALITY_FACTSHEET_ENABLED", False):
+        return None
+    from shared import credit_breakdown as _cb
+    editions = _cb.load_latest(conn, None, min_weight=_cfg_cq.CQ_EDITION_MIN_WEIGHT_PCT,
+                               sum_min=_cfg_cq.CQ_EDITION_SUM_MIN_PCT, sum_max=_cfg_cq.CQ_EDITION_SUM_MAX_PCT)
+    stored = _cb.load_stored_pairs(conn)
+    print(f"[CQ-FACTSHEET] ON: {len(editions)} credit editions, {len(stored)} stored pairs loaded")
+    return {"editions": editions, "stored": stored, "params": _cb.factsheet_params(), "today": datetime.date.today()}
+
 
 def _geo_mandate_fallback_enabled() -> bool:
     """FND-0441: lee GEO_MANDATE_FALLBACK_ENABLED en runtime (config = dependency leaf). OFF por defecto."""
@@ -845,6 +861,8 @@ def run_block(
     if family_refresh and isins:
         _family_nature = dict(conn.execute(
             "SELECT ISIN, Fund_Nature FROM fund_master WHERE ISIN = ANY(%s)", (list(isins),)).fetchall())
+
+    _cq_fs = _credit_factsheet_context(conn)      # FND-0402 S3: None while the switch is OFF
 
     for idx, isin in enumerate(isins, 1):
         _t_fund_start = time.perf_counter()
@@ -2182,6 +2200,13 @@ def run_block(
                 _cq_prev, fund_master_record.get(CQ_SOURCE_KEY),
                 nature=fund_master_record.get("Fund_Nature"), family=fund_master_record.get("Family"),
                 fund_name=fund_master_record.get("Fund_Name"), kiid_text=kiid_text)
+            if _cq_fs is not None:                    # FND-0402 S3: the factsheet tier (RF Corto / RF Flexible), after the S1 chain
+                _cq_stored = _cq_fs["stored"].get(isin, (None, None))
+                _cq_new, _cq_src, _cq_dq = resolve_credit_quality_factsheet(
+                    _cq_new, _cq_src, nature=fund_master_record.get("Fund_Nature"), edition=_cq_fs["editions"].get(isin),
+                    stored_value=_cq_stored[0], stored_source=_cq_stored[1], today=_cq_fs["today"], params=_cq_fs["params"])
+                if _cq_dq:
+                    _dq_issues.append((_cq_dq[0], _cq_dq[1], _cq_dq[2], f"[{isin}] {_cq_dq[3]}"))
             fund_master_record["Credit_Quality"] = _cq_new
             fund_master_record[CQ_SOURCE_KEY] = _cq_src
             if _cq_src == "kiid" and _cq_new == "High Yield" and _cq_prev != "High Yield":

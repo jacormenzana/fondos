@@ -254,6 +254,7 @@ columns:
     Investor_Restriction: investor_restriction
     KID_Min_Initial: kid_min_initial
     KID_Min_Ccy: kid_min_ccy
+    Credit_Quality_Source: credit_quality_source
 
   fund_metric_alerts:
     isin: isin

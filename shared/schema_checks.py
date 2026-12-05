@@ -376,6 +376,10 @@ FND0408_FUND_MASTER_NEW: list[str] = ["Exit_Fee_Known_Flag"]
 # FND-0441 (2026-11-26): Geography_Source -- la señal que reproduce Geography (classify_utils.derive_geography_source). Columna nullable anadida por
 # db/migrations/20261126_fund_master_geography_source.sql (aplicada ANTES del codigo).
 FND0441_FUND_MASTER_NEW: list[str] = ["Geography_Source"]
+# FND-0402 S4 (2026-12-05): Credit_Quality_Source -- the evidence that produced Credit_Quality (classify_utils.CQ_SOURCES). OPTIONAL on purpose, NOT in the startup
+# requirement below: the code ships before the owner applies db/migrations/20261205_fund_master_credit_quality_source.sql and never names the column while it is absent
+# (fund_writer, shared.credit_breakdown.source_column_present, [NORM-022]). Move it into FUND_MASTER_COLUMNS_CURRENT at S6, once the migration is live.
+FND0402_FUND_MASTER_OPTIONAL: list[str] = ["Credit_Quality_Source"]
 FUND_MASTER_COLUMNS_CURRENT: list[str] = FUND_MASTER_COLUMNS_V23 + FND0246_FUND_MASTER_NEW + FND0408_FUND_MASTER_NEW + FND0441_FUND_MASTER_NEW
 FUND_MASTER_COLUMNS_CURRENT_SET: frozenset = frozenset(FUND_MASTER_COLUMNS_CURRENT)
 assert len(FUND_MASTER_COLUMNS_CURRENT_SET) == 63, (

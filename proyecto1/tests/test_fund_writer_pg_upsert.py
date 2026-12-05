@@ -206,6 +206,35 @@ def test_geography_source_is_written_and_coalesced_fnd0441(pg_conn):
             pg_conn.execute("UPDATE fund_master SET geography_source = 'guess' WHERE isin = %s", (isin,))
 
 
+def test_credit_quality_source_is_written_with_its_value_fnd0402(pg_conn):
+    """FND-0402 S4: Credit_Quality_Source is written together with Credit_Quality (both or neither): a value overwrites the stored source, no value keeps both;
+    the closed vocabulary and the pair rule 'Not Applicable' <=> 'not_applicable' are CHECK-enforced."""
+    pg_conn.execute("SET search_path = gold, silver, bronze, control, public")
+    from shared import credit_breakdown as cb
+    if not cb.source_column_present(pg_conn):
+        pytest.skip("credit_quality_source not in this schema")
+    isin = "ZZ0000000402"
+
+    def stored():
+        return tuple(pg_conn.execute("SELECT credit_quality, credit_quality_source FROM fund_master WHERE isin = %s", (isin,)).fetchone())
+
+    base = _minimal_partial_record(isin, "Renta Fija Flexible", "TEST CQSOURCE")
+    upsert_fund_master(pg_conn, base | {"Credit_Quality": "High Yield", "_credit_quality_source": "factsheet"})
+    assert stored() == ("High Yield", "factsheet")
+
+    upsert_fund_master(pg_conn, base | {"Credit_Quality": None, "_credit_quality_source": None})       # no value this cycle: both kept
+    assert stored() == ("High Yield", "factsheet")
+
+    upsert_fund_master(pg_conn, base | {"Credit_Quality": "Mixed", "_credit_quality_source": "default"})
+    assert stored() == ("Mixed", "default")
+
+    for bad in ("UPDATE fund_master SET credit_quality_source = 'guess' WHERE isin = %s",
+                "UPDATE fund_master SET credit_quality_source = 'not_applicable' WHERE isin = %s"):
+        with pytest.raises(Exception, match="check"):
+            with pg_conn.transaction():
+                pg_conn.execute(bad, (isin,))
+
+
 def test_upsert_fund_master_insert_path_creates_new_row(pg_conn):
     """The INSERT branch (a brand-new ISIN, no prior row) must create the row with the values
     given — exercises the 'ins'-policy columns (ISIN, fund_family_id) and confirms the whole

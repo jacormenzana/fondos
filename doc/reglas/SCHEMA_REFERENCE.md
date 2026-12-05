@@ -107,6 +107,11 @@ Migración: `db/migrations/20261024_fund_master_official_fund_name.sql` (la apli
 ninguna señal; `unreproduced` = otro valor que ninguna señal reproduce. El informe mensual imprime "not determined" para `default` y `wrong_doc`.
 Migración: `db/migrations/20261126_fund_master_geography_source.sql`.
 
+`Credit_Quality_Source` (FND-0402 S4): la evidencia que produjo `Credit_Quality` (`classify_utils.CQ_SOURCES`). Se escribe con el valor, ambos o ninguno: una pasada que escribe
+valor sobrescribe la fuente; sin valor, COALESCE conserva los dos. `default` = valor por naturaleza sin confirmar; `factsheet` = nivel de la ficha DB (memoria de la histéresis
+y de la retención). Migración: `db/migrations/20261205_fund_master_credit_quality_source.sql` (el propietario, `scripts/mig/fondos/migrate_fund_master_credit_quality_source.py
+--apply`); mientras no exista, el código no la nombra (`NORM-022`).
+
 ### Bloques heurísticos (2 columnas)
 
 | Columna | Tipo | Propósito |
@@ -180,6 +185,7 @@ Unidades: las columnas de coste **no comparten unidad** (FND-0462). `Ongoing_Cha
 | Investment_Universe | TEXT | `Global` \| `Regional` \| `Country` \| `Thematic` \| `Sector` \| `Liquidity` (legacy: `Liquidity`→`Global` para Monetario via INTER-13-LIQ) |
 | Investment_Focus | TEXT | `Broad` \| `Sector` \| `Thematic` |
 | Credit_Quality | TEXT | `Investment Grade` \| `High Yield` \| `Mixed` \| `Not Applicable` |
+| Credit_Quality_Source | TEXT | `name` \| `default` \| `regulatory` \| `not_applicable` \| `kiid` \| `factsheet`; NULL = sin `Credit_Quality` o aún no escrita (FND-0402). Par CHECK: `Not Applicable` ⇔ `not_applicable` |
 | Duration_Profile | TEXT | `Ultra-Short` \| `Short` \| `Intermediate` \| `Long` \| `Flexible` \| `Not Applicable` |
 | MMF_Structure | TEXT | `CNAV` \| `LVNAV` \| `VNAV` \| `Standard MMF` \| `Not Applicable` (MMFR EU 2017/1131) |
 | Hedging_Policy | TEXT | `Hedged` \| `Unhedged` \| `Partially Hedged` (legacy: `PARTIAL`→`Partially Hedged`) |

@@ -279,6 +279,20 @@ clase de activo**. Su aplicabilidad depende de `Fund_Nature`.
 `Mixtos` se excluye de la auto-corrección de Credit_Quality/Duration_Profile porque los fondos
 mixtos llevan legítimamente un componente de renta fija.
 
+**`Credit_Quality` = exposición efectiva al riesgo de crédito (decisión del propietario 2026-12-05, FND-0402).** Alimenta el filtro duro
+High Yield de Defensiva, así que es prudencial. Cada valor lleva su fuente (`Credit_Quality_Source`: `name`, `default`, `regulatory`,
+`not_applicable`, `kiid`, `factsheet`). Cadena: `derive_credit_quality_sourced` (naturaleza + nombre) → `resolve_credit_quality`
+(defaults P14, BL-B6-HY-KIID) → nivel de la ficha DB `resolve_credit_quality_factsheet` (solo RF Corto y RF Flexible, tras
+`CREDIT_QUALITY_FACTSHEET_ENABLED`) → INTER-17. Precedencia asimétrica del nivel de la ficha:
+1. Un mandato High Yield o Mixed por nombre o KIID prevalece; una caída temporal de HY en la ficha nunca lo baja a `Investment Grade`.
+2. HY de la ficha (`HY_rated` = HY / peso calificado) ≥ `CQ_T_HY_BY_NATURE` (RF Corto 0,40, RF Flexible 0,50) → `High Yield`; con
+   histéresis: un `High Yield` de la ficha solo sale por debajo de T_hy − `CQ_HY_EXIT_BAND` (0,10).
+3. `Investment Grade` exige las dos fuentes: sin mandato HY/Mixed Y `HY_upper` (la cola truncada leída como HY) < `CQ_T_IG` (0,15) Y peso
+   calificado ≥ `CQ_IG_MIN_RATED_SHARE` (0,80) Y datos de ≤ `CQ_IG_WINDOW_MONTHS` (6) meses. Entre T_ig y T_hy → `Mixed`.
+Una edición solo cuenta si es válida (ningún peso < −10 %, suma impresa 80–110 %) y su peso calificado es ≥ 50 %; sin edición utilizable, un valor
+guardado de la ficha se conserva con DQ WARN `CQ_FACTSHEET_RETAINED` (nunca se revierte en silencio). Los códigos sin leyenda (850, 852, 995,
+997, `Other`) son peso desconocido. Valor cuando IG no se confirma: el de la cadena por naturaleza, con fuente `default`.
+
 **Alineamiento industrial:**
 - Los valores de `Credit_Quality` (`Investment Grade`, `High Yield`, `Mixed`, `Not Applicable`)
   mapean directamente a las categorías estándar de rating de crédito definidas por S&P/Moody's/Fitch
