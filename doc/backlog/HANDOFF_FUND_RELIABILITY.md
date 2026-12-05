@@ -54,7 +54,7 @@ Limit accepted: nothing alerts while the PC is off or a task never starts.
 ## 3. Open with the owner
 | # | Item |
 |---|---|
-| 1 | FND-0325 priority HIGH (owner order 12-04): agents are refused; the owner runs `update_attributes('FND-0325', priority='HIGH')` as `human:jacor`. Then: order the P1 `Hedging_Policy` fix for the 15 EXPOSED? |
+| 1 | FND-0325 (priority HIGH, set 12-05): its fix runs in its own session from `doc/backlog/HANDOFF_FND0325.md` |
 | 2 | Sleep test of 12-04 NOT valid: Windows logged an unexpected shutdown at 23:30:42 and booted 12-05 09:31; the draft task caught up at 09:37 (RC 0). Repeat it: sleep, not power-off |
 | 3 | Did the 12-04 "Fondos TEST" message box appear? A box from a scheduled run has never been seen (it only shows when something is overdue) |
 | 4 | 12-04 cycle: report written 14:43, end line 16:29, no work logged between. Cause unverified (a click in the cmd window pausing it is one possibility) |
