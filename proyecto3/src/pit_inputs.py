@@ -86,6 +86,31 @@ def load_attributes(conn: "psycopg.Connection", isins: "list | None" = None) -> 
     return df
 
 
+def apply_attribute_overlay(attrs: pd.DataFrame, overlay: "dict | None") -> "tuple[pd.DataFrame, dict]":
+    """A SENSITIVITY study's in-memory replacement of today's attributes ({isin: {column: value}}, e.g. the Credit_Quality an OFF switch would write:
+    FND-0402 S5): (new frame, {"applied", "unknown_isins", "unchanged"}). Only ATTRIBUTE_FRAME_COLUMNS may be replaced (an unknown column is refused:
+    a typo must not run the wrong experiment). The frame is hashed into the score cache key, so an overlaid run never reuses cached scores. Pure."""
+    if not overlay:
+        return attrs, {"applied": 0, "unknown_isins": 0, "unchanged": 0}
+    allowed = set(ATTRIBUTE_FRAME_COLUMNS) - {"ISIN"}
+    bad = sorted({c for v in overlay.values() for c in v} - allowed)
+    if bad:
+        raise ValueError(f"attribute overlay: columns {bad} are not attribute-frame columns {sorted(allowed)}")
+    out = attrs.copy()
+    applied = unknown = unchanged = 0
+    for isin, cols in overlay.items():
+        if isin not in out.index:
+            unknown += 1
+            continue
+        for col, value in cols.items():
+            if out.at[isin, col] == value:
+                unchanged += 1
+            else:
+                out.at[isin, col] = value
+                applied += 1
+    return out, {"applied": applied, "unknown_isins": unknown, "unchanged": unchanged}
+
+
 def load_fx_exposed(conn: "psycopg.Connection", isins) -> "pd.Series | None":
     """Boolean Series (index isin): does the fund count against the non-EUR budget (today's class currency / hedging, like every static
     attribute of the PIT universe -- documented look-ahead). None when the construction constraint is switched off.

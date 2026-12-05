@@ -281,3 +281,35 @@ def test_flag_override_rejects_unknown_names_and_bad_values(spec):
 def test_the_parser_collects_repeated_flags():
     args = cli.build_parser().parse_args(["--flag", "CAPTURE_MONTH_END_ENABLED=0", "--flag", "PERSISTENCE_FIRST_LAST_NAV_ENABLED=1"])
     assert args.flag == ["CAPTURE_MONTH_END_ENABLED=0", "PERSISTENCE_FIRST_LAST_NAV_ENABLED=1"]
+
+
+# ---------------- attribute overlay (FND-0402 S5: owner-run sensitivity, never a baseline) ----------------
+
+def test_without_an_overlay_none_is_forwarded_and_the_manifest_says_so(env):
+    out = env / "out"
+    assert cli.main(["--isins", "A", "--no-cache", "--out-dir", str(out)], conn=_Conn()) == 0
+    assert _StubBacktester.calls["run_pit"]["attribute_overlay"] is None
+    assert json.loads((out / "manifest.json").read_text(encoding="utf-8"))["attribute_overlay"] is None
+
+
+def test_an_overlay_file_is_forwarded_and_recorded_with_its_digest(env):
+    import hashlib
+    f = env / "overlay.json"
+    f.write_text(json.dumps({"A": {"Credit_Quality": "High Yield"}}), encoding="utf-8")
+    out = env / "out"
+    assert cli.main(["--isins", "A", "--no-cache", "--out-dir", str(out), "--attribute-overlay", str(f)], conn=_Conn()) == 0
+    assert _StubBacktester.calls["run_pit"]["attribute_overlay"] == {"A": {"Credit_Quality": "High Yield"}}
+    meta = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["attribute_overlay"]
+    assert meta["sha256"] == hashlib.sha256(f.read_bytes()).hexdigest() and meta["isins"] == 1 and "not a baseline" in meta["notice"]
+
+
+def test_apply_attribute_overlay_replaces_only_named_cells_and_counts():
+    from proyecto3.src.pit_inputs import apply_attribute_overlay
+    attrs = pd.DataFrame({"Credit_Quality": ["Investment Grade", "Mixed"], "Fund_Nature": ["Renta Fija Corto Plazo", "Renta Fija Flexible"]},
+                         index=pd.Index(["A", "B"], name="isin"))
+    new, meta = apply_attribute_overlay(attrs, {"A": {"Credit_Quality": "High Yield"}, "B": {"Credit_Quality": "Mixed"}, "Z": {"Credit_Quality": "High Yield"}})
+    assert list(new["Credit_Quality"]) == ["High Yield", "Mixed"] and list(attrs["Credit_Quality"]) == ["Investment Grade", "Mixed"]   # the input is not mutated
+    assert meta == {"applied": 1, "unknown_isins": 1, "unchanged": 1}
+    assert apply_attribute_overlay(attrs, None) == (attrs, {"applied": 0, "unknown_isins": 0, "unchanged": 0})
+    with pytest.raises(ValueError, match="not attribute-frame columns"):
+        apply_attribute_overlay(attrs, {"A": {"Credit_Qualty": "High Yield"}})

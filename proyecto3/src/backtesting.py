@@ -474,6 +474,7 @@ class Backtester:
         macro_workers: int = 1,
         keep_detail: bool = False,
         snap_nav_month_end: bool = False,
+        attribute_overlay: "dict | None" = None,
     ) -> pd.DataFrame:
         """
         Backtest POINT-IN-TIME (FND-0159): en cada fin de mes t el universo se puntua solo con la
@@ -535,6 +536,10 @@ class Backtester:
             return pd.DataFrame()
 
         attrs = load_attributes(self.conn, isins)
+        if attribute_overlay:                          # FND-0402 S5: a sensitivity study's in-memory attributes (pit_inputs.apply_attribute_overlay)
+            from proyecto3.src.pit_inputs import apply_attribute_overlay
+            attrs, self.last_attribute_overlay = apply_attribute_overlay(attrs, attribute_overlay)
+            logger.info("attribute overlay applied in memory: %s", self.last_attribute_overlay)
         daily_isins = list(nav.columns)
         macro = fund_geo = None
         if macro_variant is not None:

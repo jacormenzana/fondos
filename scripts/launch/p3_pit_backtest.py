@@ -89,6 +89,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="override one P2 bundle flag for THIS run only (e.g. CAPTURE_MONTH_END_ENABLED=0): lets you attribute an effect "
                         "to one fix without editing shared/config.py. Repeatable; allowed names: shared.config.P2_BUNDLE_FLAGS. The "
                         "effective flag state is recorded in manifest.json")
+    p.add_argument("--attribute-overlay", metavar="JSON",
+                   help="SENSITIVITY study only: replace today's fund_master attributes IN MEMORY with {isin: {column: value}} from this file "
+                        "(e.g. out/audit/fnd0402_credit/s5/pit_overlay.json, the Credit_Quality of an OFF switch). Never a baseline; the file, "
+                        "its sha256 and the counts are recorded in manifest.json")
     p.add_argument("--current-universe-only", action="store_true",
                    help="exclude In_Current_Universe=0 funds (default: retired funds ARE in the PIT universe)")
     p.add_argument("--cache-dir", default=str(DEFAULT_CACHE_DIR), help="parquet cache directory")
@@ -251,6 +255,15 @@ def main(argv=None, conn=None) -> int:
         logger.info("--dry-run: nothing computed, nothing written (log: %s)", log_path)
         return 0
 
+    overlay, overlay_meta = None, None
+    if args.attribute_overlay:
+        import hashlib
+        raw = Path(args.attribute_overlay).read_bytes()
+        overlay = json.loads(raw.decode("utf-8"))
+        overlay_meta = {"file": str(args.attribute_overlay), "sha256": hashlib.sha256(raw).hexdigest(), "isins": len(overlay),
+                        "notice": "SENSITIVITY STUDY: attributes replaced in memory; not a baseline"}
+        logger.info("attribute overlay %s: %d ISINs (sha256 %s) -- sensitivity study, not a baseline", args.attribute_overlay, len(overlay), overlay_meta["sha256"][:12])
+
     t0 = time.perf_counter()
     bt = Backtester.for_pit(conn)
     table = bt.run_pit(start_date=args.start, end_date=args.end, isins=isins, cache_dir=args.cache_dir,
@@ -259,7 +272,7 @@ def main(argv=None, conn=None) -> int:
                        entry_sides=args.entry_sides, hysteresis_band=args.hysteresis_band,
                        macro_variant=None if args.macro_variant == "none" else args.macro_variant,
                        macro_workers=args.macro_workers, keep_detail=args.keep_detail,
-                       snap_nav_month_end=args.snap_nav_month_end)
+                       snap_nav_month_end=args.snap_nav_month_end, attribute_overlay=overlay)
     if table is None or table.empty:
         logger.error("nothing to evaluate (no regime history or empty date range)")
         return EXIT_NOTHING_TO_EVALUATE
@@ -277,7 +290,8 @@ def main(argv=None, conn=None) -> int:
         "dates": [str(table.index.min().date()), str(table.index.max().date()), int(len(table))],
         "python": sys.version.split()[0], "pandas": pd.__version__, "log": str(log_path),
         "not_modelled": [NOT_MODELLED_NOTICE] + ([WRONG_DOC_NOTICE] if P3_WRONG_DOC_EXCLUSION_ENABLED else []),
-        "wrong_doc_exclusion": {"enabled": bool(P3_WRONG_DOC_EXCLUSION_ENABLED)},      # FND-0323 D1: the rule this run applied
+        "wrong_doc_exclusion": {"enabled": bool(P3_WRONG_DOC_EXCLUSION_ENABLED)},
+        "attribute_overlay": (None if overlay_meta is None else {**overlay_meta, **getattr(bt, "last_attribute_overlay", {})}),   # FND-0402 S5      # FND-0323 D1: the rule this run applied
         # FND-0254: the build-time eligibility settings this run applied (the live rule when the switch is ON), auditable from the artifact
         "data_eligibility": {"enabled": bool(FUND_DATA_ELIGIBILITY_ENABLED), "stale_nav_days": int(args.max_stale_days),
                              "live_stale_nav_days": int(P3_FUND_NAV_MAX_AGE_DAYS),
