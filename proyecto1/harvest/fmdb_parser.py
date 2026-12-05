@@ -183,11 +183,11 @@ def parse_factsheet(text: Optional[str], isin: str, lang: str = "EN", cap: Optio
     """Parse one factsheet text. Returns a dict (never raises on content): see the module docstring for the rules.
     Keys: isin, lang, parse_status ('ok' | 'min_unknown' | 'empty_text'), reasons, as_of (ISO or None), hdr_min, hdr_min_ccy, hdr_sub, row_min,
     own_rows, min_initial, min_ccy, min_ccy_source, min_source ('own_row' | 'header' | 'conflict' | None), entry_applied_pct, exit_applied_pct,
-    mgmt_fee_pct, ocf_pct, class_name, class_code, name_stem, class_table."""
+    mgmt_fee_pct, ocf_pct, class_name, class_code, name_stem, class_table, own_names (every own row's name, FND-0325)."""
     out = {"isin": isin, "lang": lang, "parse_status": None, "reasons": [], "as_of": None, "hdr_min": None, "hdr_min_ccy": None, "hdr_sub": None,
            "row_min": None, "own_rows": 0, "min_initial": None, "min_ccy": None, "min_ccy_source": None, "min_source": None,
            "entry_applied_pct": None, "exit_applied_pct": None, "mgmt_fee_pct": None, "ocf_pct": None,
-           "class_name": None, "class_code": None, "name_stem": None, "class_table": []}
+           "class_name": None, "class_code": None, "name_stem": None, "class_table": [], "own_names": []}
     if not text or len(text) < 200:
         out["parse_status"] = "empty_text"
         return out
@@ -224,6 +224,7 @@ def parse_factsheet(text: Optional[str], isin: str, lang: str = "EN", cap: Optio
             seen.add(r["isin"])
             uniq.append(r)
     out["class_table"] = uniq
+    out["own_names"] = [r["name"] for r in rows if r["isin"] == isin]   # FND-0325: every own row's name (the hedge marker needs them all, not the first)
     own_ccy = next((r["ccy"] for r in rows if r["isin"] == isin), None)
     own, n_own, rows_disagree = _own_row(rows, isin, out["hdr_min"], cap, out["hdr_min_ccy"] or own_ccy)
     out["own_rows"] = n_own

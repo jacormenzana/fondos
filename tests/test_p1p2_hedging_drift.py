@@ -270,3 +270,63 @@ def test_the_report_line_lists_the_drifting_funds_without_a_warning_marker_insid
     text = cr.render_text(_report(hedging_drift=_scan_result(13.8)), None, [])
     assert "Deriva de Hedging_Policy: 6 fondos de 2552 revisados" in text and "WARN lento" not in text
     assert "    LU1, LU2" in text
+
+
+# ---------------------------------------------------------------- FND-0325: the opposite direction, a stored Hedged with no current signal
+_LONG_EN = "The fund invests in equities of European companies and aims at long-term growth. " * 60   # > 2,000 chars, no hedge wording
+
+
+def _hrow(isin, name="FUND X EUR ACC", stored="Hedged", lang="EN", status="OK", text=_LONG_EN):
+    return (isin, name, stored, lang, status, text)
+
+
+def _decide_with(fs=None):
+    from core.kiid_parser import decide_hedging_retraction
+    from core.fund_characterizer import detect_currency_hedged
+
+    def decide(row):
+        isin, name, stored, lang, status, text = row
+        r, why, _ = decide_hedging_retraction(stored, text, status, lang, name, detect_currency_hedged((name or "").lower(), text),
+                                              lambda: fs, enabled=True)
+        return r, why
+    return decide
+
+
+def test_the_unsupported_scan_counts_a_stored_hedged_without_signal_and_keeps_the_supported_and_the_failsafe():
+    rows = [_hrow("LU_NOSIG"),                                            # nothing supports the label -> counted
+            _hrow("LU_NAME", name="FUND X EUR HEDGED ACC"),               # the name supports it
+            _hrow("LU_SHORT", text="short"),                              # fail-safe: text too short
+            _hrow("LU_WD", status="WRONG_DOC")]                           # fail-safe: wrong document
+    res = cr.scan_hedging_unsupported(rows, _decide_with())
+    assert (res["scanned"], res["count"], res["isins"], res["kept_failsafe"]) == (4, 1, ["LU_NOSIG"], 2)
+
+
+def test_the_unsupported_scan_keeps_the_label_when_the_factsheet_carries_the_marker_or_fails():
+    marked = {"error": None, "parse_status": "ok", "own_names": ["Fund X A (EURHDG) Acc"]}
+    assert cr.scan_hedging_unsupported([_hrow("LU1")], _decide_with(marked))["count"] == 0
+    failed = {"error": "OperationalError: boom"}
+    res = cr.scan_hedging_unsupported([_hrow("LU1")], _decide_with(failed))
+    assert res["count"] == 0 and res["kept_failsafe"] == 1
+
+
+def test_the_unsupported_query_reads_only_active_funds_stored_hedged():
+    sql = cr.Q_HEDGING_STORED_HEDGED
+    assert "{" not in sql and "?" not in sql and "hedging_policy = 'Hedged'" in sql and "in_current_universe = 1" in sql
+
+
+def test_collect_hedging_unsupported_never_raises():
+    class _Broken:
+        def execute(self, *a, **k):
+            raise RuntimeError("boom")
+    assert cr.collect_hedging_unsupported(_Broken())["error"].startswith("RuntimeError")
+
+
+def test_the_unsupported_attention_item_names_the_switch_state_and_never_claims_coalesce_corrects_it():
+    hu = {"skipped": False, "scanned": 469, "count": 15, "isins": ["LU1", "LU2"], "kept_failsafe": 0, "retraction_enabled": False}
+    (item,) = cr.attention_items(_report(hedging_unsupported=hu), None)
+    assert "15 fondos activos guardados como Hedged" in item and "HEDGING_RETRACTION_ENABLED" in item
+    (item_on,) = cr.attention_items(_report(hedging_unsupported={**hu, "retraction_enabled": True}), None)
+    assert "el proximo pase P1 los retracta" in item_on
+    assert cr.attention_items(_report(hedging_unsupported={**hu, "count": 0, "isins": []}), None) == []
+    assert "sin senal: 15 de 469 revisados" in cr.render_text(_report(hedging_unsupported=hu), None, [])
+    assert "sin senal" not in cr.render_text(_report(), None, [])                     # a report written before FND-0325

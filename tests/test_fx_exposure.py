@@ -54,6 +54,44 @@ def test_zero_weights_are_ignored():
     assert fx.exposure_by_currency([(0, "USD", None, None), (None, "GBP", None, None)]) == {}
 
 
+@pytest.mark.parametrize("fc, hp, ac, expected", [
+    ("EUR", None, None, True),               # FND-0325: NULL hedge counts (inclusive predicate)
+    ("EUR", "Unhedged", None, True),
+    ("EUR", "Unhedged", "  ", True),
+    ("eur", "unhedged", None, True),
+    ("EUR", "Hedged", None, False),
+    ("EUR", "hedged", None, False),
+    ("EUR", "Partially Hedged", None, True),
+    ("EUR", None, "USD", False),             # known asset currency: counted by the rule, not unknown
+    ("EUR", None, "EUR", False),
+    ("EUR", None, "MCY", False),             # MCY has its own line
+    ("USD", None, None, False),              # a foreign class is always exposed, never unknown
+    (None, None, None, False),
+])
+def test_is_unknown_exposure(fc, hp, ac, expected):
+    assert fx.is_unknown_exposure(fc, hp, ac) is expected
+
+
+def test_unknown_is_reported_apart_and_never_changes_the_gate():
+    holdings = [(0.30, "USD", None, None), (0.55, "EUR", None, None), (0.10, "EUR", "Hedged", None), (0.05, "EUR", "Unhedged", "EUR")]
+    base = fx.summarize(fx.exposure_by_currency(holdings), 0.30)
+    s = fx.summarize(fx.exposure_by_currency(holdings), 0.30, unknown=fx.unknown_weight(holdings))
+    assert s["unknown"] == pytest.approx(0.55)
+    assert (s["non_eur"], s["over_budget"], s["by_currency"], s["mcy"]) == (base["non_eur"], base["over_budget"], base["by_currency"], base["mcy"])
+    assert "sin divisa de activos (EUR no cubierto): 55.0%" in fx.format_line(s)
+    assert "sin divisa de activos" not in fx.format_line(base)          # callers without `unknown` print what they printed before
+    assert base["unknown"] is None and fx.unknown_weight([(0, "EUR", None, None)]) == 0
+
+
+def test_portfolio_summary_carries_the_unknown_share():
+    class _Conn:
+        def execute(self, sql, params):
+            rows = [("A", "EUR", None, None), ("B", "USD", "Unhedged", "USD"), ("C", "EUR", "Hedged", None)]
+            return type("R", (), {"fetchall": lambda self: rows})()
+    s = fx.portfolio_summary(_Conn(), {"A": 0.5, "B": 0.3, "C": 0.2}, 0.30)
+    assert s["unknown"] == pytest.approx(0.5) and s["non_eur"] == pytest.approx(0.3) and not s["over_budget"]
+
+
 def test_exposed_flags_follow_the_same_rule_as_the_summary_and_treat_unknown_isins_as_not_exposed():
     attrs = {"A": ("USD", "Unhedged", "USD"), "B": ("EUR", "Hedged", "USD"), "C": ("EUR", "Unhedged", "MCY"),
              "D": ("EUR", "Unhedged", "USD")}

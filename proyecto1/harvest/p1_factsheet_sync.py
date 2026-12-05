@@ -311,6 +311,18 @@ def load_texts(conn, isins, fast: bool = False) -> dict:
                    "layout": {int(k): v for k, v in (r[6] or {}).items()}, "fast": r[7]} for r in rows}
 
 
+def factsheet_hedge_evidence(conn, isin: str):
+    """FND-0325: the DB factsheet's evidence on one class's hedge, for the P1 Hedging_Policy retraction. None when no text is stored for the ISIN;
+    else {"error": None, "parse_status", "own_names", "as_of", "extractor_version"} from the latest stored text, parsed exactly as at download
+    (load_texts + parse_stored). Read-only; the caller turns an exception into {"error": ...} (an error is never read as 'no evidence')."""
+    doc = load_texts(conn, [isin]).get(isin)
+    if not doc:
+        return None
+    p = parse_stored(doc, isin, doc.get("doc_lang"), None)
+    return {"error": None, "parse_status": p.get("parse_status"), "own_names": list(p.get("own_names") or []),
+            "as_of": p.get("as_of"), "extractor_version": doc.get("extractor_version")}
+
+
 def store_texts(conn, rows: list) -> int:
     """Upsert text rows {isin, pdf_sha256, as_of, downloaded_at, doc_href, doc_lang, doc, extractor_version}. A known version (same SHA) is
     re-extracted in place (--reparse-local) and becomes the latest again (a PDF that reverted to an earlier edition); as_of and doc_href by COALESCE."""

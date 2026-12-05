@@ -652,6 +652,16 @@ aplicado» (con techo, condicional) o «no descubierto» (sin techo), nunca un c
 El mismo remedio sirve para la validación SRRI (`SRRI_Validation_Status` = función de `srri_visual` y `srri_textual`, 3.768 de 3.770 fondos ya coinciden: FND-0412). Un techo con el punto aplicado por encima
 (`Entry_Fee_Pct * 100 > Entry_Fee_Pct_Max`) es una ambigüedad real del documento y se informa (`FEE_PAIR_CONFLICT`), no se repara (FND-0410).
 
+**`Hedging_Policy` 'Hedged' sin señal (FND-0325, BL-66, `HEDGING_RETRACTION_ENABLED`, OFF hasta orden del propietario):** COALESCE nunca escribe `NULL`, así que un
+'Hedged' producido por un patrón luego corregido por precisión (FIX-HEDGCCY-1, FIX-HEDGE-5) quedaba para siempre. Con el interruptor ON, un 'Hedged' guardado que
+ninguna señal actual sostiene (texto KIID y nombre según `derive_hedging_policy`, el caracterizador, un código de clase cubierta truncado en el nombre, la marca
+`(EURHDG)` de la fila propia en la ficha DB) se retracta y la pasada aplica las reglas como a un fondo nuevo con la misma evidencia (BL-45 desde el caracterizador,
+luego el defecto de divisa natural: `Unhedged` o `NULL`), escrito con `'ow'`. Seguro ante fallos: `WRONG_DOC`, texto KIID < 2.000 caracteres, error o texto vacío de
+la ficha, o filas propias discordantes conservan el valor. Nunca crea un valor. `NULL` aquí sigue siendo «no descubierto».
+
+**Exposición desconocida (FND-0325, `shared/fx_exposure`):** una clase EUR no 'Hedged' (incluido `NULL`) con `Asset_Currency` `NULL` no cuenta como exposición en el
+presupuesto (la regla no cambia); su peso se muestra aparte (`unknown`, «sin divisa de activos») en el registro del build, el de promoción y la portada del informe.
+
 Colapsar diverso-por-diseño y desconocido en el mismo `NULL` destruye información y rompe
 COALESCE (P#1): un centinela correcto no es nulo y sobrescribirá correctamente un valor único
 obsoleto de un ciclo anterior, mientras que `None` sería preservado por COALESCE.

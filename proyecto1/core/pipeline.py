@@ -207,6 +207,7 @@ import re
 from core.io import get_kiid_for_isin
 from core.benchmark_normalizer import merge_benchmark_sources
 from core.kiid_parser import parse_kiid_generic, detect_wrong_kiid_document, resolve_stuck_wrong_doc, _derivatives_purpose_on
+from core.kiid_parser import decide_hedging_retraction, _hedging_retraction_on   # FND-0325
 from core import dq_signals as _dq_signals   # FND-0456: P1 quality signals as DQ detail rows (switch P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED)
 from core.classify_utils import (
     detect_strategy        as _detect_strategy,
@@ -235,11 +236,14 @@ from core.classify_utils import (
     validate_all_semantic_consistency,                       # Fase 4: validación universal
     semantic_validation_to_dq_tuples,                       # Fase 4: DQ persistence
     RFC_INCOMPATIBLE_FAMILIES,                              # BL-64e / BL-64E-INLINE (P#11 DRY)
+    natural_currency_hedging_default,                       # FND-0325: the v22 default, one definition (pipeline + replay)
 )
 try:
     from proyecto1.core.fund_characterizer import characterize_fund
+    from proyecto1.core.fund_characterizer import detect_currency_hedged as _detect_currency_hedged   # FND-0325: the characterizer's hedge signal
 except ImportError:
     from core.fund_characterizer import characterize_fund
+    from core.fund_characterizer import detect_currency_hedged as _detect_currency_hedged
 from core.fund_writer import (
     publish_fund,
     log_ingestion,
@@ -2470,6 +2474,34 @@ def run_block(
                     f"Investment_Focus 'Broad'→'Sector' (Sector_Focus='{_sf_p}')"
                 )
 
+            # BL-66 (FND-0325): retraction of a stored 'Hedged' that no current signal supports. COALESCE never writes NULL, so a label
+            # produced by a pattern later fixed for precision (FIX-HEDGCCY-1, FIX-HEDGE-5) stayed for ever. kiid_parser.hedging_retraction
+            # decides (pure; fail-safe keeps the value). On retraction the stored value is forgotten here and the rules below (BL-45, the
+            # natural-currency default) run as for a new fund with the same evidence; the writer overwrites ('ow') with the final value.
+            if ((_hp_bd or "").strip().lower() == "hedged" and not fund_master_record.get("Hedging_Policy")
+                    and _hedging_retraction_on()):
+                _ch_sig = _detect_currency_hedged((fund_name or "").lower(), kiid_text)
+
+                def _load_fs(_isin=isin):
+                    from proyecto1.harvest.p1_factsheet_sync import factsheet_hedge_evidence as _fs_hedge_evidence
+                    with fail_soft_block(conn):   # a failed read must not abort the fund's transaction
+                        return _fs_hedge_evidence(conn, _isin)
+                _retract, _retract_why, _fs_ev = decide_hedging_retraction(
+                    _hp_bd, kiid_text, (kiid_meta or {}).get("KIID_Status"), parsed.get("Language") if parsed else None,
+                    fund_name, _ch_sig, _load_fs)
+                if _retract:
+                    _hp_bd = None
+                    fund_master_record["Hedging_Policy"] = None
+                    fund_master_record["_hedging_policy_cleared"] = True
+                    if _ch_sig and not fund_master_record.get("Currency_Hedged"):
+                        fund_master_record["Currency_Hedged"] = _ch_sig   # what characterize_fund gives a new fund
+                    log_ingestion(conn, isin, "BL66_HP_RETRACT", "INFO",
+                                  f"[BL-66] {isin} Hedging_Policy 'Hedged' retracted: no current signal "
+                                  f"(KIID text, name, characterizer, factsheet{' as_of ' + str(_fs_ev.get('as_of')) if _fs_ev else ' absent'})")
+                elif _retract_why.startswith(("factsheet_error", "short_kiid_text", "factsheet_empty")):
+                    log_ingestion(conn, isin, "BL66_HP_RETRACT", "WARN",
+                                  f"[BL-66] {isin} Hedging_Policy 'Hedged' kept by the fail-safe ({_retract_why})")
+
             # BL-31: Currency_Hedged contradice Hedging_Policy → Hedging_Policy prevalece
             # Usar valores efectivos (actual o BD previa) para detectar el conflicto
             _ch_p = fund_master_record.get("Currency_Hedged") or _ch_bd
@@ -2731,33 +2763,12 @@ def run_block(
             _hp_eff_default = fund_master_record.get("Hedging_Policy") or _hp_bd
             if (not _ch_eff_default
                     and not _hp_eff_default):
-                _fc = fund_master_record.get("Fund_Currency")
-                _geo = fund_master_record.get("Geography")
-                _name_l_nh = (fund_name or "").lower()
-                # Exclusión: si el nombre menciona hedge, no aplicar default.
-                # BL-49/2 (2026-04-25): añadidos EURH/USDH/GBPH/CHFH y EURHDG/etc.
-                # SIN word boundaries internos (\b falla porque EUR+HDG no tiene
-                # boundary). Patrón: (a) hedge/cubierta/cobertura como palabra
-                # completa, o (b) prefijo divisa + h/hdg/hgd como sufijo, o (c)
-                # variantes truncadas.
-                _has_hedge_signal = bool(re.search(
-                    r'\b(?:hedg(?:ed|ing)?|cubiert[oa]|cobertura)\b'
-                    r'|\b(?:eur|usd|gbp|chf|jpy|cnh)h(?:dg|gd)?\b'
-                    r'|\bhdg\b|\bhgd\b'
-                    r'|(?:eur|usd|gbp|chf|jpy|cnh)hdg'
-                    r'|(?:eur|usd|gbp|chf|jpy|cnh)hgd',
-                    _name_l_nh))
-                if not _has_hedge_signal:
-                    _natural_combos = {
-                        ("EUR", "Europa"), ("EUR", "España"), ("EUR", "Italia"),
-                        ("EUR", "Alemania"), ("EUR", "Global"),
-                        ("USD", "EEUU"), ("USD", "Norteamérica"), ("USD", "Global"),
-                        ("GBP", "Reino Unido"), ("JPY", "Japón"),
-                        ("CHF", "Suiza"),
-                    }
-                    if (_fc, _geo) in _natural_combos:
-                        fund_master_record["Currency_Hedged"] = "Unhedged"
-                        fund_master_record["Hedging_Policy"] = "UNHEDGED"
+                # Exclusión por señal de cobertura en el nombre (BL-49/2: EURH/USDH/..., EURHDG sin \b interno) y pares divisa/geografía
+                # naturales: una sola definición, classify_utils.natural_currency_hedging_default (FND-0325, P#11; comportamiento idéntico).
+                if natural_currency_hedging_default(fund_master_record.get("Fund_Currency"),
+                                                    fund_master_record.get("Geography"), fund_name) == "UNHEDGED":
+                    fund_master_record["Currency_Hedged"] = "Unhedged"
+                    fund_master_record["Hedging_Policy"] = "UNHEDGED"
 
             # ── Inferencia Geography v20 (NULL → valor con ≥90% precisión) ──
             # Causa: 424 fondos tienen Geography=NULL (13.2%), mayoritariamente

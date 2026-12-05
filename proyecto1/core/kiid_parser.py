@@ -468,9 +468,11 @@ from datetime import date
 try:
     from proyecto1.core.classify_utils import HEDGED_CLASS_CODE_RE   # FND-0244: single definition of the "...H" hedged class codes
     from proyecto1.core.classify_utils import detect_share_class_currency_from_name   # FND-0243
+    from proyecto1.core.classify_utils import factsheet_hedge_marker   # FND-0325
 except ImportError:
     from core.classify_utils import HEDGED_CLASS_CODE_RE
     from core.classify_utils import detect_share_class_currency_from_name
+    from core.classify_utils import factsheet_hedge_marker
 
 try:
     from proyecto1.core.srri_text import extract_srri
@@ -2209,8 +2211,10 @@ ES_HEDGED = [
     # frecuente en el corpus (ver auditoría de la población 'restantes',
     # sesión 2026-07-05: 69/249 fondos con Hedging_Policy=NULL mencionan
     # cobertura solo en ese contexto genérico).
+    # FND-0325: with HEDGING_RETRACTION_ENABLED a match counts only outside a sentence about cash positions (_es_class_cover_genuine).
     r"\bcobertura\s+de\s+la\s+clase\s+de\s+(?:acciones|participaciones)\b",
 ]
+_ES_CLASS_COVER_RX = ES_HEDGED[-1]   # FND-0325: the pattern the cash-position guard applies to (one definition: the list entry itself)
 
 ES_UNHEDGED = [
     # FND-0244 (2026-10-07): "no está cubierta" alone fired on the PRIIPs boilerplate "dicha pérdida no está cubierta por ningún régimen de
@@ -2291,10 +2295,41 @@ def _cubierto_en_genuine(t: str) -> bool:
     return False
 
 
-def _detect_hedging_policy(text: str, language: Optional[str]) -> Optional[str]:
+# FND-0325: "las posiciones en efectivo pueden resultar de beneficios por la cobertura de la clase de acciones frente a la divisa base" describes where the
+# fund's cash comes from (the fund's hedged classes), not the policy of THIS class. Measured 2026-12-05: it is the only context of the pattern in the corpus
+# (5 classes of one template, one of them an unhedged EUR class). R-6: the window is the sentence before the match, bounded to 300 characters.
+_CASH_POSITION_RE = re.compile(r"\befectivo\b")
+
+
+def _es_class_cover_genuine(t: str, m: "re.Match") -> bool:
+    """True when the 'cobertura de la clase de ...' match is not inside a sentence about cash positions. `t` is already lower-cased."""
+    start = max(t.rfind(".", 0, m.start()) + 1, m.start() - 300)
+    return not _CASH_POSITION_RE.search(t[start:m.start()])
+
+
+def _hedging_retraction_on() -> bool:
+    """FND-0325 switch `HEDGING_RETRACTION_ENABLED` (shared/config.py, default False). Read at call time; a config that cannot be imported = OFF."""
+    try:
+        from shared import config as _cfg
+    except ImportError:
+        return False
+    return bool(getattr(_cfg, "HEDGING_RETRACTION_ENABLED", False))
+
+
+def _retract_min_kiid_chars() -> int:
+    try:
+        from shared import config as _cfg
+    except ImportError:
+        return 2000
+    return int(getattr(_cfg, "HEDGING_RETRACT_MIN_KIID_CHARS", 2000))
+
+
+def _detect_hedging_policy(text: str, language: Optional[str], *, fnd0325: Optional[bool] = None) -> Optional[str]:
     """
     Detecta política de cobertura de divisa.
     v2: cubre texto fusionado y nuevas formulaciones.
+    `fnd0325`: None = the HEDGING_RETRACTION_ENABLED switch decides whether the FND-0325 precision guards apply; True/False forces them
+    (the retraction decision, the cycle report and the replay evaluate the switch-ON world whatever the live switch says).
     """
     if not text:
         return None
@@ -2323,7 +2358,12 @@ def _detect_hedging_policy(text: str, language: Optional[str]) -> Optional[str]:
         for rx in ES_UNHEDGED:
             if re.search(rx, t):
                 return "UNHEDGED"
+        _guard = _hedging_retraction_on() if fnd0325 is None else fnd0325
         for rx in ES_HEDGED:
+            if _guard and rx is _ES_CLASS_COVER_RX:
+                if any(_es_class_cover_genuine(t, m) for m in re.finditer(rx, t)):
+                    return "HEDGED"
+                continue
             if re.search(rx, t):
                 return "HEDGED"
         # FIX-HEDGE-5: context-aware "cubierto en" — evaluated after simple ES_HEDGED
@@ -2349,30 +2389,107 @@ _HEDGE_IN_NAME = re.compile(
     r'\b(?:HGD[B]?|HEDG(?:ED)?)\b|\(H\)|\bH\s+(?:ACC|INC|DIST|EUR|USD|GBP)',
     re.IGNORECASE
 )
+# FND-0325 (with HEDGING_RETRACTION_ENABLED): "H ACC|INC|DIST" counts only as the class tail -- at the end of the name, or before one currency / frequency
+# suffix -- because "CGR GLOB H INC OP Z EUR ACC" reads H = High (measured 2026-12-05: the only 2 names in the universe with the pair before the end);
+# and HEDGE is a marker ("JANUS H BALANCED A2 HEDGE ACC").
+_HEDGE_IN_NAME_V2 = re.compile(
+    r'\b(?:HGD[B]?|HEDG(?:E|ED)?)\b|\(H\)|\bH\s+(?:EUR|USD|GBP)'
+    r'|\bH\s+(?:ACC|INC|DIST)(?:\s+(?:EUR|USD|GBP|CHF|JPY|M|Q|S|A|\d))?\s*$',
+    re.IGNORECASE
+)
 
 
-def hedging_from_name(fund_name: Optional[str]) -> tuple:
+def hedging_from_name(fund_name: Optional[str], *, fnd0325: Optional[bool] = None) -> tuple:
     """(policy, trace tag) from the fund NAME alone, or (None, None). The PERSISTED name fallback of Hedging_Policy (the characterizer's
     Currency_Hedged is no longer stored since v20): an explicit marker (H, HGD, HEDG, HEDGED, (H), HGDB) or, FND-0244, a share-class code
-    ending in H (AH, BH, ZH, PH, BDH, BGDH, ZDH, PDH) that survives the ~30-character name cut when the marker does not."""
+    ending in H (AH, BH, ZH, PH, BDH, BGDH, ZDH, PDH) that survives the ~30-character name cut when the marker does not.
+    `fnd0325`: as in _detect_hedging_policy (None = the switch decides)."""
     if not fund_name:
         return None, None
     name_up = fund_name.upper()
-    if _HEDGE_IN_NAME.search(name_up):
+    _rx = _HEDGE_IN_NAME_V2 if (_hedging_retraction_on() if fnd0325 is None else fnd0325) else _HEDGE_IN_NAME
+    if _rx.search(name_up):
         return "HEDGED", "HEDGING_FROM_NAME"
     if HEDGED_CLASS_CODE_RE.search(name_up.lower()):
         return "HEDGED", "HEDGING_FROM_NAME_CLASSCODE"
     return None, None
 
 
-def derive_hedging_policy(kiid_text: Optional[str], language: Optional[str], fund_name: Optional[str]) -> tuple:
+def derive_hedging_policy(kiid_text: Optional[str], language: Optional[str], fund_name: Optional[str], *,
+                          fnd0325: Optional[bool] = None) -> tuple:
     """The Hedging_Policy that parse_kiid_generic would PERSIST for these inputs: the KIID text decides first (PASO 7), the name only when
     the text does not (PASO 9b). One definition for the parser and for the drift check of the cycle report (p1p2_cycle_report.py),
-    so the report can never disagree with what a P1 pass would write. Returns (policy, trace tag) or (None, None)."""
-    hedge = _detect_hedging_policy(kiid_text or "", language)
+    so the report can never disagree with what a P1 pass would write. Returns (policy, trace tag) or (None, None).
+    `fnd0325`: None = the HEDGING_RETRACTION_ENABLED switch decides the FND-0325 precision fixes; True/False forces them."""
+    hedge = _detect_hedging_policy(kiid_text or "", language, fnd0325=fnd0325)
     if hedge:
         return hedge, f"HEDGING_TEXT[{language}]"
-    return hedging_from_name(fund_name)
+    return hedging_from_name(fund_name, fnd0325=fnd0325)
+
+
+# FND-0325: truncated hedged-class codes that the derivation does not read ("SISF GL CRED INC C EUH INC Q", "SCHRODER ... EH A ACC",
+# "THREADNEEDLE ENH CMDTY AEH", "M&G (LU) OPTIMAL INCOME CH ACC", "BGF ... E2 HE", "AB ... C2 H"). A KEEP signal only: it stops a retraction, it never
+# writes a value (precision of a derivation would need more evidence). Measured 2026-12-05 by the replay: 10 classes the NAV audit reads as hedged
+# (scripts/audit/nav/fx_hedge_audit.py) carried only this signal; none of the 15 EXPOSED does.
+_HEDGE_HINT_IN_NAME_RE = re.compile(r"\b(?:E?UH|A?EH|CH)\b|\bHE\s*$|\b[A-Z]\d?\s+H\s*$")
+
+
+def hedging_retraction(stored: Optional[str], kiid_text: Optional[str], kiid_status: Optional[str], language: Optional[str],
+                       fund_name: Optional[str], characterizer_signal: Optional[str], factsheet: Optional[dict],
+                       *, enabled: Optional[bool] = None) -> tuple:
+    """FND-0325: (retract, reason) -- whether a STORED 'Hedged' that no current signal supports is retracted. Pure; it never creates a value.
+
+    Evaluated only on a stored 'Hedged'. Keeps the label (retract=False) when any signal supports it: the persisted derivation (KIID text,
+    then name: derive_hedging_policy) gives any value -- that value is written anyway --, the characterizer says 'Hedged'
+    (fund_characterizer.detect_currency_hedged, computed by the caller), the name carries a truncated hedged-class code (_HEDGE_HINT_IN_NAME_RE,
+    a keep signal only), or the DB factsheet's own row carries the hedge marker. Fail-safe
+    (keep): switch OFF, KIID status WRONG_DOC, a KIID text shorter than HEDGING_RETRACT_MIN_KIID_CHARS, a factsheet read error, a factsheet
+    without readable text, or own rows that disagree. `factsheet`: None = no document (KIID + name decide); else
+    {"error": str|None, "parse_status": str, "own_names": [...]}."""
+    if enabled is None:
+        enabled = _hedging_retraction_on()
+    if not enabled:
+        return False, "off"
+    if (stored or "").strip().lower() != "hedged":
+        return False, "not_stored_hedged"
+    if (kiid_status or "").strip().upper() == "WRONG_DOC":
+        return False, "wrong_doc"
+    if not kiid_text or len(kiid_text) < _retract_min_kiid_chars():
+        return False, "short_kiid_text"
+    policy, tag = derive_hedging_policy(kiid_text, language, fund_name, fnd0325=True)   # the derivation a switch-ON pass persists
+    if policy:
+        return False, f"derivation:{tag}"
+    if (characterizer_signal or "").strip().lower() == "hedged":
+        return False, "characterizer"
+    if _HEDGE_HINT_IN_NAME_RE.search((fund_name or "").upper()):
+        return False, "name_hint"
+    if factsheet is not None:
+        if factsheet.get("error"):
+            return False, "factsheet_error"
+        if factsheet.get("parse_status") == "empty_text":
+            return False, "factsheet_empty_text"
+        marker = factsheet_hedge_marker(factsheet.get("own_names"))
+        if marker == "HEDGED":
+            return False, "factsheet_marker"
+        if marker == "AMBIGUOUS":
+            return False, "factsheet_ambiguous"
+    return True, "no_signal"
+
+
+def decide_hedging_retraction(stored, kiid_text, kiid_status, language, fund_name, characterizer_signal, load_factsheet,
+                              *, enabled: Optional[bool] = None) -> tuple:
+    """hedging_retraction with the factsheet read only when it can change the answer (no other signal kept the label): the one sequence used
+    by the pipeline, the cycle report's drift check and the replay (P#11). `load_factsheet()` returns the evidence dict or None; an exception
+    becomes {"error": ...}, which keeps the label. Returns (retract, reason, factsheet_evidence_or_None)."""
+    retract, why = hedging_retraction(stored, kiid_text, kiid_status, language, fund_name, characterizer_signal, None, enabled=enabled)
+    if not retract:
+        return False, why, None
+    try:
+        fs = load_factsheet()
+    except Exception as exc:   # an error is never 'no evidence'
+        fs = {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
+    retract, why = hedging_retraction(stored, kiid_text, kiid_status, language, fund_name, characterizer_signal, fs, enabled=enabled)
+    return retract, why, fs
 
 
 # =================================================

@@ -210,7 +210,8 @@ def _build_portada(ws, conn, clf, scenario_id, is_production=True):
         ("EXPOSICION DIVISA NO-EUR",
          (f"{expo['non_eur']:.1%} " + ("EXCEDE " if expo["over_budget"] else "dentro de ")
           + f"presupuesto {expo['budget']:.0%}  [" +
-          ", ".join(f"{c} {w:.1%}" for c, w in expo["by_currency"].items() if c != _fx_exposure.MCY) + "]")
+          ", ".join(f"{c} {w:.1%}" for c, w in expo["by_currency"].items() if c != _fx_exposure.MCY)
+          + _fx_exposure.unknown_note(expo) + "]")
          if expo else "N/D (escenario sin pesos)"),
         ("LIQUIDEZ ESTRUCTURAL DECLARADA",
          f"{cash_declared:.1%} (tope de promocion {MAX_PORTFOLIO_CASH_WEIGHT:.0%})"),

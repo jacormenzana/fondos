@@ -263,8 +263,9 @@ Q_CLASS_CCY_UNKNOWN = """
     ORDER BY fm.isin
 """
 
-# FND-0244 hedging drift. The fixes only ever move a fund TOWARD Hedged, so a fund already stored as Hedged cannot drift and is not read
-# (the texts are the heavy part: ~40 MB over the ~2,550 remaining active funds). Streamed through a server-side cursor.
+# FND-0244 hedging drift, toward Hedged: a fund NOT stored as Hedged that the parser now derives HEDGED (the texts are the heavy part: ~40 MB over the
+# ~2,550 remaining active funds; streamed through a server-side cursor). The opposite direction -- a stored Hedged that no current signal supports, left
+# by precision fixes because COALESCE never writes NULL (FND-0325) -- is the separate check hedging_unsupported below.
 Q_HEDGING_CANDIDATES = """
     SELECT fm.isin, fm.fund_name, fm.hedging_policy, k.language, k.raw_kiid_text
     FROM fund_master fm
@@ -495,6 +496,60 @@ def scan_hedging_drift(batches, derive, clock=time.perf_counter, slow_s: float =
     total = sum(secs.values())
     return {"skipped": False, "scanned": scanned, "count": len(drift), "isins": drift[:HEDGING_DRIFT_LIST],
             "seconds": {**{k: round(v, 3) for k, v in secs.items()}, "total": round(total, 3)}, "slow": total > slow_s}
+
+
+Q_HEDGING_STORED_HEDGED = """
+    SELECT fm.isin, fm.fund_name, fm.hedging_policy, k.language, k.kiid_status, k.raw_kiid_text
+    FROM fund_master fm
+    JOIN fund_kiid_metadata k ON k.isin = fm.isin AND k.kiid_class = 1
+    WHERE fm.in_current_universe = 1
+      AND fm.hedging_policy = 'Hedged'
+    ORDER BY fm.isin
+"""
+
+
+def scan_hedging_unsupported(rows, decide) -> dict:
+    """Pure over its inputs (FND-0325). `rows` = (isin, name, stored, language, kiid_status, text); `decide(row)` returns (retract, reason) -- the
+    pipeline's own decision (kiid_parser.decide_hedging_retraction). Counts the stored Hedged that no current signal supports, and those the
+    fail-safe keeps (short text, factsheet error or empty, ambiguous own rows)."""
+    unsupported, failsafe, scanned = [], 0, 0
+    for row in rows:
+        scanned += 1
+        retract, why = decide(row)
+        if retract:
+            unsupported.append(row[0])
+        elif why.startswith(("short_kiid_text", "factsheet_error", "factsheet_empty", "factsheet_ambiguous", "wrong_doc")):
+            failsafe += 1
+    return {"skipped": False, "scanned": scanned, "count": len(unsupported), "isins": unsupported[:HEDGING_DRIFT_LIST], "kept_failsafe": failsafe}
+
+
+def collect_hedging_unsupported(conn) -> dict:
+    """Fail-soft, read-only: the stored Hedged that the FND-0325 retraction would clear, whatever the switch says (a fact for the owner)."""
+    try:
+        sys.path.insert(0, str(ROOT))
+        sys.path.insert(0, str(ROOT / "proyecto1"))
+        from core.kiid_parser import decide_hedging_retraction, _hedging_retraction_on
+        from core.fund_characterizer import detect_currency_hedged
+        from proyecto1.harvest.p1_factsheet_sync import factsheet_hedge_evidence
+        from shared.db import fail_soft_block
+        rows = conn.execute(Q_HEDGING_STORED_HEDGED).fetchall()
+
+        def _load(isin):
+            with fail_soft_block(conn):
+                return factsheet_hedge_evidence(conn, isin)
+
+        def decide(row):
+            isin, name, stored, lang, status, text = row
+            ch = detect_currency_hedged((name or "").lower(), text)
+            retract, why, _fs = decide_hedging_retraction(stored, text, status, lang, name, ch, lambda: _load(isin), enabled=True)
+            return retract, why
+        res = scan_hedging_unsupported(rows, decide)
+        res["retraction_enabled"] = _hedging_retraction_on()
+    except Exception as exc:
+        return {"skipped": False, "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+    log.info("hedging_unsupported: %d stored Hedged without a current signal of %d (fail-safe kept %d)%s",
+             res["count"], res["scanned"], res["kept_failsafe"], (": " + ", ".join(res["isins"])) if res["isins"] else "")
+    return res
 
 
 def _hedging_batches(conn, size: int = HEDGING_DRIFT_BATCH):
@@ -922,6 +977,14 @@ def attention_items(report: dict, previous: dict | None) -> list:
                      "un ciclo P1 completo los corrige (COALESCE). Esperado tras el ciclo: 0")
     if hd.get("error"):
         items.append(f"no se pudo calcular la deriva de Hedging_Policy: {hd['error']}")
+    hu = report.get("hedging_unsupported") or {}            # absent in reports written before FND-0325
+    if hu.get("count"):
+        items.append(f"{hu['count']} fondos activos guardados como Hedged sin ninguna senal actual (texto KIID, nombre, caracterizador, ficha DB) "
+                     f"(p. ej. {', '.join(hu.get('isins', [])[:5])}): COALESCE no los borra; "
+                     + ("el proximo pase P1 los retracta (FND-0325). Esperado tras el ciclo: 0" if hu.get("retraction_enabled")
+                        else "se retractan al activar HEDGING_RETRACTION_ENABLED (FND-0325, orden del propietario)"))
+    if hu.get("error"):
+        items.append(f"no se pudo calcular Hedging_Policy sin senal: {hu['error']}")
     bl = report.get("backlog_links") or {}                  # absent in reports written before this check
     if bl.get("blocked_in_progress"):
         items.append(f"{len(bl['blocked_in_progress'])} tickets en curso con un prerequisito DEPENDS_ON sin cerrar "
@@ -1057,6 +1120,13 @@ def render_text(report: dict, previous: dict | None, items: list) -> str:
                   + (f" [WARN lento: limite {HEDGING_DRIFT_SLOW_S:.0f}s]" if hd.get("slow") else "")]
             if hd.get("isins"):                  # neutral diagnostic: which funds (the first HEDGING_DRIFT_LIST)
                 L += ["    " + ", ".join(hd["isins"])]
+    hu = report.get("hedging_unsupported")
+    if hu and not hu.get("skipped"):
+        if hu.get("error"):
+            L += [f"Hedging_Policy 'Hedged' sin senal: no disponible ({hu['error']})"]
+        else:
+            L += [f"Hedging_Policy 'Hedged' sin senal: {hu['count']} de {hu['scanned']} revisados (fail-safe conserva {hu['kept_failsafe']}; "
+                  f"retraccion {'ON' if hu.get('retraction_enabled') else 'OFF'})"]
     nl = report.get("nav_lag")
     if nl and not nl.get("error") and nl.get("funds"):
         L += [f"Desfase de NAV: {nl['lagging']} de {nl['funds']} fondos activos ({100 * nl['share']:.1f}%) mas de {NAV_LAG_TOLERANCE_DAYS} dias por detras de "
@@ -1164,6 +1234,7 @@ def main(argv: list | None = None) -> int:
             report["p2_outcome"] = collect_p2_outcome(conn, cycle_start, window_from_stamp)
             report["nature_evidence"] = collect_nature_evidence(conn, since)
             report["hedging_drift"] = collect_hedging_drift(conn) if args.hedging_drift else {"skipped": True}
+            report["hedging_unsupported"] = collect_hedging_unsupported(conn) if args.hedging_drift else {"skipped": True}
             report["backlog_links"] = collect_backlog_links()
             report["backlog_violations"] = collect_backlog_violations()
             report["stale_reads"] = collect_stale_reads(conn)

@@ -5595,6 +5595,51 @@ _CH_UNHEDGED_RE: list[tuple[str, re.Pattern]] = [
 HEDGED_CLASS_CODE_RE = re.compile(r"(?:^|\s)[abpz]g?d?h(?=\s|$)")
 
 
+# FND-0325 (2026-12-05): the DB factsheet (Allfunds template) prints the official class name in its class table, with the hedge in brackets after the currency.
+# Variants measured over the 2,937 in-universe classes: (EURHDG) 343, (USDHDG) 46, (EUR HDG) 36, (EURHEDGED) 5, (GBPHDG) 3, (EURO HDG) 2, (USD HEDGED) 2, ( EURHDG) 2,
+# (USD HDG) 2, (EUR HEDGED), (USDHEDGED), (EUR-HDG), (EURO HGD). HDG/HGD/HEDGED is required, so "(CASH)" or "(EUR)" never match. Over the 469 EUR classes
+# stored Hedged the marker sits on 0 of the 15 the FX audit found exposed and on 212 not exposed. Positive evidence only: its absence proves nothing.
+FACTSHEET_HEDGE_MARKER_RE = re.compile(r"\(\s*(?:[A-Z]{3}|EURO)[\s-]?(?:HDG|HGD|HEDGED)\s*\)")
+
+
+def factsheet_hedge_marker(own_row_names) -> Optional[str]:
+    """'HEDGED' when every own row of the class in the factsheet's class table carries the hedge marker, 'AMBIGUOUS' when the own rows
+    disagree, None when no own row carries it (or there is no own row). Names are upper-cased first (the parser folds them today; the rule
+    must not depend on it). Pure."""
+    names = [str(n).upper() for n in (own_row_names or []) if n]
+    if not names:
+        return None
+    hits = [bool(FACTSHEET_HEDGE_MARKER_RE.search(n)) for n in names]
+    if all(hits):
+        return "HEDGED"
+    return "AMBIGUOUS" if any(hits) else None
+
+
+# The natural-currency default of Hedging_Policy (pipeline INTER, v22 / BL-49/2): a class whose currency is the natural one of its geography, with no hedge
+# signal in its name, is UNHEDGED. One definition (P#11, FND-0325): the pipeline and the read-only replay both call it. Behaviour unchanged from the inline rule.
+_NATURAL_CURRENCY_GEOGRAPHY = frozenset({
+    ("EUR", "Europa"), ("EUR", "España"), ("EUR", "Italia"),
+    ("EUR", "Alemania"), ("EUR", "Global"),
+    ("USD", "EEUU"), ("USD", "Norteamérica"), ("USD", "Global"),
+    ("GBP", "Reino Unido"), ("JPY", "Japón"),
+    ("CHF", "Suiza"),
+})
+_NAME_HEDGE_SIGNAL_RE = re.compile(
+    r'\b(?:hedg(?:ed|ing)?|cubiert[oa]|cobertura)\b'
+    r'|\b(?:eur|usd|gbp|chf|jpy|cnh)h(?:dg|gd)?\b'
+    r'|\bhdg\b|\bhgd\b'
+    r'|(?:eur|usd|gbp|chf|jpy|cnh)hdg'
+    r'|(?:eur|usd|gbp|chf|jpy|cnh)hgd')
+
+
+def natural_currency_hedging_default(fund_currency: Optional[str], geography: Optional[str], fund_name: Optional[str]) -> Optional[str]:
+    """'UNHEDGED' when (fund_currency, geography) is a natural pair and the name carries no hedge signal, else None. The caller applies it only
+    when both Currency_Hedged and Hedging_Policy are still empty. Pure."""
+    if _NAME_HEDGE_SIGNAL_RE.search((fund_name or "").lower()):
+        return None
+    return "UNHEDGED" if (fund_currency, geography) in _NATURAL_CURRENCY_GEOGRAPHY else None
+
+
 def detect_currency_hedged_from_kiid(
     kiid_text: str,
 ) -> tuple[Optional[str], Optional[str]]:

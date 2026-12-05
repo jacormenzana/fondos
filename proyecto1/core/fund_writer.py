@@ -454,6 +454,7 @@ def upsert_fund_master(conn: "psycopg.Connection",
     force_type        = record.pop('_bl62_force_overwrite_type', False)
     force_style_null  = record.pop('_style_profile_cleared', False)
     force_mcf_null    = record.pop('_market_cap_focus_cleared', False)
+    force_hp_retract  = record.pop('_hedging_policy_cleared', False)   # FND-0325 BL-66: a retracted 'Hedged' -> write the final value, even NULL
     # Package H (FND-0408): lados de comision cuyo PAR (punto + techo) resolvio el pipeline tras una pasada completa -> se escribe como UNIDAD ('ow').
     # Solo existe la marca con ATTRIBUTE_GROUP_WRITE_ENABLED ON; sin ella el writer es el de siempre.
     fee_resolved      = record.pop('_fee_pairs_resolved', None) or {}
@@ -474,6 +475,7 @@ def upsert_fund_master(conn: "psycopg.Connection",
     vehicle_pol = 'ow' if force_type       else 'co'  # _bl62_force_overwrite_type → Vehicle_Structure
     style_pol   = 'ow' if force_style_null else 'co'  # INTER-SP: NULL para fondos no-RV
     mcf_pol     = 'ow' if force_mcf_null   else 'co'  # INTER-MCF: NULL para fondos no-RV
+    hp_pol      = 'ow' if force_hp_retract else 'co'  # FND-0325 BL-66: retracción de 'Hedged' sin señal
     entry_pair_pol = 'ow' if fee_resolved.get('entry') else 'co'   # Package H: Entry_Fee_Pct + Entry_Fee_Pct_Max
     exit_pair_pol  = 'ow' if fee_resolved.get('exit')  else 'co'   # Package H: Exit_Fee_Pct + Exit_Fee_Pct_Max
 
@@ -504,7 +506,7 @@ def upsert_fund_master(conn: "psycopg.Connection",
         ("SRRI",                        _safe_int(record.get("SRRI")),           'srri'),
         ("Fund_Currency",               record.get("Fund_Currency"),             'co'),
         ("Asset_Currency",              record.get("Asset_Currency"),            'co'),
-        ("Hedging_Policy",              record.get("Hedging_Policy"),            'co'),
+        ("Hedging_Policy",              record.get("Hedging_Policy"),            hp_pol),
         ("Replication_Method",          record.get("Replication_Method"),        'co'),
         ("Derivatives_Usage",           record.get("Derivatives_Usage"),         'co'),
         ("Benchmark_Declared",          record.get("Benchmark_Declared"),        'co'),
