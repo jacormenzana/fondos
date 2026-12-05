@@ -5,7 +5,7 @@ Rewrite this page in place, never amend it. One package: fix the classification 
 ## 0. What the next session does
 | # | Work | Done when |
 |---|---|---|
-| 1 | Find why the 15 EXPOSED classes are stored `Hedged` (read code and KIID text; no edit) | root cause stated with evidence, shown to the owner with a plan |
+| 1 | Find why the 15 EXPOSED classes are stored `Hedged` (read code and KIID text; no edit), and what the DB factsheet can add (section 1: asset currency yes, hedge to be discovered) | root cause and evidence sources stated, shown to the owner with a plan |
 | 2 | Fix it in the P1 classifier (P#7, R-2), with tests | old-vs-new replay over the whole universe: the 15 move, nothing else moves without a reason |
 | 3 | Stop and report. The FORCE_REFRESH / P1 pass on the live store is the owner's order | |
 
@@ -29,6 +29,15 @@ of the 338 NOT EXPOSED it moves (target 0 without a stated reason).
 - Held: none in PRODUCTION (`cartera_shock_energetico_202611_b20261115113822`) or the newest DRAFT (`..._202612_b20261204142615`); `LU1797813448` and
   `LU1005243255` sit in two unpromoted DRAFTs of 2026-10-18.
 - Returns cannot tell a hedged EUR class from a USD class (same raw series); the audit's sibling test and the exposure signature are the evidence.
+- **DB factsheet (FND-0476, `silver.fund_factsheet_breakdown`, section `currency`; owner question 12-05; not used by the audit):** 447 of the 469 have a
+  currency breakdown, 14 of the 15 (55-100 % USD; `LU1005243255` has none). It is the **portfolio's mix before the class hedge**: the 310 classes whose
+  name says hedged show a median EUR weight of 3.9 % (93 % under half EUR), the 137 with no marker in the name 11.1 %. So it is evidence for
+  `Asset_Currency` (NULL on all 15 today, the second half of the defect), **not** for `Hedging_Policy`. Only factsheet fields audited against the KID
+  exist today (`harvest/fmdb_fields.py`, `kid_pairs`): the factsheet never writes `fund_master`, so using it for `Asset_Currency` is a design decision
+  (P1 rule plus the owner's agreement), not a quick fix. Still to discover: whether the factsheet's class table or header carries the full (not truncated)
+  class name with its hedge marker (`fmdb_parser._NAME_TAIL` already knows `HDG` / `HEDGED`), which would be independent evidence for the hedge.
+- The 137 EUR classes stored `Hedged` with no hedge marker in the name are the population whose label rests on the KIID text (or a class code) alone:
+  the replay must report how each of them moves.
 
 ## 2. Rules
 - `python scripts/gov/repo/preflight_check.py` first; WSL keepalive before database work; leave `SKILL.md` alone; interpreter `C:\Users\jacor\.conda\envs\des\python.exe`.
@@ -46,7 +55,7 @@ of the 338 NOT EXPOSED it moves (target 0 without a stated reason).
 ```
 Read doc/backlog/HANDOFF_FND0325.md. Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
 This session: FND-0325 only. Read its description and logs and check its links (backlog_links.py --for FND-0325) before planning.
-Step 1 is read-only: find why the 15 EXPOSED classes are stored Hedged, with evidence from the code and their KIID text; show me the root cause and the plan before editing.
+Step 1 is read-only: find why the 15 EXPOSED classes are stored Hedged, with evidence from the code and their KIID text, and what the DB factsheet adds (asset currency; whether it carries the hedge); show me the root cause and the plan before editing.
 Fix in the P1 classifier only, generic signals, with tests and an old-vs-new replay over the whole universe. No live write, FORCE_REFRESH, P1 pass, switch flip or promotion without my order.
 One full receipt at the end; if it fails, check whether the failure predates the change before fixing anything.
 Stop after that and report. Replies in English, ultra-short, decision first.
