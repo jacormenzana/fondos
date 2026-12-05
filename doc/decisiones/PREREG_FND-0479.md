@@ -74,6 +74,14 @@ At most 3 ON runs. Each run is a trial in the ledger.
 
 A family that passes may enter `MACRO_LEGS_ACTIVE_FAMILIES`; the master switch `MACRO_LEGS_CALIBRATED_ENABLED` flips only by owner order. A family that fails stays out; the documented contingency is variant B (a fixed common factor set and t-statistics), which needs a new ruling and is a new trial.
 
+**Post-gate beta-regime study (owner 2026-12-05).** It runs ONLY after every gate verdict of section 6 is logged on FND-0479, never before; it plays no part in any gate decision. Its findings inform the owner's decision on variant B, whatever the gate verdicts are.
+- Read-only script `scripts/audit/p3/macro_beta_regime_study.py`. It uses the production regression (`compute_macro_sensitivity`, P#11), and its output goes to `out/audit/fnd0479_macro/post_gate/`.
+- Q1, stability: how much each fund's betas move across regimes. Measured as the rank correlation, within each Fund_Nature, between the beta estimated in a regime and the beta outside it.
+  - Crisis_Financiera has 27 months, below the OLS minimum of 60, so per-regime betas are estimated with regime interaction terms (beta + beta × regime dummy) over the fund's full history, on a fixed small factor set.
+- Q2, conditioning set: how much of the cross-sectional variation in the leg betas comes from the per-fund factor sets of the iterative VIF. Measured by comparing them with the same betas fitted on one fixed common factor set (vix_yoy, spread_hy, oil_yoy, d_rate_eu) and with their t-statistics.
+- Q3, signal value: whether the regime-conditional and common-factor signals separate forward returns in crisis and inflation months better than variant A's signal. Measured as the selection effect of section 6, with its placebo.
+- Same 2005-2026 history: it is exploratory, not confirmation, and it is recorded as a trial in `pit_trial_ledger`. The thresholds for pursuing variant B are set by the owner after the gate, before the study runs.
+
 ## 8. Forward holdout
 
 `MACRO_LEGS_SHADOW_ENABLED` (owner order after the Phase 1b receipt) records the would-be multiplier in `fund_scores.score_detail` (`macro_mult_shadow`) in the monthly DRAFT builds: passive monitoring, selection stays OFF, never reads the R6 forward-shadow fields. The evidence is the FND-0299 checkpoint PIT re-runs (2028-10, 2029-10) on blind months from 2026-11-01. The crisis family is not judged there until at least one Crisis_Financiera month occurs.
@@ -84,4 +92,4 @@ Today's Fund_Nature and fund family applied at every date; today's vintage of re
 
 ## 10. Amendments after this commit
 
-None.
+- 2026-12-05, after A2 and before the tag (owner order): section 7 gains the post-gate beta-regime study. It is scoped strictly after the gate, so it adds no pre-gate trial. It changes no parameter, criterion or run of sections 3-6.

@@ -39,6 +39,8 @@ PHASE 1b (PREREG sections 5-6)
 
 STANDING ORDERS
 - Never cite FND-0225 or FND-0224 in Refs:/Closes: or links (plain text only). No switch flip without an owner order. No live writes to fund data.
+- The post-gate beta-regime study (PREREG section 7) runs ONLY after every gate verdict is logged. Never build or run any beta-vs-regime or
+  beta-vs-return analysis before that: it would be an extra pre-gate trial (PREREG section 2).
 - Backlog writes only through shared.backlog_client with FONDOS_ACTOR=agent:claude-opus-5-5 set explicitly.
 - Never edit, stage or test over another session's files (today .claude/settings.local.json, SKILL.md).
 - Python: C:\Users\jacor\.conda\envs\des\python.exe. Reports: English, ultra-short, lead with the decision needed, what runs, the ETA.
