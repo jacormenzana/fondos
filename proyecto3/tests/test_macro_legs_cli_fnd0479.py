@@ -51,6 +51,7 @@ def test_default_follows_the_switch_and_records_it(env):
     assert m["macro_legs"] == {"cli": None, "enabled": False, "families": None, "signature": None}
     assert m["clean_tree"]["clean"] is True and m["clean_tree"]["paths"] == list(cli.CLEAN_TREE_PATHS)
     assert len(m["code_hash"]) == 64 and m["git_sha_full"] == "f" * 40 and m["scorer_config_hash"]
+    assert m["cache_keys"] == {}                                               # the stub run has none; a real run records risk / macro / score
 
 
 def test_on_is_forwarded_with_its_families_and_signature(env):

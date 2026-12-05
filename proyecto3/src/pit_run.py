@@ -63,6 +63,7 @@ class PitRun:
     macro: "dict | None" = None                      # FND-0224 group B frames {metric: dates x isin}, None without group B
     vol_ann: "pd.DataFrame | None" = None            # expanding annualised volatility panel (base-risk control for variants)
     detail: "pd.DataFrame | None" = None             # keep_detail: Layer-3 components flattened (as_of, isin, m_*, x_*); None otherwise
+    cache_keys: dict = field(default_factory=dict)   # FND-0479: the parquet cache keys of this run's panels (risk, macro, score), for read-only follow-ups
 
 
 def risk_cache_flags(_config) -> dict:
@@ -337,4 +338,5 @@ def compute_pit_scores(
     timings["total"] = sum(timings.values())
     logger.info("PIT scoring chain: %s", {k: round(v, 2) for k, v in timings.items()})
     return PitRun(scores=scores, universe=universe, timings=timings, cache_hits=hits, short_coverage=short_coverage,
-                  macro=macro, vol_ann=risk.get("vol_ann"), detail=detail_flat)
+                  macro=macro, vol_ann=risk.get("vol_ann"), detail=detail_flat,
+                  cache_keys={"risk": risk_key, "macro": macro_key[0] if macro_key else None, "score": score_key})

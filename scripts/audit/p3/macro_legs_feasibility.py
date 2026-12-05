@@ -9,6 +9,12 @@ Phase 1b. No fund return is read. Inputs are cached PIT panels (the macro betas 
 
     python scripts/audit/p3/macro_legs_feasibility.py                      # newest scores, iterative_hy betas, newest risk panel
     python scripts/audit/p3/macro_legs_feasibility.py --scores <run>/scores_long.parquet --macro-key <40 hex> --risk-key <40 hex>
+    python scripts/audit/p3/macro_legs_feasibility.py --rule2 --scores <OFF run>/scores_long.parquet     # PREREG section 5 step 3
+
+--rule2 (PREREG section 5 step 3, after the OFF full run and before the tag; return-free too): in every Crisis_Financiera month of 2008-01..2009-06,
+the number of fund families with each crisis leg's signal per core nature, against MACRO_LEGS_MIN_FAMILIES. A family counts when the class the run
+kept for it has the signal (a lower bound: a sibling class with the signal is not seen). Exit 0 when every count reaches the minimum, 1 otherwise
+(then the owner rules whether min_n is lowered, section 5 step 3).
 """
 
 import argparse
@@ -32,6 +38,8 @@ OUT = _ROOT / "out" / "audit" / "fnd0479_macro"
 SIGNALS = ("beta_spread_hy", "beta_vix", "beta_oil", "beta_rate_eu")
 FAMILY_MONTHS = {"crisis": ("Crisis_Financiera",), "inflation": ("Shock_Energetico", "Estanflacion", "Recalentamiento", "Recalentamiento_Tardio")}
 TOP_N = 10                                       # portfolio_engine.PortfolioConstraints.max_funds_per_sub
+RULE2_WINDOW = (pd.Timestamp("2008-01-01"), pd.Timestamp("2009-06-30"))           # PREREG section 5 step 3
+CORE_NATURES = ("Renta Fija Corto Plazo", "Renta Fija Flexible", "Mixtos", "Renta Variable")
 
 
 def prereg_threshold(path: Path = PREREG) -> float:
@@ -118,6 +126,36 @@ def run(scores: pd.DataFrame, betas: dict, vol: pd.DataFrame, threshold: float) 
     return {"cells": cells, "verdict": verdict}
 
 
+def rule2(scores: pd.DataFrame, betas: dict, vol: pd.DataFrame, min_families: "int | None" = None) -> dict:
+    """Families with each crisis leg's signal per core nature in the Crisis_Financiera months of RULE2_WINDOW (a leg neutral in a nature by rule
+    is skipped). HY legs: beta_spread_hy; VIX leg: beta_vix and vol_ann both finite. {'table': DataFrame, 'passes': bool, 'short': [...]}."""
+    from shared import config as cfg
+    min_families = int(cfg.MACRO_LEGS_MIN_FAMILIES if min_families is None else min_families)
+    s = scores[(scores["regime"] == "Crisis_Financiera") & (scores["as_of"] >= RULE2_WINDOW[0]) & (scores["as_of"] <= RULE2_WINDOW[1])]
+    dates = sorted(s["as_of"].unique())
+    b = {k: asof_rows(v, dates) for k, v in betas.items()} if dates else {}
+    va = asof_rows(vol, dates) if dates else None
+    rows = []
+    for d, day in s.groupby("as_of", sort=True):
+        funds = day.drop_duplicates("isin").set_index("isin")
+        frame = pd.DataFrame({"Fund_Nature": funds["fund_nature"], "fund_family_id": funds["fund_family_id"]}, index=funds.index)
+        has = {"beta_spread_hy": b["beta_spread_hy"].loc[d].reindex(frame.index).notna().to_numpy(),
+               "beta_vix_resid": (b["beta_vix"].loc[d].reindex(frame.index).notna() & va.loc[d].reindex(frame.index).notna()).to_numpy()}
+        fam = ml._family_key(frame)
+        for leg, spec in ml.legs_config().items():
+            if spec["family"] != "crisis":
+                continue
+            for nature in CORE_NATURES:
+                if nature in spec.get("neutral_natures", ()):
+                    continue
+                m = (frame["Fund_Nature"] == nature).to_numpy() & has[spec["signal"]]
+                rows.append({"as_of": pd.Timestamp(d).date().isoformat(), "nature": nature, "leg": leg, "families": int(fam[m].nunique())})
+    table = pd.DataFrame(rows, columns=["as_of", "nature", "leg", "families"])
+    short = table[table["families"] < min_families]
+    return {"table": table, "min_families": min_families, "months": len(dates),
+            "passes": bool(len(dates) and short.empty), "short": short.to_dict("records")}
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--scores", help="scores_long.parquet of a PIT run (default: the newest)")
@@ -125,8 +163,11 @@ def main(argv=None) -> int:
     p.add_argument("--risk-key", help="40-hex key of the cached PIT risk panels (default: the newest)")
     p.add_argument("--cache-dir", default=str(CACHE))
     p.add_argument("--out-dir", default=str(OUT))
+    p.add_argument("--rule2", action="store_true", help="PREREG section 5 step 3: families per core nature in the 2008-01..2009-06 crisis months")
     a = p.parse_args(argv)
     cache = Path(a.cache_dir)
+    if a.rule2:
+        return main_rule2(a, cache)
     threshold = prereg_threshold()
     scores_path = Path(a.scores) if a.scores else newest("*/scores_long.parquet", RUNS)
     mkey = a.macro_key or iterative_key(cache)
@@ -147,6 +188,37 @@ def main(argv=None) -> int:
               f"threshold={threshold:.3f} -> {'PASS' if v['passes'] else 'DROP'}  by regime {v['by_regime']}")
     print(f"[A2] written {out / 'a2_feasibility.json'}")
     return 0
+
+
+def run_cache_keys(scores_path: Path) -> dict:
+    """The risk / macro cache keys the run recorded in its manifest.json (FND-0479); {} for an older run."""
+    m = scores_path.parent / "manifest.json"
+    return dict(json.loads(m.read_text(encoding="utf-8")).get("cache_keys") or {}) if m.exists() else {}
+
+
+def main_rule2(a, cache: Path) -> int:
+    """The panels are the run's own (manifest cache_keys) or given explicitly: never a guess (after a sample run the newest panel is the sample's)."""
+    scores_path = Path(a.scores) if a.scores else newest("*/scores_long.parquet", RUNS)
+    keys = run_cache_keys(scores_path)
+    mkey, rkey = a.macro_key or keys.get("macro"), a.risk_key or keys.get("risk")
+    if not mkey or not rkey:
+        raise SystemExit(f"[RULE2] {scores_path.parent / 'manifest.json'} records no cache keys: give --macro-key and --risk-key")
+    scores = pd.read_parquet(scores_path, columns=["as_of", "regime", "isin", "fund_nature", "fund_family_id"])
+    betas = {s: pd.read_parquet(cache / f"macro_{mkey}__{s}.parquet") for s in ("beta_spread_hy", "beta_vix")}
+    res = rule2(scores, betas, pd.read_parquet(cache / f"risk_{rkey}__vol_ann.parquet"))
+    out = Path(a.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    res["table"].to_csv(out / "rule2_coverage.csv", index=False)
+    meta = {"prereg": "section 5 step 3", "scores": str(scores_path), "macro_key": mkey, "risk_key": rkey, "min_families": res["min_families"],
+            "months": res["months"], "passes": res["passes"], "short": res["short"],
+            "approximation": "a family counts when the class the run kept for it has the signal (lower bound)"}
+    (out / "rule2.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
+    t = res["table"]
+    if len(t):
+        print(t.groupby(["nature", "leg"])["families"].min().rename("min families over the months").to_string())
+    print(f"[RULE2] {res['months']} Crisis_Financiera months in 2008-01..2009-06; minimum {res['min_families']} -> "
+          f"{'PASS' if res['passes'] else 'SHORT: ' + str(len(res['short'])) + ' (month, nature, leg) below it'}  ({out / 'rule2.json'})")
+    return 0 if res["passes"] else 1
 
 
 if __name__ == "__main__":

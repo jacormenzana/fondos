@@ -146,5 +146,7 @@ def test_compute_pit_scores_keys_the_legs_only_when_on(world, monkeypatch, tmp_p
     assert off.cache_hits["scoring"] is False and off2.cache_hits["scoring"] is True
     assert on.cache_hits["scoring"] is False and on2.cache_hits["scoring"] is True and infl.cache_hits["scoring"] is False
     assert not off.scores["score_final"].equals(on.scores["score_final"])
+    assert set(on.cache_keys) == {"risk", "macro", "score"} and on.cache_keys["risk"] == off.cache_keys["risk"]
+    assert on.cache_keys["macro"] == off.cache_keys["macro"] and on.cache_keys["score"] != off.cache_keys["score"]
     with pytest.raises(ValueError, match="no group B betas"):
         compute_pit_scores(inputs, AT, reg, ParquetCache(tmp_path, enabled=False), macro_variant=None, macro_legs=True)

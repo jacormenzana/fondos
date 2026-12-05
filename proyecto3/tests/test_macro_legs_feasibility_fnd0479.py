@@ -72,3 +72,52 @@ def test_run_regime_outside_both_families_writes_nothing():
     betas, vol = _panels(s["isin"].tolist())
     res = fz.run(s, betas, vol, 0.05)
     assert res["cells"].empty and all(not v["passes"] for v in res["verdict"].values())
+
+
+# ---------------- rule 2 (PREREG section 5 step 3) ----------------
+
+def _rule2_world(n_per_nature: int, drop_vix_in: str = ""):
+    rng = np.random.default_rng(9)
+    rows, isins = [], []
+    for k, nature in enumerate(fz.CORE_NATURES):
+        for j in range(n_per_nature):
+            i = f"N{k}F{j:03d}"
+            isins.append(i)
+            for d in pd.to_datetime(["2008-10-31", "2008-11-30"]):
+                rows.append({"as_of": d, "regime": "Crisis_Financiera", "isin": i, "fund_nature": nature, "fund_family_id": f"FAM{k}_{j // 2}"})
+    rows.append({"as_of": pd.Timestamp("2010-03-31"), "regime": "Crisis_Financiera", "isin": isins[0], "fund_nature": fz.CORE_NATURES[0],
+                 "fund_family_id": "FAM0_0"})                                                # outside the window: never counted
+    idx = pd.to_datetime(["2008-09-30"])
+    betas = {s: pd.DataFrame([rng.normal(0, 1e-3, len(isins))], index=idx, columns=isins) for s in ("beta_spread_hy", "beta_vix")}
+    if drop_vix_in:
+        betas["beta_vix"].loc[:, [i for i in isins if i.startswith(drop_vix_in)]] = np.nan
+    vol = pd.DataFrame([rng.uniform(0.05, 0.25, len(isins))], index=idx, columns=isins)
+    return pd.DataFrame(rows), betas, vol
+
+
+def test_rule2_counts_families_per_core_nature_and_leg():
+    scores, betas, vol = _rule2_world(44)                                      # 22 families per nature
+    res = fz.rule2(scores, betas, vol, min_families=20)
+    t = res["table"]
+    assert res["passes"] and res["months"] == 2 and set(t["families"]) == {22}
+    assert not ((t["leg"] == "vix_malus") & (t["nature"] == "Mixtos")).any()                   # neutral by rule: not judged
+    assert len(t) == 2 * (2 * 4 + 3)
+
+
+def test_rule2_reports_a_nature_short_of_the_minimum():
+    scores, betas, vol = _rule2_world(44, drop_vix_in="N3")                    # Renta Variable has no beta_vix
+    res = fz.rule2(scores, betas, vol, min_families=20)
+    assert not res["passes"] and {(r["nature"], r["leg"]) for r in res["short"]} == {("Renta Variable", "vix_malus")}
+    assert not fz.rule2(*_rule2_world(30), min_families=20)["passes"]          # 15 families per nature
+
+
+def test_rule2_reads_the_run_s_own_cache_keys_and_never_guesses(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "scores_long.parquet").write_bytes(b"")
+    assert fz.run_cache_keys(run / "scores_long.parquet") == {}
+    (run / "manifest.json").write_text('{"cache_keys": {"risk": "r1", "macro": "m1", "score": "s1"}}', encoding="utf-8")
+    assert fz.run_cache_keys(run / "scores_long.parquet") == {"risk": "r1", "macro": "m1", "score": "s1"}
+    (run / "manifest.json").write_text('{"args": {}}', encoding="utf-8")
+    with pytest.raises(SystemExit, match="records no cache keys"):
+        fz.main(["--rule2", "--scores", str(run / "scores_long.parquet"), "--cache-dir", str(tmp_path), "--out-dir", str(tmp_path / "o")])
