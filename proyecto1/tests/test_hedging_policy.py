@@ -89,12 +89,14 @@ def test_generic_hedge_class_pattern(name, should_match, desc):
 def test_share_class_hedging_word_order_variant():
     """FIX-HEDGE-4: 'cobertura de la clase de acciones/participaciones'
     (orden de palabras distinto de 'clase cubierta', ya cubierto por un
-    patrón preexistente)."""
-    assert _detect_hedging_policy(
-        "las posiciones en efectivo pueden resultar de beneficios por la "
-        "cobertura de la clase de acciones frente a la divisa base.",
-        "ES",
-    ) == "HEDGED"
+    patrón preexistente).
+
+    FND-0325 (HEDGING_RETRACTION_ENABLED, ON since 2026-12-05): the cash-position sentence describes where the fund's cash comes from (its
+    hedged classes), not the policy of THIS class, so it no longer counts with the guard ON; it still does with the guard OFF."""
+    cash = ("las posiciones en efectivo pueden resultar de beneficios por la "
+            "cobertura de la clase de acciones frente a la divisa base.")
+    assert _detect_hedging_policy(cash, "ES", fnd0325=True) is None
+    assert _detect_hedging_policy(cash, "ES", fnd0325=False) == "HEDGED"
     assert _detect_hedging_policy(
         "los beneficios derivados de la cobertura de la clase de "
         "participaciones se reinvertirán periódicamente.",

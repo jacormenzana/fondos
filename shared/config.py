@@ -857,11 +857,12 @@ KIID_DEALING_FREQUENCY_ENABLED: bool = True
 # scripts/mig/fondos/fnd0460_derivatives_usage_replay.py (COALESCE never clears). Read at call time by kiid_parser and pipeline. Rollback = False (values already written stay).
 DERIVATIVES_USAGE_PURPOSE_TEXT_ENABLED: bool = True
 # FND-0325 (2026-12-05): Hedging_Policy retraction. A stored 'Hedged' that no current signal supports (KIID text, name, characterizer, DB factsheet class name) is cleared
-# (writer 'ow'), then the existing rules run as for a new fund. Root cause: COALESCE never writes NULL, so the July precision fixes (FIX-HEDGCCY-1, FIX-HEDGE-5) left 58 labels
-# that no rule produces any more. The same switch turns on three pattern fixes of the persisted derivation (H ACC/INC/DIST only as the class tail, the HEDGE marker, the
-# Spanish cash-position guard). Fail-safe: WRONG_DOC, a KIID text under HEDGING_RETRACT_MIN_KIID_CHARS or a factsheet read error keeps the stored value. Read at call
-# time by kiid_parser and pipeline. OFF until the owner's order; once ON it stays ON (it is the permanent retraction rule). Rollback = False (values already cleared stay).
-HEDGING_RETRACTION_ENABLED: bool = False
+# (writer 'ow'), then the existing rules run as for a new fund. Root cause: COALESCE never writes NULL, so the July precision fixes (FIX-HEDGCCY-1, FIX-HEDGE-5) left
+# labels that no rule produces any more (replay 2026-12-05: 53 retractions, 3 name-marker additions). The same switch turns on three pattern fixes of the persisted
+# derivation (H ACC/INC/DIST only as the class tail, the HEDGE marker, the Spanish cash-position guard). Fail-safe: WRONG_DOC, a KIID text under
+# HEDGING_RETRACT_MIN_KIID_CHARS or a factsheet read error keeps the stored value. Read at call time by kiid_parser and pipeline. ON by owner order 2026-12-05
+# (list-limited P1 pass of the 56 replayed ISINs; the 7 retractions without a document signal accepted). Permanent rule. Rollback = False (values already cleared stay).
+HEDGING_RETRACTION_ENABLED: bool = True
 # Shortest KIID text a retraction may rest on. Measured 2026-12-05: the shortest in-universe text has 4,448 characters, the shortest retraction candidate 13,669, none of
 # 2,937 is under 2,000; a shorter text is a truncated extraction, not evidence of absence.
 HEDGING_RETRACT_MIN_KIID_CHARS: int = 2000
