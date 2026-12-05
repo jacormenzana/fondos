@@ -46,10 +46,12 @@ Production stays gated exclusively by FND-0438.
 - unknown codes as unknown weight;
 - whether the Mixtos exclusion from Credit_Quality auto-correction still applies.
 
-## Context note for a later phase: the macro layer (FND-0225, FND-0442 log 3497)
-The owner does not consider the macro layer worthless. FND-0225 (closed) retired the P3 macro multipliers for calibration and coverage defects, not for the architecture. Two investigation lines follow this package:
-- **L1, scale review:** audit the P3 macro multiplier thresholds against the actual distribution of P2 betas before discarding the layer. Prior evidence: `proyecto3/AGENTS.md` Layer 3 (PIT: no robust benefit beyond 2008-09) and `proyecto3/src/pit_crisis_variants.py`.
-- **L2, upstream attribute quality:** test whether better Geography / Development_Status (KIID + factsheet; Geography resumes in FND-0442 after this package) improves the availability and reliability of P2 betas, `beta_spread_hy` included, enough to reinstate macro adjustments in P3.
+## Next package after this one: the macro layer (**FND-0479**, DEPENDS_ON FND-0402)
+The macro-layer recovery has its own ticket, **FND-0479** (`[P3-ROADMAP]`, CHG/MEDIUM, opened 2026-12-05; FND-0442 log 3500). It starts when FND-0402 closes. The owner does not consider the macro layer worthless: the 2026-10-04 retirement (plain-text reference only: FND-0225, closed) rested on a coverage artifact and a unit mismatch, not on a test of the design.
+- **Phase 1, scale and intra-nature calibration:** cross-sectional quantiles or z-scores computed strictly within each `Fund_Nature`, replacing the static thresholds. The constants and code were removed from `fund_scorer.py` / `shared/config.py`, so they are re-added, not re-tuned. Also checks whether Geography accuracy (FND-0442) changes beta magnitude within each nature.
+- **Phase 2, PIT gate:** focus on `Crisis_Financiera` and the inflation regimes: ranking, net return, 15% maximum drawdown. It needs the PIT macro path (PIT v1 does not recompute the macro metrics). The switch ships OFF; production needs your approval.
+
+Prior evidence: `proyecto3/AGENTS.md` Layer 3 (PIT: no robust benefit beyond 2008-09, with the mis-scaled thresholds) and `proyecto3/src/pit_crisis_variants.py`.
 
 Facts measured 2026-12-05 (`gold.fund_metrics`, since_inception, real_flag 0):
 - `beta_spread_hy` is non-null for 2,660 of 2,942 funds. The ~10% of FND-0225 was the single-pass VIF dropping `spread_hy`, since fixed by the iterative VIF.
