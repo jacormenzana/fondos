@@ -61,3 +61,31 @@ def hold_reasons(holds: Mapping, as_of: date) -> dict:
             continue
         out[str(isin)] = f"data_hold: {h.get('ap')} until {until} ({str(h.get('reason', '')).strip()})"
     return out
+
+
+def expiring(holds: Mapping, as_of: date, days: int) -> list:
+    """[(isin, entry, days_left)] of the holds that need attention on `as_of`, sorted by ISIN (FND-0402 S0a): ACTIVE with `until` at most `days` away (days_left >= 0), or already
+    LAPSED while still listed in the registry (days_left < 0: the hold no longer holds, so the fund is selectable again). A hold that has not started yet, or whose dates cannot be
+    read, is not reported here (`validate_holds` reports unreadable dates). Pure."""
+    out = []
+    for isin, h in sorted(holds.items()):
+        since, until = _day(h.get("since")), _day(h.get("until"))
+        if since is None or until is None or as_of < since:
+            continue
+        left = (until - as_of).days
+        if left <= days:
+            out.append((str(isin), h, left))
+    return out
+
+
+def attention_lines(holds: Mapping, as_of: date, days: int) -> list:
+    """Sentences for the P3 build, the promotion and the P1+P2 cycle report: so a hold can no longer lapse unnoticed. Informative, never blocks. Pure."""
+    lines = []
+    for isin, h, left in expiring(holds, as_of, days):
+        if left >= 0:
+            lines.append(f"data hold of {isin} ({h.get('ap')}) expires on {h.get('until')} ({left} days): renew it in shared.config.P3_DATA_HOLDS "
+                         f"if {h.get('ap')} has no verdict yet, or the fund becomes selectable again")
+        else:
+            lines.append(f"data hold of {isin} ({h.get('ap')}) LAPSED on {h.get('until')}: the fund is selectable again; renew the entry or delete it "
+                         f"from shared.config.P3_DATA_HOLDS")
+    return lines

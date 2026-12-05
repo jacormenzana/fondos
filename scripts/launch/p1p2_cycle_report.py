@@ -801,6 +801,9 @@ def collect_governance(conn, today: date | None = None) -> dict:
         from shared.data_exemption import attention_lines as exemption_lines, load_build_dates
         out["residual_attention"] += [f"[data_suspect] {line}" for line in
                                       exemption_lines(_cfg_ex.DATA_SUSPECT_EXEMPTIONS, today or date.today(), load_build_dates(conn), _cfg_ex.DATA_SUSPECT_EXEMPTION_WARN_DAYS)]
+        from shared.data_hold import attention_lines as hold_lines   # FND-0402 S0a: data holds about to expire or lapsed while still listed
+        out["residual_attention"] += [f"[data_hold] {line}" for line in
+                                      hold_lines(_cfg_ex.P3_DATA_HOLDS, today or date.today(), _cfg_ex.P3_DATA_HOLD_WARN_DAYS)]
     except Exception as exc:                                      # noqa: BLE001
         out["error"] = f"{type(exc).__name__}: {exc}"
     try:

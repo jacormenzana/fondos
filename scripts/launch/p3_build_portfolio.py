@@ -127,6 +127,7 @@ def main(scenario_id: str | None = None, dry_run: bool = False, allow_stale: boo
           + (" -- el escenario NO sera promovible" if cash > MAX_PORTFOLIO_CASH_WEIGHT else ""))
     _selection_health(conn, scores, portfolio, reg)
     _class_access_health(conn, weights)
+    _hold_and_credit_watch(conn, portfolio)
     if not dry_run:
         print(f"Escenario '{scenario_id}' creado como DRAFT. No se promueve solo: p3_promote_scenario.py {scenario_id}")
         _hysteresis_shadow(conn, builder, reg, scenario_id, portfolio)
@@ -180,6 +181,21 @@ def _class_access_health(conn, weights) -> None:
         print(class_access.health_line(eff, active, sorted(weights), failing))
     except Exception as exc:                                  # noqa: BLE001 -- a monitor reports; it never refuses a build
         print(f"AVISO: class_access_health not run ({type(exc).__name__}: {str(exc)[:160]})")
+
+
+def _hold_and_credit_watch(conn, portfolio) -> None:
+    """FND-0402 S0 (report-only): data holds about to expire or already lapsed, and the credit watch over the selected Defensiva funds. Fail-soft, the read in its own savepoint:
+    it can never change the DRAFT, the RC or a gate."""
+    try:
+        import datetime as dt
+        from shared import config, credit_breakdown, data_hold
+        for line in data_hold.attention_lines(config.P3_DATA_HOLDS, dt.date.today(), config.P3_DATA_HOLD_WARN_DAYS):
+            print(f"AVISO: {line}")
+        defensiva = [f["isin"] for f in portfolio.all_funds if f.get("subportfolio") == "Defensiva"]
+        for line in credit_breakdown.watch(conn, defensiva):
+            print(f"AVISO: {line}")
+    except Exception as exc:                                  # noqa: BLE001 -- a monitor reports; it never refuses a build
+        print(f"AVISO: hold / credit watch not run ({type(exc).__name__}: {str(exc)[:160]})")
 
 
 def _hysteresis_shadow(conn, builder, reg, scenario_id, portfolio) -> None:

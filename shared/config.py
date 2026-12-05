@@ -536,6 +536,17 @@ P3_DATA_HOLDS: dict = {
     "IE00008TZ2E8": {"ap": "FND-0402", "since": "2026-12-05", "until": "2027-03-05",
                      "reason": "Credit_Quality 'Investment Grade' is nature/name-derived; DB factsheet shows 81% high-yield ratings; under review in FND-0402"},
 }
+# Days before a hold's 'until' from which the P3 build, the promotion and the P1+P2 cycle report print it (shared.data_hold.attention_lines; FND-0402 plan v3.2 S0a), and a lapsed
+# entry still listed is printed until it is deleted. Informative only: a hold never renews by itself (renewal = a commit that moves 'until', at most HOLD_MAX_DAYS).
+P3_DATA_HOLD_WARN_DAYS: int = 14
+# FND-0402 plan v3.2: the DB factsheet credit breakdown (shared/credit_breakdown.py). An edition is invalid, and abstains, when a row weighs below CQ_EDITION_MIN_WEIGHT_PCT or the printed
+# sum falls outside [CQ_EDITION_SUM_MIN_PCT, CQ_EDITION_SUM_MAX_PCT] (owner-approved review 3: covers the 33 measured anomalies and keeps the top-10 truncated editions, whose cut tail is
+# counted against them in HY_upper). S0b credit watch: the P3 build and the promotion PRINT every selected Defensiva fund whose factsheet HY share of its rated weight is at least
+# P3_CREDIT_WATCH_HY_RATED_MIN (the majority level that sized the problem, FND-0402 log 3492; no new value). It never excludes; it is retired when the S6 factsheet tier goes live.
+CQ_EDITION_MIN_WEIGHT_PCT: float = -10.0
+CQ_EDITION_SUM_MIN_PCT: float = 80.0
+CQ_EDITION_SUM_MAX_PCT: float = 110.0
+P3_CREDIT_WATCH_HY_RATED_MIN: float = 0.50
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last

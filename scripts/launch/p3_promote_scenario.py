@@ -303,6 +303,17 @@ def main(argv=None) -> int:
                 print(f"AVISO: {line}")
         except Exception as exc:                                 # noqa: BLE001
             print(f"AVISO: no se pudieron leer las exenciones verificadas ({type(exc).__name__}: {exc})")
+        try:                                                     # FND-0402 S0: data holds about to expire / lapsed, and the credit watch over the scenario's Defensiva funds (informative, never blocks)
+            from datetime import date as _date
+            from shared import config as _cfg_hold, credit_breakdown, data_hold
+            for line in data_hold.attention_lines(_cfg_hold.P3_DATA_HOLDS, _date.today(), _cfg_hold.P3_DATA_HOLD_WARN_DAYS):
+                print(f"AVISO: {line}")
+            defensiva = [r[0] for r in conn.execute("SELECT isin FROM portfolio_weights WHERE scenario_id = %s AND block = 'Defensiva'",
+                                                    (args.scenario_id,)).fetchall()]
+            for line in credit_breakdown.watch(conn, defensiva):
+                print(f"AVISO: {line}")
+        except Exception as exc:                                 # noqa: BLE001
+            print(f"AVISO: no se pudo leer la retencion de datos / vigilancia de credito ({type(exc).__name__}: {exc})")
 
         reason = (args.accept_alarms or "").strip()
         ap_id = (args.ap or "").strip().upper()
