@@ -6993,12 +6993,12 @@ def validate_all_semantic_consistency(
     # (p.ej. KIID erróneo que aportó atributos de un sub-fondo de RF).
     # Mixtos EXCLUIDOS: pueden tener componente FI, 'Not Applicable' ya es correcto.
     # ----------------------------------------------------------------
-    _CQ_DP_EQUITY_NATURES = {"Renta Variable", "Alternativo", "Estructurado"}
     _nature_17 = cr.get("Fund_Nature")
-    if _nature_17 in _CQ_DP_EQUITY_NATURES:
+    if _nature_17 in CQ_NOT_APPLICABLE_NATURES:            # one set with the lineage helper (FND-0402 S1)
         _cq_17 = cr.get("Credit_Quality")
         if _cq_17 is not None and _cq_17 != "Not Applicable":
             cr["Credit_Quality"] = "Not Applicable"
+            cr[CQ_SOURCE_KEY] = "not_applicable"           # 'Not Applicable' <=> not_applicable
             warnings.append({
                 "rule": "CreditQuality-Nature",
                 "message": (
@@ -7745,27 +7745,43 @@ def _credit_hy_name_tokens(enabled: Optional[bool] = None) -> list:
     return CREDIT_HY_NAME_TOKENS + CREDIT_HY_NAME_TOKENS_COMPACT if on else CREDIT_HY_NAME_TOKENS
 
 
-def derive_credit_quality(nature, name_l, hy_compact_token: Optional[bool] = None):
-    """Calidad crediticia (baseline institucional por rating medio de cartera):
+# ── Credit_Quality lineage (FND-0402 plan v3.2 S1) ─────────────────────────────────────────────────────────────────────────────────────
+# Every Credit_Quality value travels with the SOURCE that produced it, in the private record key CQ_SOURCE_KEY (never persisted before the S4 column exists):
+#   name           a name token fired (HY, Mixed or IG tokens of derive_credit_quality)
+#   default        no token: the nature fallback (RF Corto -> IG, RF Flexible -> Mixed) or the P14 default for an empty value
+#   regulatory     Monetario (money-market funds are IG by regulation)
+#   not_applicable an RF attribute that does not apply to the nature ('Not Applicable' <=> not_applicable, INTER-17 included)
+#   kiid           BL-B6-HY-KIID: an explicit sub-IG mandate in the KIID text
+#   factsheet      reserved for the S3 factsheet tier (behind CREDIT_QUALITY_FACTSHEET_ENABLED); never produced in S1
+# Value and source are set together, always: (None, None) for Restantes / an undeterminable nature.
+CQ_SOURCE_KEY = "_credit_quality_source"
+CQ_SOURCES: tuple = ("name", "default", "regulatory", "not_applicable", "kiid", "factsheet")
+# INTER-17 (SC-D1): natures for which any Credit_Quality other than 'Not Applicable' is contamination. Mixtos are excluded on purpose (they may hold an RF sleeve).
+CQ_NOT_APPLICABLE_NATURES = frozenset({"Renta Variable", "Alternativo", "Estructurado"})
+
+
+def derive_credit_quality_sourced(nature, name_l, hy_compact_token: Optional[bool] = None) -> tuple:
+    """(Credit_Quality, source) from the nature and the lower-cased name: the branch that fired is the source (FND-0402 S1). Pure.
+    Calidad crediticia (baseline institucional por rating medio de cartera):
     IG = media ≥ BBB-/Baa3 · HY = media ≤ BB+/Ba1 ·
     Mixed = mandato cruza el umbral (crossover/flexible, sin sleeve ≥ ~80%).
-    Aproximada por señales de nombre/mandato. Devuelve None para Restantes."""
+    Aproximada por señales de nombre/mandato. Devuelve (None, None) para Restantes."""
     if nature in ("Renta Variable", "Mixtos", "Estructurado", "Alternativo"):
-        return "Not Applicable"
+        return "Not Applicable", "not_applicable"
     if nature == "Monetario":
-        return "Investment Grade"          # MMF: alta calidad por regulación
+        return "Investment Grade", "regulatory"   # MMF: alta calidad por regulación
     hy_tokens = _credit_hy_name_tokens(hy_compact_token)   # one list for both branches (see CREDIT_HY_NAME_TOKENS)
     if nature == "Renta Fija Corto Plazo":
         if any(k in name_l for k in hy_tokens):
-            return "High Yield"
-        return "Investment Grade"          # crédito corto predominante IG
+            return "High Yield", "name"
+        return "Investment Grade", "default"      # crédito corto predominante IG
     if nature == "Renta Fija Flexible":
         if any(k in name_l for k in hy_tokens):
-            return "High Yield"
+            return "High Yield", "name"
         if any(k in name_l for k in ["crossover", "flexible", "strategic",
                                      "unconstrained", "total return", "opportunistic",
                                      "multi sector", "multi-sector"]):
-            return "Mixed"
+            return "Mixed", "name"
         # FIX-CQ-EM-SOVEREIGN-1 (2026-08-22): EM sovereign/government bond funds
         # hold both IG and sub-IG debt (JPM EMBI+/GBI-EM cover IG+HY tiers).
         # Check before the generic "sovereign"/"govt" IG assignment so EM funds
@@ -7775,12 +7791,104 @@ def derive_credit_quality(nature, name_l, hy_compact_token: Optional[bool] = Non
                                       "em government", "em sovereign",
                                       "emerging market bond",
                                       "emerging market debt"]):
-            return "Mixed"
+            return "Mixed", "name"
         if any(k in name_l for k in ["investment grade", " ig ", "government",
                                      "sovereign", "govt", "aggregate", "core bond"]):
-            return "Investment Grade"
-        return "Mixed"                     # crédito flexible por defecto cruza el umbral
-    return None                            # Restantes / no determinable → NULL
+            return "Investment Grade", "name"
+        return "Mixed", "default"                 # crédito flexible por defecto cruza el umbral
+    return None, None                             # Restantes / no determinable → NULL
+
+
+def derive_credit_quality(nature, name_l, hy_compact_token: Optional[bool] = None):
+    """The value of derive_credit_quality_sourced (callers that do not carry the lineage)."""
+    return derive_credit_quality_sourced(nature, name_l, hy_compact_token)[0]
+
+
+# BL-B6-HY-KIID (2026-07-13), moved unchanged from pipeline.py (FND-0402 S1). KIID-mandate High Yield override for name-silent HY funds: derive_credit_quality() is
+# name-only and defaults RF_Corto/RF_Flexible to "Investment Grade" when no HY token appears in the fund name. Some funds invest in sub-IG bonds without using
+# "High Yield" / "HY" / "h.y." in their name (e.g. UBS Floating Rate Income — "calificaciones de menor calidad"). Deliberately conservative — does NOT include
+# "alto rendimiento" (too generic; often describes performance target, not credit tier) or bare "high yield" (appears in risk warnings of IG funds).
+# FIX-B6-2 (2026-07-15): government-bond funds can use sub-IG CDS for hedging; their KIID therefore contains "inferior a grado de inversión" in the derivatives
+# section, which is not a mandate description. Confirmed false positive: SISF EURO GOVERNMENT BOND (LU0106236002).
+# FIX-B6-3b (2026-07-15): "aggregate" bond index funds are IG broad-market trackers that may describe a ~3-5% HY floor. Confirmed false positive: JPM US AGGREGATE (LU0679000579).
+_CQ_KIID_IG_NAME_GUARDS = [
+    "government bond", "sovereign bond", "treasury bond",
+    "euro government", "staatsanleihen", "gilt",
+    "aggregate",   # FIX-B6-3b: broad IG index trackers
+]
+_CQ_KIID_HY_SIGNALS = [
+    "calificaciones de menor calidad",   # UBS Floating Rate Income
+    "inferior a grado de inversión",     # explicit sub-IG declaration
+    "inferiores a grado de inversión",   # plural variant
+    "sub-investment grade",              # EN sub-IG (PRIIPs KIDs)
+    "calificación inferior a grado de inversión",
+    # FIX-B6-2 (2026-07-15): EN/mixed PRIIPs KIDs mix Spanish "inferior a" with English "investment grade" term.
+    "inferior a investment grade",
+]
+# FIX-B6-4 (2026-07-16): IG-primary / allowance context guard (R-6). Some IG-primary funds (e.g. SISF Euro Short Term, JPM US Sh Duration) describe a *limited*
+# sub-IG allowance in their KIID using the same phrases that genuinely identify HY mandates. Generic context check (no fund names — P#5): when a sub-IG signal
+# matches, inspect a bounded window around the match; if it contains an IG-majority/allowance qualifier the fund is IG-primary and the override is suppressed.
+_CQ_KIID_IG_PRIMARY_QUALIFIERS = re.compile(
+    r"al\s+menos\s+(?:dos\s+tercios|el\s+\d+\s*%|\d+\s*%)?"
+    r"|como\s+m[ií]nimo\s+(?:el\s+)?\d+\s*%"
+    r"|(?:el\s+)?\d{2,3}\s*%\s+de\s+(?:los\s+)?t[íi]tulos?\s+con\s+calificaci[oó]n\s+investment\s+grade"
+    r"|principalmente\s+en\s+t[íi]tulos?\s+de\s+deuda\s+con\s+calificaci[oó]n\s+investment\s+grade"
+    r"|de\s+manera\s+limitada"
+    r"|de\s+forma\s+limitada"
+    r"|hasta\s+un\s+\d+\s*%[^.]{0,30}(?:inferior|sub.investment|menor\s+calidad)"
+    r"|podr[aá]\s+invertir(?:[^.]{0,60}de\s+manera\s+limitada)"
+    r"|mayoritariamente\s+en\s+.{0,60}grado\s+de\s+inversi[oó]n",
+    re.I,
+)
+
+
+def _cq_kiid_ig_allowance_context(kt: str, signal: str) -> bool:
+    """True if `signal` in `kt` appears inside an IG-majority/allowance clause. Looks back 400 chars (long IG-mandate sentences where the qualifier precedes
+    the sub-IG allowance clause by ~300+ chars, as in "al menos dos tercios … grado de inversión … inferior a") and 200 ahead."""
+    pos = kt.find(signal)
+    if pos == -1:
+        return False
+    window = kt[max(0, pos - 400): pos + len(signal) + 200]
+    return bool(_CQ_KIID_IG_PRIMARY_QUALIFIERS.search(window))
+
+
+def credit_quality_kiid_hy_mandate(fund_name: Optional[str], kiid_text: Optional[str]) -> bool:
+    """BL-B6-HY-KIID signal: the KIID states a sub-IG mandate and the name is not an IG-primary mandate (FIX-B6-2/3b) and the signal is not an IG allowance (FIX-B6-4). Pure."""
+    if not kiid_text:
+        return False
+    if any(g in (fund_name or "").lower() for g in _CQ_KIID_IG_NAME_GUARDS):
+        return False
+    kt = kiid_text.lower()
+    signal = next((k for k in _CQ_KIID_HY_SIGNALS if k in kt), None)
+    return bool(signal) and not _cq_kiid_ig_allowance_context(kt, signal)
+
+
+def resolve_credit_quality(value, source, *, nature, family=None, fund_name=None, kiid_text=None) -> tuple:
+    """(Credit_Quality, source) after the pipeline's own stages, given the block's (value, source) (FND-0402 S1; behaviour-identical to the inline code it replaced):
+      1. 'No aplica' -> 'Not Applicable' (BL-34b);
+      2. P14 defaults for an empty value (BL-34 / BL-42): RV -> Not Applicable; RF Flexible / RF Corto -> Mixed; Monetario -> Investment Grade; Mixtos -> Not Applicable
+         for Family 'Income Oriented', else Mixed (BL-65b); any other nature keeps the empty value;
+      3. BL-B6-HY-KIID: Investment Grade + KIID text + not Monetario + credit_quality_kiid_hy_mandate -> High Yield (source 'kiid').
+    The pair is returned together; a value without a source keeps None as its source (the S1 census counts such pairs). Pure."""
+    if value == "No aplica":
+        value, source = "Not Applicable", "not_applicable"
+    elif not value:
+        if nature == "Renta Variable":
+            value, source = "Not Applicable", "not_applicable"
+        elif nature in ("Renta Fija Flexible", "Renta Fija Corto Plazo"):
+            value, source = "Mixed", "default"
+        elif nature == "Monetario":
+            value, source = "Investment Grade", "regulatory"
+        elif nature == "Mixtos":
+            # BL-42: Income Oriented (RV dominante con búsqueda de renta): Not Applicable; Mixtos genérico sin señal de crédito: Mixed (blend de calidades).
+            if family == "Income Oriented":
+                value, source = "Not Applicable", "not_applicable"
+            else:
+                value, source = "Mixed", "default"
+    if (value == "Investment Grade" and kiid_text and nature != "Monetario"      # FIX-B6-3a: Monetario cannot hold HY by regulation
+            and credit_quality_kiid_hy_mandate(fund_name, kiid_text)):
+        value, source = "High Yield", "kiid"
+    return value, source
 
 
 def derive_liquidity_profile(name_l):
@@ -7937,9 +8045,10 @@ def derive_v20_attributes(record: dict, fund_name: str) -> dict:
 
     # Renta fija: duración + calidad crediticia
     record["Duration_Profile"] = derive_duration_profile(nature, name_l)
-    _cq = derive_credit_quality(nature, name_l)
+    _cq, _cq_src = derive_credit_quality_sourced(nature, name_l)
     if _cq is not None:
         record["Credit_Quality"] = _cq
+        record[CQ_SOURCE_KEY] = _cq_src          # FND-0402 S1: the value and its source travel together
 
     # Liquidez de contratación (UCITS → Daily por defecto)
     record["Liquidity_Profile"] = derive_liquidity_profile(name_l)

@@ -237,6 +237,8 @@ from core.classify_utils import (
     semantic_validation_to_dq_tuples,                       # Fase 4: DQ persistence
     RFC_INCOMPATIBLE_FAMILIES,                              # BL-64e / BL-64E-INLINE (P#11 DRY)
     natural_currency_hedging_default,                       # FND-0325: the v22 default, one definition (pipeline + replay)
+    resolve_credit_quality,                                 # FND-0402 S1: P14 defaults + BL-B6-HY-KIID as (value, source)
+    CQ_SOURCE_KEY,                                          # FND-0402 S1: private record key of the Credit_Quality source
 )
 try:
     from proyecto1.core.fund_characterizer import characterize_fund
@@ -1414,6 +1416,7 @@ def run_block(
                 # Canonico v17 — fund_characterizer
                 "Investment_Focus": classification.get("Investment_Focus"),
                 "Credit_Quality":  classification.get("Credit_Quality"),
+                CQ_SOURCE_KEY:     classification.get(CQ_SOURCE_KEY),   # FND-0402 S1: travels with the value (private key, never persisted before S4)
 
                 # Canonico v20 — derive_v20_attributes (engine). ROOT-CAUSE
                 # (Issue-1): sin estas claves el dict cherry-pick descartaba los
@@ -2172,132 +2175,22 @@ def run_block(
             if not fund_master_record.get("Leverage_Used"):
                 fund_master_record["Leverage_Used"] = "NO"
 
-            # Credit_Quality: default para Nature sin detección (P14)
-            # BL-34: "Not Applicable" en inglés (coherente con BL-24/Principio #8)
-            # BL-34b: normalizar "No aplica" existente en BD → "Not Applicable"
-            # BL-42 v23: añadido default para Mixtos (219 NULL)
-            _cq = fund_master_record.get("Credit_Quality")
-            if _cq == "No aplica":
-                fund_master_record["Credit_Quality"] = "Not Applicable"
-            elif not _cq:
-                _nat14 = fund_master_record.get("Fund_Nature")
-                if _nat14 == "Renta Variable":
-                    fund_master_record["Credit_Quality"] = "Not Applicable"
-                elif _nat14 in ("Renta Fija Flexible", "Renta Fija Corto Plazo"):
-                    fund_master_record["Credit_Quality"] = "Mixed"
-                elif _nat14 == "Monetario":
-                    fund_master_record["Credit_Quality"] = "Investment Grade"
-                elif _nat14 == "Mixtos":
-                    # BL-42: default diferenciado por Family.
-                    # Income Oriented (RV dominante con búsqueda de renta): Not Applicable
-                    # Mixtos genérico sin señal de crédito: Mixed (blend de calidades)
-                    # BL-65b: comparacion actualizada a EN canónico.
-                    _fam14 = fund_master_record.get("Family")
-                    if _fam14 == "Income Oriented":
-                        fund_master_record["Credit_Quality"] = "Not Applicable"
-                    else:
-                        fund_master_record["Credit_Quality"] = "Mixed"
-
-            # BL-B6-HY-KIID (2026-07-13): KIID-mandate High Yield override for
-            # name-silent HY funds. derive_credit_quality() is name-only and
-            # defaults RF_Corto/RF_Flexible to "Investment Grade" when no HY
-            # token appears in the fund name. Some funds invest in sub-IG bonds
-            # without using "High Yield" / "HY" / "h.y." in their name (e.g.
-            # UBS Floating Rate Income — "calificaciones de menor calidad").
-            # Only fires when: (a) current CQ is IG, (b) KIID text is available,
-            # (c) an unambiguous sub-IG / HY phrase appears in the full text,
-            # (d) fund name does not identify it as an IG-primary mandate
-            # (government/sovereign/treasury bonds — FIX-B6-2, 2026-07-15).
-            # Deliberately conservative — does NOT include "alto rendimiento"
-            # (too generic; often describes performance target, not credit tier)
-            # or bare "high yield" (appears in risk warnings of IG funds).
-            _cq_cur = fund_master_record.get("Credit_Quality")
-            # FIX-B6-3a (2026-07-15): Monetario funds are money-market instruments
-            # by regulatory definition — they cannot hold HY bonds. Any "inferior a
-            # investment grade" language in their KIID describes a permitted exception
-            # floor, not the primary mandate. Exclude Monetario entirely.
-            if (_cq_cur == "Investment Grade" and kiid_text
-                    and fund_master_record.get("Fund_Nature") != "Monetario"):
-                _kt_lower = kiid_text.lower()
-                # FIX-B6-2 (2026-07-15): government-bond funds can use sub-IG CDS
-                # for hedging; their KIID therefore contains "inferior a grado de
-                # inversión" in the derivatives section, which is not a mandate
-                # description. Guard: if the fund name identifies it as a government
-                # or sovereign bond fund, skip BL-B6-HY-KIID entirely.
-                # Confirmed false positive: SISF EURO GOVERNMENT BOND (LU0106236002).
-                # FIX-B6-3b (2026-07-15): "aggregate" bond index funds (Bloomberg US
-                # Aggregate, Euro Aggregate) are IG broad-market trackers. They can
-                # hold ~3-5% HY (index composition) and their KIID may describe that
-                # HY floor — this is not a HY mandate. Guard: "aggregate" in name.
-                # Confirmed false positive: JPM US AGGREGATE (LU0679000579).
-                _fund_name_l_b6 = (fund_master_record.get("Fund_Name") or "").lower()
-                _IG_NAME_GUARDS = [
-                    "government bond", "sovereign bond", "treasury bond",
-                    "euro government", "staatsanleihen", "gilt",
-                    "aggregate",   # FIX-B6-3b: broad IG index trackers
-                ]
-                _is_ig_name = any(g in _fund_name_l_b6 for g in _IG_NAME_GUARDS)
-                if not _is_ig_name:
-                    _hy_kiid_signals = [
-                        "calificaciones de menor calidad",   # UBS Floating Rate Income
-                        "inferior a grado de inversión",     # explicit sub-IG declaration
-                        "inferiores a grado de inversión",   # plural variant
-                        "sub-investment grade",              # EN sub-IG (PRIIPs KIDs)
-                        "calificación inferior a grado de inversión",
-                        # FIX-B6-2 (2026-07-15): EN/mixed PRIIPs KIDs mix Spanish
-                        # "inferior a" with English "investment grade" term.
-                        "inferior a investment grade",
-                    ]
-                    # FIX-B6-4 (2026-07-16): IG-primary / allowance context guard (R-6).
-                    # Some IG-primary funds (e.g. SISF Euro Short Term, JPM US Sh Duration)
-                    # describe a *limited* sub-IG allowance in their KIID using the same
-                    # phrases that genuinely identify HY mandates. The name-only guards
-                    # (FIX-B6-2/3) don't catch them. Add a generic context check (no fund
-                    # names — P#5): when a sub-IG signal matches, inspect a bounded window
-                    # (~±180 chars) around the match; if it contains an IG-majority/allowance
-                    # qualifier the fund is IG-primary and the override is suppressed.
-                    # Conservative: genuine HY funds state sub-IG as the primary mandate
-                    # without majority-qualifier qualifications.
-                    _IG_PRIMARY_QUALIFIERS = re.compile(
-                        r"al\s+menos\s+(?:dos\s+tercios|el\s+\d+\s*%|\d+\s*%)?"
-                        r"|como\s+m[ií]nimo\s+(?:el\s+)?\d+\s*%"
-                        r"|(?:el\s+)?\d{2,3}\s*%\s+de\s+(?:los\s+)?t[íi]tulos?\s+con\s+calificaci[oó]n\s+investment\s+grade"
-                        r"|principalmente\s+en\s+t[íi]tulos?\s+de\s+deuda\s+con\s+calificaci[oó]n\s+investment\s+grade"
-                        r"|de\s+manera\s+limitada"
-                        r"|de\s+forma\s+limitada"
-                        r"|hasta\s+un\s+\d+\s*%[^.]{0,30}(?:inferior|sub.investment|menor\s+calidad)"
-                        r"|podr[aá]\s+invertir(?:[^.]{0,60}de\s+manera\s+limitada)"
-                        r"|mayoritariamente\s+en\s+.{0,60}grado\s+de\s+inversi[oó]n",
-                        re.I,
-                    )
-
-                    def _is_ig_allowance_context(kt: str, signal: str) -> bool:
-                        """Return True if 'signal' in 'kt' appears inside an IG-majority/allowance clause."""
-                        pos = kt.find(signal)
-                        if pos == -1:
-                            return False
-                        # Look back 400 chars (covers long IG-mandate sentences where
-                        # the qualifier precedes the sub-IG allowance clause by ~300+ chars,
-                        # as in "al menos dos tercios … grado de inversión … inferior a").
-                        window = kt[max(0, pos - 400): pos + len(signal) + 200]
-                        return bool(_IG_PRIMARY_QUALIFIERS.search(window))
-
-                    _matched_signal = next(
-                        (k for k in _hy_kiid_signals if k in _kt_lower), None
-                    )
-                    if _matched_signal and not _is_ig_allowance_context(_kt_lower, _matched_signal):
-                        fund_master_record["Credit_Quality"] = "High Yield"
-                        # FIX-B6-HY-LOGGER (2026-07-14): pipeline.py has no `logger`
-                        # object (it logs via print + _dq_issues tuples). The previous
-                        # `logger.info(...)` call here was a NameError that crashed the
-                        # per-ISIN loop on every fund reaching this branch, silently
-                        # aborting their persist. Use _dq_issues so the override is
-                        # visible in fund_data_quality_issues.
-                        _dq_issues.append((
-                            "BL_B6_HY_KIID", "INFERRED", "INFO",
-                            f"[{isin}] BL-B6-HY-KIID: Credit_Quality IG→HY "
-                            "(sub-IG mandate in KIID text)",
-                        ))
+            # Credit_Quality (FND-0402 S1): P14 defaults (BL-34 / BL-34b / BL-42 / BL-65b) and BL-B6-HY-KIID moved unchanged into
+            # classify_utils.resolve_credit_quality, which returns the value with its source; both are set together, always.
+            _cq_prev = fund_master_record.get("Credit_Quality")
+            _cq_new, _cq_src = resolve_credit_quality(
+                _cq_prev, fund_master_record.get(CQ_SOURCE_KEY),
+                nature=fund_master_record.get("Fund_Nature"), family=fund_master_record.get("Family"),
+                fund_name=fund_master_record.get("Fund_Name"), kiid_text=kiid_text)
+            fund_master_record["Credit_Quality"] = _cq_new
+            fund_master_record[CQ_SOURCE_KEY] = _cq_src
+            if _cq_src == "kiid" and _cq_new == "High Yield" and _cq_prev != "High Yield":
+                # FIX-B6-HY-LOGGER (2026-07-14): pipeline.py logs via _dq_issues tuples (persisted in fund_data_quality_issues).
+                _dq_issues.append((
+                    "BL_B6_HY_KIID", "INFERRED", "INFO",
+                    f"[{isin}] BL-B6-HY-KIID: Credit_Quality IG→HY "
+                    "(sub-IG mandate in KIID text)",
+                ))
 
             # ── Defaults semánticos P14-ext (v24) ──────────────────────────
             # Principio: NULL puede significar "no detectado" o "no aplica
@@ -3144,6 +3037,8 @@ def run_block(
             for _sk, _sv in _sem_corrected_rec.items():
                 if not _sk.startswith("_"):
                     fund_master_record[_sk] = _sv
+            if CQ_SOURCE_KEY in _sem_corrected_rec:          # FND-0402 S1: INTER-17 moves the source with the value
+                fund_master_record[CQ_SOURCE_KEY] = _sem_corrected_rec[CQ_SOURCE_KEY]
 
             # INTER-MCF universal: si el master-validator anuló Market_Cap_Focus
             # para una naturaleza no-equity, marcar para overwrite (bypass COALESCE).
