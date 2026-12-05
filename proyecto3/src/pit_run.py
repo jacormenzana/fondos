@@ -111,13 +111,18 @@ def compute_pit_scores(
     levers: "RL.LeverConfig | None" = None,
     fee_aware: "bool | None" = None,
     fee_tolerance: "float | None" = None,
+    macro_legs: "bool | None" = None,
+    macro_families: "tuple | None" = None,
 ) -> PitRun:
     """Run the whole PIT scoring chain for the dates `at`. ipc_lag_months defaults to the regime IPC lag.
     levers (Package L step F, PREREG_P3_5A): the ranking levers that are on (None = the configuration's switches, all OFF by default; an explicit `LeverConfig()` = none). The trailing 60 / 36-month
     frames they read are cached like the other risk frames; L4 needs `inputs.fees`; the lever values enter the score cache key only when a lever is on.
     fee_aware / fee_tolerance (P3-7, arm B): the fee-aware class choice of the scorer's family de-duplication for THIS run (None = the switch P3_FEE_AWARE_CLASS_ENABLED); ON needs `inputs.fees`; the tolerance
     enters the score cache key only when the choice is ON (`fee_aware_key_parts`).
-    frames_out (FND-0435): a dict that receives the metric frame each date is scored on; it bypasses the scoring-block cache (a cache hit would never build the frames), nothing else changes."""
+    frames_out (FND-0435): a dict that receives the metric frame each date is scored on; it bypasses the scoring-block cache (a cache hit would never build the frames), nothing else changes.
+    macro_legs / macro_families (FND-0479, PREREG_FND-0479): the within-nature macro legs for THIS run (None = MACRO_LEGS_CALIBRATED_ENABLED, OFF;
+    the CLI passes on/off so the OFF and ON runs share one code state) and their families. ON needs group B (macro_variant) and reads the expanding
+    vol_ann; the legs' signature (families, leg table, min families, cap) enters the score cache key only when ON (an OFF run keeps today's keys)."""
     at = pd.DatetimeIndex(at)
     lag = REGIME_PUBLICATION_LAG_MONTHS.get("ipc_index", 0) if ipc_lag_months is None else ipc_lag_months
     assert_series_cover(at, inputs.rate, inputs.ipc, lag)                  # FND-0228: bfill cannot reach an evaluation date
@@ -240,6 +245,15 @@ def compute_pit_scores(
         timings["macro"], hits["macro"] = secs, hit
         macro_key = (macro_key,)
 
+    # ---- FND-0479: the within-nature macro legs (resolved once; ON without group B is an error, never a silent neutral run) ----
+    legs_on = bool(_config.MACRO_LEGS_CALIBRATED_ENABLED if macro_legs is None else macro_legs)
+    legs_key = ()
+    if legs_on:
+        if macro is None:
+            raise ValueError("compute_pit_scores: the macro legs are ON but there are no group B betas (run with macro_variant=..., e.g. iterative_hy)")
+        from proyecto3.src.macro_legs import signature as _legs_signature
+        legs_key = ({"macro_legs": _legs_signature(macro_families)},)
+
     # ---- d2: score the universe at every date (the dominant cost: cached too, except with keep_detail) ----
     # FND-0254: the live build-time eligibility rule's NAV-continuity part, evaluated from the NAV rows observable at each date and fed
     # to the scorer's own check_hard_filters. Stale NAV is the universe rule above (max_stale_days, now the live P3_FUND_NAV_MAX_AGE_DAYS);
@@ -265,6 +279,7 @@ def compute_pit_scores(
                              {"stale": max_stale_days, "min_obs": min_obs, "cur": current_universe_only,
                               "scorer_cfg": SCORER_CONFIG_HASH, "universe_cols": 2},          # FND-0192: a changed scorer value can never hit a stale cache
                              CODE_VERSION, *macro_key,          # macro_key empty without group B
+                             *legs_key,                         # FND-0479: empty while the macro legs are OFF
                              *([{"nav_continuity": elig_params}] if elig_on else []),     # FND-0254: part of the key only when the rule is ON
                              *([{"data_suspect": suspect_params}] if suspect_on else []),  # FND-0394: idem
                              *lever_key_parts(levers, inputs.fees),                        # Package L: idem; nothing while every lever is off
@@ -296,6 +311,7 @@ def compute_pit_scores(
                 max_stale_days=max_stale_days, min_obs=min_obs, current_universe_only=current_universe_only,
                 keep_detail=keep_detail, macro=macro, nav_gap=_nav_gap_for(block), log_universe=False, data_suspect=suspect_run,
                 frames_out=frames_out, levers=levers, lever_inputs=lever_inputs, fee_aware=fee_aware, fee_tolerance=fee_tolerance,
+                macro_legs=legs_on, macro_families=macro_families, macro_vol=risk.get("vol_ann") if legs_on else None,
             )
             out = {"scores": s.drop(columns=["detail"]) if (keep_detail and "detail" in s.columns) else s, "universe": u}
             if keep_detail:

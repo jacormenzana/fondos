@@ -73,6 +73,7 @@ sys.path.insert(0, str(_ROOT))
 
 from proyecto3.src.regime_classifier import RegimeResult
 from proyecto3.src import ranking_levers as RL                     # Package L step F: the four preregistered levers, one implementation for the live build and the PIT (R3)
+from proyecto3.src import macro_legs as ML                          # FND-0479: the within-nature macro legs, one implementation for the live build and the PIT
 from shared import config as _shared_config
 from shared.config import (
     METRIC_VERSION_SHORT,
@@ -307,7 +308,15 @@ def scoring_metric_requests(regime: str | None = None) -> list:
             ("return_ann_slope",      "rolling_3y",      1),
         ]
 
+    # FND-0479: the inputs of the within-nature macro legs, read ONLY while a macro-leg switch is ON (OFF: the request list is exactly what it was)
+    if _shared_config.MACRO_LEGS_CALIBRATED_ENABLED or _shared_config.MACRO_LEGS_SHADOW_ENABLED:
+        metrics_needed += [(m, "since_inception", 0) for m in MACRO_LEG_INPUTS]
+
     return metrics_needed
+
+
+# FND-0479: the P2 metrics the macro legs read (proyecto3/src/macro_legs.py): the four betas of P2's macro OLS and the fund's own volatility (the VIX residual)
+MACRO_LEG_INPUTS = ("beta_spread_hy", "beta_vix", "beta_oil", "beta_rate_eu", "vol_ann")
 
 
 def load_fund_metrics_for_scoring(
@@ -1091,9 +1100,17 @@ def lever_metric_requests(levers: "RL.LeverConfig") -> list:
 
 def score_funds_from_df(df: pd.DataFrame, regime: str, verbose: bool = True,
                         levers: "RL.LeverConfig | None" = None, recovery_k: "float | None" = None,
-                        fee_aware: "bool | None" = None, fee_tolerance: "float | None" = None) -> pd.DataFrame:
+                        fee_aware: "bool | None" = None, fee_tolerance: "float | None" = None,
+                        macro_legs: "bool | None" = None, macro_families: "tuple | None" = None) -> pd.DataFrame:
     """
     Nucleo PURO del scoring (sin DB, sin persistencia): puntua un frame de metricas ya cargado.
+
+    FND-0479 (PREREG_FND-0479): `macro_legs` = the within-nature macro legs for THIS call (None = MACRO_LEGS_CALIBRATED_ENABLED, OFF; the PIT passes
+    the run's CLI choice), `macro_families` = their active families (None = MACRO_LEGS_ACTIVE_FAMILIES). ON: macro_legs.macro_leg_multipliers is
+    computed ONCE on the whole frame (one date, before the hard filters and the sub-portfolio split), score_final of an eligible fund is multiplied
+    by its macro_mult and the factors that applied go into mult_detail ('macro_<leg>', 'macro_cap'); `multiplier` stays the regime multiplier,
+    as for L2. MACRO_LEGS_SHADOW_ENABLED only adds 'macro_mult_shadow' to the detail (the selection is untouched). Both OFF: nothing is computed
+    and the result is byte-identical to the scorer before FND-0479 (golden test).
 
     Package L step F (PREREG_P3_5A): `levers` = the preregistered ranking levers that are on (None = the configuration's switches, all OFF by default; an explicit `LeverConfig()` = none);
     `recovery_k` = the L3 factor when the pool is in the recovery state (the caller computes the state from the pool series). With every lever off the function is exactly what it was.
@@ -1112,6 +1129,10 @@ def score_funds_from_df(df: pd.DataFrame, regime: str, verbose: bool = True,
     """
     regime_pct = compute_regime_percentiles(df, regime, verbose=verbose)
     cfg = levers if levers is not None else RL.LeverConfig.from_config()
+
+    legs_on = bool(_shared_config.MACRO_LEGS_CALIBRATED_ENABLED if macro_legs is None else macro_legs)
+    shadow_on = bool(_shared_config.MACRO_LEGS_SHADOW_ENABLED)
+    macro = ML.macro_leg_multipliers(df, regime, families=macro_families) if (legs_on or shadow_on) else None    # once per call: the frame of ONE date
 
     results = []
 
@@ -1140,6 +1161,15 @@ def score_funds_from_df(df: pd.DataFrame, regime: str, verbose: bool = True,
             mult, mult_detail = compute_regime_multiplier(row, regime, **regime_pct)
 
             score_final = score_base * mult if excl is None else 0.0
+            macro_shadow = None
+            if macro is not None:                                # FND-0479: only while a macro-leg switch is ON
+                mrow = macro.loc[isin]
+                if legs_on:
+                    if excl is None:
+                        score_final = score_final * float(mrow["macro_mult"])
+                    mult_detail.update(ML.detail_factors(mrow))
+                if shadow_on:
+                    macro_shadow = round(float(mrow["macro_mult"]), 4)
             if l2_mult is not None and excl is None:             # L2: the over-extension penalty of Equilibrada (1.0 elsewhere)
                 score_final = score_final * float(l2_mult.get(isin, 1.0))
 
@@ -1158,6 +1188,8 @@ def score_funds_from_df(df: pd.DataFrame, regime: str, verbose: bool = True,
             }
             if grace:
                 detail["exemption_grace"] = grace               # only when set: the persisted detail of every other fund is unchanged
+            if macro_shadow is not None:
+                detail["macro_mult_shadow"] = macro_shadow      # FND-0479 forward holdout: the would-be multiplier, passive (PREREG section 8)
 
             result_row = {
                 "isin":             isin,

@@ -101,8 +101,16 @@ def pit_scores(
     lever_inputs: "RL.LeverInputs | None" = None,
     fee_aware: "bool | None" = None,
     fee_tolerance: "float | None" = None,
+    macro_legs: "bool | None" = None,
+    macro_families: "tuple | None" = None,
+    macro_vol: "pd.DataFrame | None" = None,
 ) -> "tuple[pd.DataFrame, pd.DataFrame]":
     """Score the universe as of every date in `at`.
+
+    macro_legs / macro_families / macro_vol (FND-0479, PREREG_FND-0479): the within-nature macro legs for this run (None = the switch
+    MACRO_LEGS_CALIBRATED_ENABLED, OFF) and their families (None = MACRO_LEGS_ACTIVE_FAMILIES). ON needs the group B betas (`macro`) and the PIT
+    vol_ann panel (`macro_vol`, the expanding one = live since_inception): at each date the frame carries the betas observable then and the
+    vol_ann as of t, and the scorer computes the cut-offs on that frame only (rows after t never reach it). A missing input is an ERROR.
 
     levers / lever_inputs (Package L step F, PREREG_P3_5A): the ranking levers that are on (None = the configuration's switches, all OFF by default) and what they read: the trailing 60-month
     drawdown and 36-month nominal return frames (L1, L2), the fee frame (L4) and the month-end NAV panel (L3's pool). A lever that is ON without its input is an ERROR, never a silent no-op.
@@ -146,6 +154,14 @@ def pit_scores(
             macro_snaps[name], _ = asof_snapshot(frame_m, at, macro_max_stale_days)
 
     vol_snap = asof_snapshot(risk["vol_ann"], at, max_stale_days)[0] if (data_suspect is not None and "vol_ann" in risk) else None   # the denominator of the Sharpe (degenerate-ratio rule)
+
+    legs_on = bool(_config.MACRO_LEGS_CALIBRATED_ENABLED if macro_legs is None else macro_legs)       # FND-0479: resolved once, passed explicitly to the scorer
+    legs_vol = None
+    if legs_on:
+        if macro is None or macro_vol is None:
+            raise ValueError("pit_scores: the macro legs are ON but " + " and ".join(
+                n for n, v in (("the group B betas (macro)", macro), ("the vol_ann panel (macro_vol)", macro_vol)) if v is None) + " is missing")
+        legs_vol, _ = asof_snapshot(macro_vol, at, max_stale_days)
 
     cfg = levers if levers is not None else RL.LeverConfig.from_config()
     fee_on = _config.P3_FEE_AWARE_CLASS_ENABLED if fee_aware is None else bool(fee_aware)
@@ -205,6 +221,8 @@ def pit_scores(
                     frame[dst] = short[src].loc[t].reindex(isins)
         for name, snap in macro_snaps.items():
             frame[name] = snap.iloc[i].reindex(isins)
+        if legs_vol is not None:
+            frame["vol_ann"] = legs_vol.iloc[i].reindex(isins)          # FND-0479: the VIX residual's regressor (only while the legs are ON)
         if nav_gap is not None:
             frame["nav_gap_reason"] = nav_gap.iloc[i].reindex(isins)
         if data_suspect is not None and len(frame):
@@ -233,7 +251,8 @@ def pit_scores(
                 frame[c] = lever_inputs.fees[c].reindex(isins) if c in lever_inputs.fees.columns else np.nan
         if frames_out is not None:
             frames_out[t] = frame.copy()
-        res = (score_funds_from_df(frame, regime, verbose=False, levers=cfg, recovery_k=recovery_k, fee_aware=fee_aware, fee_tolerance=fee_tolerance)
+        res = (score_funds_from_df(frame, regime, verbose=False, levers=cfg, recovery_k=recovery_k, fee_aware=fee_aware, fee_tolerance=fee_tolerance,
+                                   macro_legs=legs_on, macro_families=macro_families)
                if len(frame) else pd.DataFrame())
         n_scored = len(res)
         n_elig = int(res["eligible"].sum()) if n_scored else 0

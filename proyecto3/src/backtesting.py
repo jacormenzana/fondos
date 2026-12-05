@@ -475,6 +475,8 @@ class Backtester:
         keep_detail: bool = False,
         snap_nav_month_end: bool = False,
         attribute_overlay: "dict | None" = None,
+        macro_legs: "bool | None" = None,
+        macro_families: "tuple | None" = None,
     ) -> pd.DataFrame:
         """
         Backtest POINT-IN-TIME (FND-0159): en cada fin de mes t el universo se puntua solo con la
@@ -498,6 +500,9 @@ class Backtester:
         macro_variant (FND-0224): None = PIT v1 (sin el grupo B del scorer: los multiplicadores macro son neutros);
         "control" = betas macro y macro_r2 PIT con la regresion de produccion; "iterative_hy" = el candidato con VIF
         iterativo (ver pit_macro.py). macro_workers > 1 reparte los fondos en procesos (resultado identico).
+
+        macro_legs / macro_families (FND-0479): the within-nature macro legs for this run (None = MACRO_LEGS_CALIBRATED_ENABLED) and their
+        families; ON needs macro_variant (the betas). See pit_run.compute_pit_scores and doc/decisiones/PREREG_FND-0479.md.
 
         isins: lista para acotar el universo (p.ej. la muestra de 40 ISIN); None = universo completo.
         cache_dir/use_cache: cache parquet de las etapas pesadas (use_cache=False = --no-cache).
@@ -557,7 +562,8 @@ class Backtester:
         print(f"Backtesting PIT | {at[0].date()} -> {at[-1].date()} | {len(at)} meses | {nav.shape[1]} fondos")
         run = compute_pit_scores(inputs, at, hist["regime"], cache, max_stale_days=max_stale_days,
                                  current_universe_only=current_universe_only, macro_variant=macro_variant,
-                                 macro_workers=macro_workers, keep_detail=keep_detail)
+                                 macro_workers=macro_workers, keep_detail=keep_detail,
+                                 macro_legs=macro_legs, macro_families=macro_families)
         self.last_pit_run = run                          # tiempos por etapa, cache hits, cobertura de gates cortos
         self.last_pit_context = dict(inputs=inputs, hist=hist, at=at, max_stale_days=max_stale_days,
                                      tx_cost_bps=tx_cost_bps, entry_sides=entry_sides)

@@ -32,6 +32,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from proyecto3.src.macro_legs import linear_fit                # P#11: one residualisation for these variants and the FND-0479 VIX leg
 from proyecto3.src.pit_candidates import DEFAULT_MAX_STALE_DAYS, asof_snapshot
 
 logger = logging.getLogger(__name__)
@@ -69,10 +70,10 @@ def signal(group: pd.DataFrame, variant: str) -> pd.Series:
         col = group["beta_spread_hy"].dropna()
     elif variant == "z_vix_resid":
         d = group[["beta_vix", "vol_ann"]].dropna()
-        if len(d) < MIN_GROUP or d["vol_ann"].std(ddof=0) == 0:
+        fit = linear_fit(d["vol_ann"].to_numpy(), d["beta_vix"].to_numpy()) if len(d) >= MIN_GROUP else None
+        if fit is None:                                            # too few funds, constant volatility or a non-finite fit
             return pd.Series(np.nan, index=group.index)
-        x = d["vol_ann"].to_numpy()
-        slope, intercept = np.polyfit(x, d["beta_vix"].to_numpy(), 1)
+        intercept, slope = fit
         col = d["beta_vix"] - (intercept + slope * d["vol_ann"])
     else:
         raise ValueError(f"unknown variant {variant!r}; choose one of {CRISIS_VARIANTS}")
@@ -118,6 +119,9 @@ def _top_vs_pool(score: pd.Series, r: pd.Series, top_n: int) -> float:
     if len(d) <= top_n:
         return np.nan
     return float(d.sort_values("s", ascending=False)["r"].head(top_n).mean() - d["r"].mean())
+
+
+top_vs_pool = _top_vs_pool          # public name: the FND-0479 gate's selection effect is this statistic (P#11)
 
 
 def evaluate_crisis_variants(run, forward_12m: pd.DataFrame, at: pd.DatetimeIndex, variants=CRISIS_VARIANTS,

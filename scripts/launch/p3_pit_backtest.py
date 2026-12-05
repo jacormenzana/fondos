@@ -10,7 +10,9 @@ information available then, builds the portfolio with the live engine, evaluates
     C:\\Users\\jacor\\.conda\\envs\\des\\python.exe scripts\\launch\\p3_pit_backtest.py                                (FULL universe, owner-run)
 
 Artifacts (one directory per run, default C:\\data\\fondos\\reports\\pit_backtest\\<STAMP>):
-    manifest.json            arguments, git commit, versions, lags, universe size, durations
+    manifest.json            arguments, git commit (short and full sha), versions, lags, universe size, durations; the macro legs in effect
+                             (FND-0479), code_hash (sha256 of proyecto3/src/**/*.py + shared/config.py, information only) and clean_tree
+                             (uncommitted changes, tracked or untracked, under proyecto1/ proyecto2/ proyecto3/ shared/ scripts/ db/)
     timings.json             seconds per stage (risk/peers/momentum/short/scoring), cache hits, cache size
     summary.txt              Backtester.summary(): per-regime and global results, simulated series, target
     pit_backtest_table.csv/.parquet   one row per month-end (returns net of costs, benchmark, target, turnover)
@@ -28,6 +30,7 @@ Log: proyecto3\\log\\log_P3_pitBacktest_<STAMP>.log. Exit codes: 0 ok, 2 nothing
 """
 
 import argparse
+import hashlib
 import json
 import logging
 import subprocess
@@ -83,6 +86,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="FND-0224 scorer group B in the backtest: none = PIT v1 (macro multipliers neutral); control = PIT macro "
                         "betas with the production regression; iterative_hy = iterative VIF candidate. Not none: also writes "
                         "macro_coverage.csv and crisis_variants.csv (sign/scale variants of the crisis multiplier)")
+    p.add_argument("--macro-legs", choices=("on", "off"), default=None,
+                   help="FND-0479 (doc/decisiones/PREREG_FND-0479.md): the within-nature macro legs for THIS run (default: the switch "
+                        "MACRO_LEGS_CALIBRATED_ENABLED, OFF). A CLI choice, not config, so the OFF and ON runs share one code state. "
+                        "on needs --macro-variant (the betas). Part of the score cache key when on; recorded in manifest.json")
+    p.add_argument("--macro-families", default=None, metavar="crisis|inflation|crisis,inflation",
+                   help="families of the macro legs when they are on (default: MACRO_LEGS_ACTIVE_FAMILIES)")
     p.add_argument("--macro-workers", type=int, default=1,
                    help="processes for the macro regressions (about 1 h single-process for the full universe; results identical)")
     p.add_argument("--flag", action="append", default=[], metavar="NAME=0|1",
@@ -137,6 +146,61 @@ def resolve_isins(conn, args) -> "list | None":
     return None
 
 
+# FND-0479 (PREREG section 6, parity): the code paths whose uncommitted changes make a run's code state unknown; .claude/, root *.md and doc/
+# are outside them on purpose (another session's settings, notes and documents do not change what a run computes).
+CLEAN_TREE_PATHS = ("proyecto1/", "proyecto2/", "proyecto3/", "shared/", "scripts/", "db/")
+CODE_HASH_GLOBS = (("proyecto3/src", "**/*.py"), ("shared", "config.py"))
+
+
+def _git(*args) -> str:
+    return subprocess.run(["git", *args], cwd=_ROOT, capture_output=True, text=True, timeout=30, check=True).stdout
+
+
+def git_sha_full() -> "str | None":
+    try:
+        return _git("rev-parse", "HEAD").strip() or None
+    except Exception:
+        return None
+
+
+def clean_tree_record() -> dict:
+    """{'clean': bool | None, 'paths': [...], 'dirty': [porcelain lines]} for CLEAN_TREE_PATHS, tracked AND untracked (ignored files are not
+    changes: caches, logs). clean None = git could not be read (the gate treats it as not clean)."""
+    try:
+        lines = [ln for ln in _git("status", "--porcelain", "--untracked-files=all", "--", *CLEAN_TREE_PATHS).splitlines() if ln.strip()]
+    except Exception as exc:
+        return {"clean": None, "paths": list(CLEAN_TREE_PATHS), "dirty": [], "error": str(exc)}
+    return {"clean": not lines, "paths": list(CLEAN_TREE_PATHS), "dirty": lines}
+
+
+def code_hash(root: Path = _ROOT) -> str:
+    """sha256 over the bytes of proyecto3/src/**/*.py and shared/config.py (sorted relative paths): information only, the git sha is the identity."""
+    h = hashlib.sha256()
+    for base, pattern in CODE_HASH_GLOBS:
+        for f in sorted((root / base).glob(pattern)):
+            if "__pycache__" in f.parts:
+                continue
+            h.update(f.relative_to(root).as_posix().encode("utf-8") + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def resolve_macro_legs(args) -> dict:
+    """The macro legs this run applies (FND-0479): {'cli', 'enabled', 'families', 'signature'}. on without --macro-variant, or an unknown
+    family, stops the run (a typo or a missing input must never run another experiment)."""
+    import shared.config as cfg
+    from proyecto3.src.macro_legs import resolve_families, signature
+    enabled = cfg.MACRO_LEGS_CALIBRATED_ENABLED if args.macro_legs is None else args.macro_legs == "on"
+    fams = None if args.macro_families is None else tuple(f.strip() for f in args.macro_families.split(",") if f.strip())
+    try:
+        fams = resolve_families(fams)
+    except ValueError as exc:
+        raise SystemExit(f"--macro-families: {exc}")
+    if enabled and args.macro_variant == "none":
+        raise SystemExit("--macro-legs on needs the betas: add --macro-variant iterative_hy (PREREG_FND-0479 section 3)")
+    return {"cli": args.macro_legs, "enabled": bool(enabled), "families": list(fams) if enabled else None,
+            "signature": signature(fams) if enabled else None}
+
+
 def _git_commit() -> str:
     try:
         r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=_ROOT, capture_output=True, text=True, timeout=10)
@@ -155,6 +219,14 @@ NOT_MODELLED_NOTICE = ("accepted audit residuals of the live build-time data eli
 # FND-0323 D1: KIID_Status has no history, so with P3_WRONG_DOC_EXCLUSION_ENABLED ON today's WRONG_DOC status is applied at EVERY date.
 WRONG_DOC_NOTICE = ("P3_WRONG_DOC_EXCLUSION_ENABLED is ON: funds whose KIID_Status is WRONG_DOC today are ineligible at every date of this run "
                     "(the status has no history; same documented look-ahead as every static attribute of the PIT universe, FND-0323)")
+
+
+def _scorer_config_hash() -> "str | None":
+    try:
+        from proyecto3.src.scorer_config import SCORER_CONFIG_HASH
+        return SCORER_CONFIG_HASH
+    except Exception:
+        return None
 
 
 def write_artifacts(out_dir: Path, table: pd.DataFrame, grid: pd.DataFrame, bt, summary: str, manifest: dict,
@@ -232,6 +304,7 @@ def apply_flag_overrides(specs, cfg=None) -> dict:
 def main(argv=None, conn=None) -> int:
     args = build_parser().parse_args(argv)
     flag_state = apply_flag_overrides(args.flag)
+    legs = resolve_macro_legs(args)                 # FND-0479: checked before any connection
     assert_release_coupling()   # FND-0243 D4: checked AFTER --flag overrides, before any connection
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_path = _setup_logging(stamp)
@@ -272,7 +345,8 @@ def main(argv=None, conn=None) -> int:
                        entry_sides=args.entry_sides, hysteresis_band=args.hysteresis_band,
                        macro_variant=None if args.macro_variant == "none" else args.macro_variant,
                        macro_workers=args.macro_workers, keep_detail=args.keep_detail,
-                       snap_nav_month_end=args.snap_nav_month_end, attribute_overlay=overlay)
+                       snap_nav_month_end=args.snap_nav_month_end, attribute_overlay=overlay,
+                       macro_legs=legs["enabled"], macro_families=tuple(legs["families"]) if legs["enabled"] else None)
     if table is None or table.empty:
         logger.error("nothing to evaluate (no regime history or empty date range)")
         return EXIT_NOTHING_TO_EVALUATE
@@ -283,7 +357,8 @@ def main(argv=None, conn=None) -> int:
     elapsed = time.perf_counter() - t0
 
     manifest = {
-        "started": stamp, "elapsed_seconds": round(elapsed, 1), "git_commit": _git_commit(), "scope": scope,
+        "started": stamp, "elapsed_seconds": round(elapsed, 1), "git_commit": _git_commit(), "git_sha_full": git_sha_full(), "scope": scope,
+        "macro_legs": legs, "code_hash": code_hash(), "clean_tree": clean_tree_record(), "scorer_config_hash": _scorer_config_hash(),   # FND-0479
         "n_isins_requested": None if isins is None else len(isins), "n_funds_with_nav": int(n_universe),
         "args": vars(args), "p2_bundle_flags": flag_state, "cache_code_version": CODE_VERSION,
         "regime_publication_lags_months": REGIME_PUBLICATION_LAG_MONTHS,

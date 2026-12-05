@@ -68,6 +68,22 @@ def _family_medians(frame: pd.DataFrame, cols: list) -> pd.DataFrame:
     return d.groupby(_family_key(frame).loc[d.index]).median()
 
 
+def linear_fit(x, y) -> "tuple[float, float] | None":
+    """Least-squares line y = a + b * x; None when a value is not finite, x is constant (a float variance of a constant is not exactly 0) or the
+    fit is not finite. The one residualisation of the macro legs AND of the PIT crisis variants (pit_crisis_variants.signal, P#11)."""
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if len(x) < 2 or len(x) != len(y) or not (np.isfinite(x).all() and np.isfinite(y).all()):
+        return None
+    if np.ptp(x) <= 1e-12 * max(float(np.abs(x).max()), 1e-300):
+        return None
+    var = float(np.var(x))
+    if not math.isfinite(var) or var <= 0.0:
+        return None
+    b = float(np.cov(x, y, bias=True)[0, 1] / var)
+    a = float(y.mean() - b * x.mean())
+    return (a, b) if math.isfinite(a) and math.isfinite(b) else None
+
+
 def vix_residual_fit(pool: pd.DataFrame, min_families: int) -> "tuple[float, float] | None":
     """Linear fit beta_vix = a + b * vol_ann on the pool's family rows; None (the leg is neutral for the whole pool) when fewer than
     min_families families have both values, vol_ann has no finite non-zero variance, or the fit is not finite (owner 2026-12-05)."""
@@ -76,17 +92,37 @@ def vix_residual_fit(pool: pd.DataFrame, min_families: int) -> "tuple[float, flo
     fam = _family_medians(pool, ["beta_vix", "vol_ann"])
     if len(fam) < min_families:
         return None
-    x, y = fam["vol_ann"].to_numpy(dtype=float), fam["beta_vix"].to_numpy(dtype=float)
-    if not (np.isfinite(x).all() and np.isfinite(y).all()):
-        return None
-    if np.ptp(x) <= 1e-12 * max(float(np.abs(x).max()), 1e-300):              # constant vol_ann (a float variance of a constant is not exactly 0)
-        return None
-    var = float(np.var(x))
-    if not math.isfinite(var) or var <= 0.0:
-        return None
-    b = float(np.cov(x, y, bias=True)[0, 1] / var)
-    a = float(y.mean() - b * x.mean())
-    return (a, b) if math.isfinite(a) and math.isfinite(b) else None
+    return linear_fit(fam["vol_ann"].to_numpy(dtype=float), fam["beta_vix"].to_numpy(dtype=float))
+
+
+def resolve_families(families) -> tuple:
+    """The active families as a sorted tuple (None = shared.config.MACRO_LEGS_ACTIVE_FAMILIES); an unknown family raises (a typo must not
+    silently run another experiment)."""
+    fams = tuple(_config.MACRO_LEGS_ACTIVE_FAMILIES if families is None else families)
+    bad = [f for f in fams if f not in FAMILIES]
+    if bad or not fams:
+        raise ValueError(f"macro leg families must be a non-empty subset of {FAMILIES}, got {fams!r}")
+    return tuple(sorted(set(fams)))
+
+
+def signature(families=None) -> dict:
+    """Everything that can change a multiplier, for a cache key or a run manifest: the active families, the leg table, min_families, the cap."""
+    return {"families": list(resolve_families(families)), "legs": {k: {kk: (list(vv) if isinstance(vv, tuple) else vv) for kk, vv in v.items()}
+                                                                    for k, v in sorted(legs_config().items())},
+            "min_families": int(_config.MACRO_LEGS_MIN_FAMILIES), "cap": list(_config.MACRO_LEGS_PRODUCT_CAP)}
+
+
+def detail_factors(row: pd.Series, legs: "dict | None" = None) -> dict:
+    """The factors of one fund's row of macro_leg_multipliers for the scorer's mult_detail: {'macro_<leg>': factor} for every leg that applied,
+    plus 'macro_cap' = capped / raw product when the cap bound. Their product is exactly macro_mult (so pit_baselines.multiplier_variant stays
+    exact); a fund with no leg gives {}."""
+    legs = legs_config(legs)
+    out = {f"macro_{name}": float(row[name]) for name in legs if float(row[name]) != 1.0}
+    raw = float(np.prod([float(row[name]) for name in legs]))
+    capped = float(row["macro_mult"])
+    if raw != capped:
+        out["macro_cap"] = capped / raw
+    return out
 
 
 def signal_values(pool: pd.DataFrame, signal: str, min_families: int) -> pd.Series:
@@ -120,7 +156,7 @@ def leg_cutoffs(frame: pd.DataFrame, regime: str, *, legs: "dict | None" = None,
                 min_families: "int | None" = None) -> dict:
     """{leg: {nature: cut or None}} for the legs that act in `regime` and whose family is active. Computed on this frame only."""
     legs = legs_config(legs)
-    families = tuple(_config.MACRO_LEGS_ACTIVE_FAMILIES if families is None else families)
+    families = resolve_families(families)
     min_families = int(_config.MACRO_LEGS_MIN_FAMILIES if min_families is None else min_families)
     out: dict = {}
     if NATURE_COL not in frame.columns:
