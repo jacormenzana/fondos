@@ -153,6 +153,7 @@ _M1FX = "enforced:FACTSHEET_M1_FX_ENABLED"   # FND-0484 slice 1: the FX trio's M
 _FE_STORE = "shared/factsheet_evidence/store.py::load_editions"   # FND-0482: the framework's one edition reader
 _FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context", _FE_STORE)
 _SRRI_LOADERS = (f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_srri_m1_context")
+_NAT_LOADERS = (f"{_SM1}::load_nature_context", f"{_PL}::_nature_m1_context")
 _OGC_LOADERS = (f"{_SM1}::load_ogc_context", f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_ogc_m1_context")
 _M1 = "planned:FND-0484"     # the selection cross-checks against the DB factsheet (FND-0484, after FND-0442), in the owner's order: FX trio, Credit_Quality,
                              # Fund_Nature, then SRRI and costs; NORM-021 (the sync's aggregate KIID-vs-factsheet count) migrates to per-fund INFO rows there
@@ -203,12 +204,16 @@ POLICIES: tuple = (
     SourcePolicy(
         attribute="Fund_Nature", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"),
         secondary_sources=("morningstar", "p2_realized", "factsheet_db"), allowed_states=(), source_column=None,
-        m1_status=_M1, m2_status="forbidden",
-        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
-        conflict_rule="KIID-primary vote; a secondary source never derives the nature, it can only arbitrate through EXC-NAT-ARB1 / EXC-NAT-SRRI-NAV",
-        code_sources=(f"{_CU}::resolve_nature_evidence",),
-        feeders=(f"{_FB}::_load_family_evidence", f"{_FB}::correct_family_inconsistencies", f"{_PL}::run_block"),
-        loaders=(f"{_FB}::_load_family_evidence",), columns=("fund_nature",)),
+        m1_status="dormant:FACTSHEET_M1_NATURE_ENABLED", m2_status="forbidden",
+        divergence_code="NAT_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.5", derived_attributes=(),
+        conflict_rule="KIID-primary vote; a secondary source never derives the nature, it can only arbitrate through EXC-NAT-ARB1 / EXC-NAT-SRRI-NAV. M1 vs the "
+                      "factsheet asset breakdown: the share of the known assets that contradicts the nature, only for Renta Variable and the fixed-income "
+                      "natures, only when the documentary vote gives the final nature",
+        code_sources=(f"{_CU}::resolve_nature_evidence", f"{_SM1}::nature_judgement", f"{_SM1}::nature_distance", f"{_SM1}::nature_state",
+                      f"{_SM1}::equity_share", f"{_SM1}::nature_documentary_vote"),
+        feeders=(f"{_FB}::_load_family_evidence", f"{_FB}::correct_family_inconsistencies", f"{_PL}::run_block") + _NAT_LOADERS
+                + (f"{_PL}::_nature_m1_issues",),
+        loaders=(f"{_FB}::_load_family_evidence",) + _NAT_LOADERS, controls=("config:FACTSHEET_M1_NATURE_ENABLED",), columns=("fund_nature",)),
     SourcePolicy(
         attribute="Benchmark_Asset_Class", semantics="EFFECTIVE", primary=("kiid_benchmark",), secondary_sources=("morningstar",),
         allowed_states=(), source_column=None, m1_status="not_a_defect", m2_status="forbidden",

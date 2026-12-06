@@ -474,6 +474,32 @@ def _ogc_m1_issues(conn, isin, value, source, kid_format, ctx) -> list:
     return issues
 
 
+def _nature_m1_context(conn):
+    """FND-0484 slice 5: None while FACTSHEET_M1_NATURE_ENABLED is OFF (nothing is read). ON: the latest asset edition of every fund, one bulk read per run
+    (source_m1.load_nature_context). A failed read raises."""
+    from shared import config as _cfg_m1
+    if not getattr(_cfg_m1, "FACTSHEET_M1_NATURE_ENABLED", False):
+        return None
+    from core import source_m1 as _m1
+    ctx = _m1.load_nature_context(conn)
+    print(f"[M1-NATURE] ON: {len(ctx['asset'])} asset editions loaded")
+    return ctx
+
+
+def _nature_m1_issues(conn, isin, record, kiid_text, fund_name, ctx) -> list:
+    """FND-0484 slice 5: the Fund_Nature M1 row of one fund (source_m1.nature_judgement on this pass's final nature and the classifier's documentary vote);
+    INFO DQ tuples returned, the SOURCE_M1 history line written to ingestion_log. Never writes the nature (M2 forbidden)."""
+    from shared import config as _cfg_m1
+    from shared.factsheet_evidence import divergence as _dv
+    from core import source_m1 as _m1
+    j = _m1.nature_judgement(isin, final=record.get("Fund_Nature"), documentary=_m1.nature_documentary_vote(kiid_text, fund_name),
+                             edition=ctx["asset"].get(isin))
+    issues, logs = _dv.emitted([j], {_m1.NATURE_SWITCH: bool(getattr(_cfg_m1, "FACTSHEET_M1_NATURE_ENABLED", False))})   # literal: test_impact
+    for _isin, step, status, message in logs:
+        log_ingestion(conn, _isin, step, status, message)
+    return issues
+
+
 def _geo_mandate_fallback_enabled() -> bool:
     """FND-0441: lee GEO_MANDATE_FALLBACK_ENABLED en runtime (config = dependency leaf). OFF por defecto."""
     try:
@@ -987,6 +1013,7 @@ def run_block(
     _m1_cq = _cq_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_CQ_ENABLED is OFF
     _m1_srri = _srri_m1_context(conn)             # FND-0484: None while FACTSHEET_M1_SRRI_ENABLED is OFF
     _m1_ogc = _ogc_m1_context(conn)               # FND-0484: None while FACTSHEET_M1_OGC_ENABLED is OFF
+    _m1_nature = _nature_m1_context(conn)         # FND-0484: None while FACTSHEET_M1_NATURE_ENABLED is OFF
 
     for idx, isin in enumerate(isins, 1):
         _t_fund_start = time.perf_counter()
@@ -3224,6 +3251,8 @@ def run_block(
                 _dq_issues.extend(_srri_m1_issues(conn, isin, fund_master_record, parsed, _m1_srri))
             if _m1_ogc is not None:
                 _dq_issues.extend(_ogc_m1_issues(conn, isin, _oc_value, _oc_source, _oc_fmt, _m1_ogc))
+            if _m1_nature is not None:
+                _dq_issues.extend(_nature_m1_issues(conn, isin, fund_master_record, kiid_text, fund_name, _m1_nature))
 
             # FIX-DQ-1: rollup final de Data_Quality_Flag -- único punto de
             # escritura, tras acumular todos los issues detectados durante

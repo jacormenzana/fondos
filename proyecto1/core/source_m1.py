@@ -19,6 +19,10 @@ Slice 3, SRRI vs the profile's risk_level, behind FACTSHEET_M1_SRRI_ENABLED (shi
 factsheet prints the PRIIPs SRI; a UCITS SRRI is another scale) and only when this pass extracted the value (srri_state).
 Slice 4, Ongoing_Charge vs the profile's ogc_pct, behind FACTSHEET_M1_OGC_ENABLED (ships OFF): relative gap |a - b| / max(a, b) on the ratio scale, judged
 only on a PRIIPs KID (a UCITS OCF is an older document) and only when this pass resolved the value (cost_scale.resolve_ongoing_charge source not 'none').
+Slice 5, Fund_Nature vs the asset breakdown, behind FACTSHEET_M1_NATURE_ENABLED (ships OFF): the equity share of the edition's KNOWN assets (equity, bonds,
+cash; derivatives, funds and other rows carry no class). Renta Variable is judged on 1 - share, the fixed-income natures (RF Flexible, RF Corto Plazo,
+Monetario) on the share; Mixtos, Alternativo, Estructurado and Restantes abstain (a breakdown cannot refute them). EVIDENCED only when the classifier's
+documentary vote (resolve_nature_evidence's primary: name-dominant, KIID, name) gives the final nature's coarse class. Never a value: M2 is forbidden.
 """
 from __future__ import annotations
 
@@ -41,6 +45,8 @@ SRRI_SWITCH = "FACTSHEET_M1_SRRI_ENABLED"
 SRRI_SAME_SCALE = "PRIIPS_KID"
 OGC_SWITCH = "FACTSHEET_M1_OGC_ENABLED"
 OGC_SAME_DOCUMENT = "PRIIPS_KID"
+NATURE_SWITCH = "FACTSHEET_M1_NATURE_ENABLED"
+NATURE_MIN_KNOWN_SHARE = 0.50                  # the asset edition must give a class to at least half of its printed total
 FX_ATTRIBUTES = ("Fund_Currency", "Hedging_Policy", "Asset_Currency")
 ACY_MIN_KNOWN_SHARE = 0.50                     # the currency edition must map at least half of its printed total to ISO codes
 NO_MARKER = "NO_MARKER"
@@ -245,6 +251,84 @@ def ogc_judgement(isin: str, *, value, source: Optional[str], kid_format: Option
                     extractor_version=prof.get("parser_version"))
 
 
+# ── slice 5: Fund_Nature (FACTSHEET_M1_NATURE_ENABLED, ships OFF) ──────────────────────────────────────────────────────────────────────
+_NATURE_COARSE = {"Renta Variable": "EQUITY", "Renta Fija Flexible": "FIXED_INCOME", "Renta Fija Corto Plazo": "FIXED_INCOME", "Monetario": "FIXED_INCOME"}
+_ASSET_EQUITY = frozenset({"Common Stock", "Preferred Stock", "Equity", "Equity (Other)", "Warrants", "Rights"})
+_ASSET_BOND = frozenset({"Debt (Other)", "Corporate Bond", "Government Bonds", "Asset-Backed Securities", "Mortgage-Backed Securities",
+                         "Private Debt (Other)", "Convertible Bonds", "Floating Rate Notes", "Municipal Bonds"})
+_ASSET_CASH = frozenset({"Cash", "Bank Deposits", "Certificates of Deposit", "Cash & Equivalents (Other)", "Treasury Bills", "Repos",
+                         "Money Market Funds / ETFs"})
+
+
+def _asset_bucket(label: Optional[str]) -> str:
+    if label in _ASSET_EQUITY:
+        return "EQUITY"
+    if label in _ASSET_BOND:
+        return "BOND"
+    if label in _ASSET_CASH:
+        return "CASH"
+    return "UNKNOWN"                           # derivatives, funds / ETFs, real estate, commodities, other, N/A
+
+
+ASSET_SPEC = ms.EditionSpec(bucket=_asset_bucket, min_weight=0.0, sum_min=80.0, sum_max=120.0, drop_nonpositive=True)
+
+
+def nature_coarse(nature: Optional[str]) -> Optional[str]:
+    """EQUITY / FIXED_INCOME for the natures an asset breakdown can refute; None for the rest (Mixtos, Alternativo, Estructurado, Restantes)."""
+    return _NATURE_COARSE.get(nature or "")
+
+
+def equity_share(edition: Optional[dict]) -> Optional[float]:
+    """The equity share of the edition's known assets (equity + bonds + cash), rounded to 4 places; None when the edition is missing or invalid, or
+    gives a class to less than NATURE_MIN_KNOWN_SHARE of its printed total."""
+    if not edition:
+        return None
+    m = ms.measure_edition(edition.get("rows") or (), ASSET_SPEC)
+    known = sum(m["buckets"].get(b, 0.0) for b in ("EQUITY", "BOND", "CASH"))
+    if not m["valid"] or m["total"] <= 0 or known <= 0 or known / m["total"] < NATURE_MIN_KNOWN_SHARE:
+        return None
+    return round(m["buckets"].get("EQUITY", 0.0) / known, 4)
+
+
+def nature_state(final: Optional[str], documentary: Optional[str]) -> str:
+    """EVIDENCED when the classifier's documentary vote gives the final nature (the same coarse class for the natures M1 judges); a nature no documentary
+    signal of this pass reproduces (an arbitration, a family correction, a held value) is UNREPRODUCED; no nature is NOT_DISCOVERED."""
+    if not final:
+        return sp.NOT_DISCOVERED
+    if documentary == final or (nature_coarse(final) is not None and nature_coarse(documentary) == nature_coarse(final)):
+        return sp.EVIDENCED
+    return sp.UNREPRODUCED
+
+
+def nature_distance(primary, secondary) -> Optional[float]:
+    """The share of the known assets that contradicts the nature: 1 - equity share for Renta Variable, the equity share for a fixed-income nature;
+    abstains (None) for a nature a breakdown cannot refute."""
+    coarse = nature_coarse(primary)
+    s = _ratio(secondary)
+    if coarse is None or s is None:
+        return None
+    return round(1.0 - s, 4) if coarse == "EQUITY" else s
+
+
+def nature_documentary_vote(kiid_text: Optional[str], fund_name: Optional[str]) -> Optional[str]:
+    """The classifier's documentary primary for this pass (resolve_nature_evidence with no benchmark, Morningstar or volatility input: P#11, one classifier)."""
+    try:
+        from core.classify_utils import resolve_nature_evidence
+    except ImportError:
+        from proyecto1.core.classify_utils import resolve_nature_evidence
+    _nature, _conf, trace = resolve_nature_evidence((fund_name or "").lower(), kiid_text or "")
+    return trace.get("primary")
+
+
+def nature_judgement(isin: str, *, final: Optional[str], documentary: Optional[str], edition: Optional[dict]):
+    """The Fund_Nature M1 judgement of one fund: this pass's final nature against the latest asset edition's equity share. Pure."""
+    ed = edition or {}
+    return dv.judge(isin, "Fund_Nature", primary_value=final, primary_source=f"documentary:{documentary}", primary_state=nature_state(final, documentary),
+                    secondary_value=equity_share(edition), distance=nature_distance, materiality=sp.materiality_threshold("Fund_Nature"),
+                    as_of=ed.get("data_as_of") or ed.get("as_of"), rule=f"equity share of known assets, {nature_coarse(final) or 'abstains'}",
+                    extractor_version=None)
+
+
 # ── the one bulk reader (claimed as a loader of the FX policies) ────────────────────────────────────────────────────────────────────────────
 _Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version, risk_level, ogc_pct, ogc_date FROM silver.fund_factsheet_profile "
               "WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) ORDER BY isin, as_of DESC")
@@ -262,6 +346,12 @@ def load_srri_context(conn, isins=None) -> dict:
     wanted = sorted({str(i) for i in isins}) if isins is not None else None
     kid = {r[0]: r[1] for r in conn.execute(_Q_KID_FORMAT, (wanted, wanted)).fetchall()}
     return {"profiles": _profiles(conn, wanted), "kid_format": kid}
+
+
+def load_nature_context(conn, isins=None) -> dict:
+    """{'asset': {isin: latest asset edition}}: one read-only bulk query through the framework's edition reader (FND-0482)."""
+    wanted = sorted({str(i) for i in isins}) if isins is not None else None
+    return {"asset": {isin: eds[0] for isin, eds in load_editions(conn, "asset", wanted, n=1).items() if eds}}
 
 
 def load_ogc_context(conn, isins=None) -> dict:

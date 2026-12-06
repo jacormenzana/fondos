@@ -614,6 +614,11 @@ FACTSHEET_M1_SRRI_ENABLED: bool = True
 # on the ratio scale, judged only on a PRIIPs KID (a UCITS OCF is an older document) and only when this pass resolved the value (cost_scale source not 'none').
 # ON since 2026-12-06 by the owner's order (FND-0484 log 3604) with the materiality at 0.10 relative gap (about 54 of 2,835). Rollback = False.
 FACTSHEET_M1_OGC_ENABLED: bool = True
+# FND-0484 slice 5: the M1 cross-check of Fund_Nature (NAT_SRC_DIVERGENCE, INFO) against the factsheet asset breakdown: the share of the known assets
+# (equity, bonds, cash) that contradicts the nature (1 - equity share for Renta Variable, the equity share for RF / Monetario); Mixtos, Alternativo,
+# Estructurado and Restantes abstain. Judged only when the classifier's documentary vote gives the final nature. Never writes the nature (M2 forbidden).
+# Materiality in the registry (doc/audit/SOURCE_M1_FND-0484.md). Ships OFF; ON = owner order. Rollback = False.
+FACTSHEET_M1_NATURE_ENABLED: bool = False
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last

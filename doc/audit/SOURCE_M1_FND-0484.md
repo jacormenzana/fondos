@@ -20,7 +20,8 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Credit_Quality` | **ON** (`enforced:FACTSHEET_M1_CQ_ENABLED`, 2026-12-06) | `CQ_SRC_DIVERGENCE` | `exact`, ordinal steps IG < Mixed < High Yield | yes (3 of 92) |
 | `SRRI` | **ON** (`enforced:FACTSHEET_M1_SRRI_ENABLED`, 2026-12-06) | `SRRI_SRC_DIVERGENCE` | **2+ SRI steps** (registry `1`), PRIIPs KID only, the pass's extraction only | yes (7 of 2,626 at 2+ steps; 105 at exact) |
 | `Ongoing_Charge` | **ON** (`enforced:FACTSHEET_M1_OGC_ENABLED`, 2026-12-06) | `OGC_SRC_DIVERGENCE` | relative gap above **0.10** (owner, log 3604), PRIIPs KID only, the pass's resolution only | yes (54 of 2,835 at 0.10; 12 at 0.25; 2 at 0.50) |
-| `Fund_Nature`, `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
+| `Fund_Nature` | dormant:`FACTSHEET_M1_NATURE_ENABLED` | `NAT_SRC_DIVERGENCE` | contradicting share of known assets above **0.5** (proposed; registry `0.5`), RV and RF / Monetario only, the documentary vote only | yes (24 of 2,094 at 0.5) |
+| `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
 | `Geography` | planned:FND-0484 (moved from FND-0482 when that ticket closed, 2026-12-06) | `GEO_SRC_DIVERGENCE` | planned | sessions 2 and 3, after the FND-0442 calibration of its tier |
 
 NORM-021 (`p1_factsheet_sync.kid_audit`): still live. It is retired when every pair it counts has a per-fund M1 emitter. `currency` is done; `risk_level`, `ogc`, `mgmt_fee_le_kid_cost`, `share_type` and `horizon` are not.
@@ -161,6 +162,33 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
   - 40 SOURCE_M1 lines, all parsed by `parse_record`;
   - 5 funds went through the stored-format fallback.
 
+## Slice 5: Fund_Nature built, switch OFF (2026-12-06)
+
+- **Built.** Switch `FACTSHEET_M1_NATURE_ENABLED` (OFF), code `NAT_SRC_DIVERGENCE` (INFO). It never writes the nature: M2 stays forbidden.
+  - The secondary: the equity share of the latest asset edition's KNOWN assets (equity, bonds, cash; `source_m1.equity_share`). Derivatives, funds /
+    ETFs, real estate, commodities and `Other` carry no class. The edition abstains when less than half of its printed total has a class, or when it is invalid.
+  - The distance (`nature_distance`): 1 - equity share for Renta Variable; the equity share for RF Flexible, RF Corto Plazo and Monetario.
+    Mixtos, Alternativo, Estructurado and Restantes abstain: a breakdown cannot refute them.
+  - The primary state (`nature_state`): EVIDENCED only when the classifier's documentary vote (`resolve_nature_evidence`'s primary with no benchmark,
+    Morningstar or volatility input) gives the final nature, at the coarse level. An arbitrated, family-corrected or held nature is UNREPRODUCED.
+  - The pipeline hook: `_nature_m1_context` / `_nature_m1_issues`, after the Ongoing_Charge hook.
+- **Calibration** (`factsheet_m1_calibration.py`, Fund_Nature section; the documentary vote re-run on the stored KIID text and name):
+
+  | Converged | Diverged at 0.5 | No usable edition | Nature abstains | Unreproduced |
+  |---|---|---|---|---|
+  | 2,070 | 24 (1.15 %) | 329 | 301 | 218 |
+
+  - Contradicting share: q90 0.044, q95 0.081, q99 0.59. `propose_numeric` (floor 0.5) proposes 0.5: the majority of the known assets.
+  - Above 0.25 / 0.50 / 0.75 / 0.90: RV 25 / 19 / 16 / 15 of 1,373; RF Flexible 7 / 5 / 1 / 0 of 430; RF Corto Plazo 1 / 0 / 0 / 0 of 252; Monetario 0 of 39.
+- **What the divergences are** (read on the top cases):
+  - **Candidates to read (likely misclassified):** long/short, market-neutral, volatility and absolute-return funds classified Renta Variable, such as AQR
+    Delphi (LU1842779305 family, 2.65 % equity), Pictet TR Atlas (LU1433232854), Amundi Volatility Euro (LU0272941971); multi-asset funds classified RF
+    Flexible, such as DB PrivatMandat Wachstum (LU0193173233, 85 % equity of known assets).
+  - **Structural false positives:** synthetic or derivative-overlay equity funds whose breakdown shows only the collateral (bonds, cash), such as
+    IE0003NS1VX6 (Optimized Equity Income) and IE00B1W56J03 (an index fund printed as 101.78 % cash). An INFO row on them is noise, never a defect.
+- **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 40 live funds, in one transaction rolled back at the end:
+  3 INFO divergences (the three seeded known cases) and 29 SOURCE_M1 lines, all parsed by `parse_record`.
+
 ## Contract gap: ruled 2026-12-06
 
 **The gap.** Section 4 of the norm named `control.audit_finding` as part of the divergence history. That table cannot hold it without DDL:
@@ -189,7 +217,8 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 
 ## Owner actions
 
-- **None.** Ongoing_Charge was ruled 2026-12-06 (log 3604): ON at 0.10 (about 54 INFO rows).
+- **Optional:** order `FACTSHEET_M1_NATURE_ENABLED` ON, with a materiality: 0.5 (about 24 INFO rows, the registry's value), 0.75 (about 17) or 0.9 (about 15).
+- Ongoing_Charge was ruled 2026-12-06 (log 3604): ON at 0.10 (about 54 INFO rows).
 - SRRI was ruled 2026-12-06 (log 3593): ON at 2+ steps. A 1-step gap is time-lag noise between monthly editions, so only structural
   discrepancies are emitted, such as the three LU33 classes. No impact on P3 selection. Rollback of either check = its switch back to False, plus its status back to `dormant:` in the registry and section 7, in the same commit.
 

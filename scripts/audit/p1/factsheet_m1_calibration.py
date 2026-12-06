@@ -107,6 +107,7 @@ def main(argv=None) -> int:
     _credit(args.sample)
     _srri(args.sample)
     _ogc(args.sample)
+    _nature(args.sample)
     return RC_OK
 
 
@@ -220,6 +221,47 @@ def _ogc(sample: int) -> None:
         print(f"above {t:.2f}: {k} of {n}")
     for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
         print(f"  {j.isin}: {d:.2f}; KID {j.primary_value} vs factsheet {j.secondary_value} (as_of {j.as_of})")
+    print()
+
+
+
+def _nature(sample: int) -> None:
+    """Fund_Nature: every universe fund's stored nature against its latest asset edition, judged by source_m1.nature_judgement, with the documentary vote
+    re-run on the stored KIID text and name (the pass's own re-derivation)."""
+    from shared.db import get_connection
+    from shared import source_policy as sp
+    from shared.factsheet_evidence import calibrate as cal
+    from shared.factsheet_evidence import divergence as dv
+    from proyecto1.core import source_m1 as m1
+    conn = get_connection()
+    try:
+        ctx = m1.load_nature_context(conn)
+        rows = conn.execute("SELECT m.isin, m.fund_nature, m.fund_name, k.raw_kiid_text FROM silver.fund_master m "
+                            "LEFT JOIN bronze.fund_kiid_metadata k ON k.isin = m.isin AND k.kiid_class = 1 WHERE m.in_current_universe = 1 "
+                            "ORDER BY m.isin").fetchall()
+        conn.rollback()
+    finally:
+        conn.close()
+    counts: dict = {}
+    by_nature: dict = {}
+    dists, bad = [], []
+    for isin, final, name, text in rows:
+        j = m1.nature_judgement(isin, final=final, documentary=m1.nature_documentary_vote(text, name), edition=ctx["asset"].get(isin))
+        k = j.outcome if j.outcome != dv.SKIPPED else j.reason
+        counts[k] = counts.get(k, 0) + 1
+        if j.distance is not None:
+            dists.append(j.distance)
+            by_nature.setdefault(final, []).append(j.distance)
+            if j.distance > 0:
+                bad.append((j.distance, j))
+    print(f"## Fund_Nature (materiality in the registry: {sp.policy('Fund_Nature').materiality})")
+    print("outcomes / skip reasons: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
+    for line in cal.render("Fund_Nature", cal.distribution(dists), cal.propose_numeric(dists, floor=0.5), note="contradicting share of known assets"):
+        print(line)
+    for t in (0.25, 0.5, 0.75, 0.9):
+        print(f"above {t:.2f}: " + ", ".join(f"{n} {cal.rate_above(v, t)[0]} of {len(v)}" for n, v in sorted(by_nature.items())))
+    for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
+        print(f"  {j.isin}: {d:.2f}; {j.primary_value} vs equity share {j.secondary_value} (as_of {j.as_of})")
     print()
 
 

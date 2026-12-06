@@ -149,7 +149,7 @@ def test_the_pipeline_reads_each_switch_by_its_literal_name():
     change would select the cycle end-to-end tests); this keeps the literals equal to source_m1's constants."""
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
-    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH):
+    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH, m1.NATURE_SWITCH):
         assert text.count(f'getattr(_cfg_m1, "{sw}", False)') == 2, sw
     assert "getattr(_cfg_m1, _m1." not in text
 
@@ -309,3 +309,75 @@ def test_the_oc_resolution_runs_before_the_m1_hooks_and_the_dq_rollup():
     hook = src.index("_dq_issues.extend(_ogc_m1_issues(")
     rollup = src.index('fund_master_record["Data_Quality_Flag"] = _finalize_data_quality_issues(')
     assert resolved < hook < rollup
+
+
+
+# ── slice 5: Fund_Nature (FACTSHEET_M1_NATURE_ENABLED, ships OFF) ──────────────────────────────────────────────────────────────────────
+def asset_ed(*rows):
+    return {"as_of": AS_OF, "data_as_of": AS_OF, "rows": list(rows)}
+
+
+EQUITY_ED = asset_ed(("Common Stock", 95.0), ("Cash", 5.0))
+BOND_ED = asset_ed(("Corporate Bond", 60.0), ("Government Bonds", 35.0), ("Cash", 5.0))
+
+
+def nat(final="Renta Variable", documentary="Renta Variable", edition=EQUITY_ED):
+    return m1.nature_judgement("LU0000000001", final=final, documentary=documentary, edition=edition)
+
+
+def test_nature_ships_off_dormant_info_majority():
+    assert cfg.FACTSHEET_M1_NATURE_ENABLED is False
+    p = sp.policy("Fund_Nature")
+    assert p.m1_status == f"dormant:{m1.NATURE_SWITCH}" and p.divergence_code == "NAT_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert sp.materiality_threshold("Fund_Nature") == pytest.approx(0.5) and p.m2_status == "forbidden"
+    assert not sp.m1_may_emit("Fund_Nature") and sp.m1_may_emit("Fund_Nature", {m1.NATURE_SWITCH: True})
+
+
+def test_equity_share_counts_only_known_assets_and_abstains_on_an_unclassed_edition():
+    assert m1.equity_share(EQUITY_ED) == pytest.approx(0.95)
+    assert m1.equity_share(asset_ed(("Common Stock", 50.0), ("Futures", 30.0), ("Cash", 20.0))) == pytest.approx(50 / 70, abs=1e-4)   # derivatives carry no class
+    assert m1.equity_share(asset_ed(("Funds / ETFs", 80.0), ("Cash", 20.0))) is None          # a fund of funds: 20 % known, abstain
+    assert m1.equity_share(asset_ed(("Common Stock", 40.0))) is None                          # sum out of band
+    assert m1.equity_share(None) is None and m1.equity_share(asset_ed()) is None
+
+
+@pytest.mark.parametrize("final, documentary, state", [
+    ("Renta Variable", "Renta Variable", sp.EVIDENCED),
+    ("Renta Fija Corto Plazo", "Renta Fija Flexible", sp.EVIDENCED),        # the same coarse class: a breakdown cannot tell the subtypes apart
+    ("Renta Variable", "Mixtos", sp.UNREPRODUCED),                           # an arbitration or a family correction: not M1's business
+    ("Renta Variable", None, sp.UNREPRODUCED), ("Mixtos", "Mixtos", sp.EVIDENCED), (None, "Renta Variable", sp.NOT_DISCOVERED),
+])
+def test_nature_state_is_the_documentary_vote(final, documentary, state):
+    assert m1.nature_state(final, documentary) == state
+
+
+def test_nature_diverges_when_the_majority_of_known_assets_contradicts_it():
+    assert nat().outcome == dv.CONVERGED and nat().distance == pytest.approx(0.05)
+    rv_on_bonds = nat(edition=BOND_ED)
+    assert rv_on_bonds.outcome == dv.DIVERGED and rv_on_bonds.distance == pytest.approx(1.0)
+    rf_on_equity = nat(final="Renta Fija Flexible", documentary="Renta Fija Flexible", edition=EQUITY_ED)
+    assert rf_on_equity.outcome == dv.DIVERGED and rf_on_equity.distance == pytest.approx(0.95)
+    assert nat(final="Monetario", documentary="Monetario", edition=BOND_ED).outcome == dv.CONVERGED
+    code, level, _, msg = dv.dq_issue(rv_on_bonds)
+    rec = dv.parse_record(msg)
+    assert (code, level) == ("NAT_SRC_DIVERGENCE", "INFO") and rec["primary"] == "Renta Variable" and rec["secondary"] == 0.0
+
+
+def test_nature_abstains_for_natures_a_breakdown_cannot_refute_and_without_a_usable_edition():
+    for n in ("Mixtos", "Alternativo", "Estructurado", "Restantes"):
+        assert nat(final=n, documentary=n, edition=BOND_ED).reason == "distance_abstains"
+    assert nat(edition=None).reason == "no_secondary"
+    assert nat(documentary="Mixtos").reason == "primary_unreproduced"
+
+
+def test_nature_emits_only_with_its_switch():
+    out = nat(edition=BOND_ED)
+    assert dv.emitted([out]) == ([], [])
+    issues, logs = dv.emitted([out], {m1.NATURE_SWITCH: True})
+    assert [i[0] for i in issues] == ["NAT_SRC_DIVERGENCE"] and len(logs) == 1
+
+
+def test_nature_documentary_vote_is_the_classifier_primary():
+    from core.classify_utils import resolve_nature_evidence
+    text = "The fund invests at least 75% of its assets in equities of European companies."
+    assert m1.nature_documentary_vote(text, "Acme European Equity Fund A") == resolve_nature_evidence("acme european equity fund a", text)[2]["primary"]
