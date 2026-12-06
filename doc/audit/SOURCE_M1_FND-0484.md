@@ -20,8 +20,8 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Credit_Quality` | **ON** (`enforced:FACTSHEET_M1_CQ_ENABLED`, 2026-12-06) | `CQ_SRC_DIVERGENCE` | `exact`, ordinal steps IG < Mixed < High Yield | yes (3 of 92) |
 | `SRRI` | **ON** (`enforced:FACTSHEET_M1_SRRI_ENABLED`, 2026-12-06) | `SRRI_SRC_DIVERGENCE` | **2+ SRI steps** (registry `1`), PRIIPs KID only, the pass's extraction only | yes (7 of 2,626 at 2+ steps; 105 at exact) |
 | `Ongoing_Charge` | **ON** (`enforced:FACTSHEET_M1_OGC_ENABLED`, 2026-12-06) | `OGC_SRC_DIVERGENCE` | relative gap above **0.10** (owner, log 3604), PRIIPs KID only, the pass's resolution only | yes (54 of 2,835 at 0.10; 12 at 0.25; 2 at 0.50) |
-| `Fund_Nature` | dormant:`FACTSHEET_M1_NATURE_ENABLED` | `NAT_SRC_DIVERGENCE` | contradicting share of known assets above **0.5** (proposed; registry `0.5`), RV and RF / Monetario only, the documentary vote only | yes (24 of 2,094 at 0.5) |
-| `One_Off_Fees` (entry fee) | dormant:`FACTSHEET_M1_FEE_ENABLED` | `FEE_SRC_DIVERGENCE` | any applied excess over the KID maximum (registry `0`), PRIIPs KID only, the pass's extraction only | yes (1 of 2,157) |
+| `Fund_Nature` | **ON** (`enforced:FACTSHEET_M1_NATURE_ENABLED`, 2026-12-06) | `NAT_SRC_DIVERGENCE` | contradicting share of known assets above **0.75** (owner, log 3608), RV and RF / Monetario only, the documentary vote only | yes (17 of 2,094 at 0.75; 24 at 0.5) |
+| `One_Off_Fees` (entry fee) | **ON** (`enforced:FACTSHEET_M1_FEE_ENABLED`, 2026-12-06) | `FEE_SRC_DIVERGENCE` | any applied excess over the KID maximum (registry `0`), PRIIPs KID only, the pass's extraction only | yes (1 of 2,157) |
 | `Sector_Focus` | dormant:`FACTSHEET_M1_SECTOR_ENABLED` | `SECT_SRC_DIVERGENCE` | largest GICS share outside the focus above **0.75** (proposed; registry `0.75`), RV only, the documentary chain only | yes (23 of 312 at 0.75) |
 | `Investment_Focus` | planned:FND-0484 | none yet | measured, **held for the owner's ruling** (see slice 7) | 30 RV `Broad` funds above 0.9 in one sector |
 | `Class_Access_KID` | planned:FND-0484 | none yet | planned | session 3 |
@@ -165,7 +165,7 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
   - 40 SOURCE_M1 lines, all parsed by `parse_record`;
   - 5 funds went through the stored-format fallback.
 
-## Slice 5: Fund_Nature built, switch OFF (2026-12-06)
+## Slice 5: Fund_Nature built, ON at 0.75 by the owner's order (2026-12-06, log 3608)
 
 - **Built.** Switch `FACTSHEET_M1_NATURE_ENABLED` (OFF), code `NAT_SRC_DIVERGENCE` (INFO). It never writes the nature: M2 stays forbidden.
   - The secondary: the equity share of the latest asset edition's KNOWN assets (equity, bonds, cash; `source_m1.equity_share`). Derivatives, funds /
@@ -192,7 +192,7 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 - **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 40 live funds, in one transaction rolled back at the end:
   3 INFO divergences (the three seeded known cases) and 29 SOURCE_M1 lines, all parsed by `parse_record`.
 
-## Slice 6: One_Off_Fees (entry fee) built, switch OFF (2026-12-06, owner's choice of the next check)
+## Slice 6: One_Off_Fees (entry fee) built, ON by the owner's order (2026-12-06, log 3608)
 
 - **Built.** Switch `FACTSHEET_M1_FEE_ENABLED` (OFF), code `FEE_SRC_DIVERGENCE` (INFO).
   - The secondary: DB's latest applied entry fee (`silver.fund_distributor_terms.entry_applied_pct`, `source_m1.load_fee_context`).
@@ -254,6 +254,7 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 ## Owner actions
 
 - **Optional:** order `FACTSHEET_M1_SECTOR_ENABLED` ON, with a materiality: 0.75 (about 23 INFO rows, the registry's value) or 0.9 (about 18).
+- Fund_Nature (ON at 0.75, about 17 rows) and One_Off_Fees (ON, about 1 row) were ruled 2026-12-06 (log 3608; 0.75 corrects the 0.5 of log 3605).
 - **Ruling needed for Investment_Focus:** may M1 judge the `Broad` sentinel (a default, section 5) against a dominant sector? About 30 INFO rows at 0.9.
 - **Fix to order (classifier, R-2):** the `biotech` / `medtech` substring defect in `detect_theme_extended` (18 funds).
 - Ongoing_Charge was ruled 2026-12-06 (log 3604): ON at 0.10 (about 54 INFO rows).

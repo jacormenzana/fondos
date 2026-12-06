@@ -325,11 +325,11 @@ def nat(final="Renta Variable", documentary="Renta Variable", edition=EQUITY_ED)
     return m1.nature_judgement("LU0000000001", final=final, documentary=documentary, edition=edition)
 
 
-def test_nature_ships_off_dormant_info_majority():
-    assert cfg.FACTSHEET_M1_NATURE_ENABLED is False
+def test_nature_is_on_by_owner_order_at_three_quarters():
+    assert cfg.FACTSHEET_M1_NATURE_ENABLED is True                            # owner order 2026-12-06, FND-0484 log 3608 (corrects 3605)
     p = sp.policy("Fund_Nature")
-    assert p.m1_status == f"dormant:{m1.NATURE_SWITCH}" and p.divergence_code == "NAT_SRC_DIVERGENCE" and p.divergence_level == "INFO"
-    assert sp.materiality_threshold("Fund_Nature") == pytest.approx(0.5) and p.m2_status == "forbidden"
+    assert p.m1_status == f"enforced:{m1.NATURE_SWITCH}" and p.divergence_code == "NAT_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert sp.materiality_threshold("Fund_Nature") == pytest.approx(0.75) and p.m2_status == "forbidden"
     assert not sp.m1_may_emit("Fund_Nature") and sp.m1_may_emit("Fund_Nature", {m1.NATURE_SWITCH: True})
 
 
@@ -392,10 +392,10 @@ def fee(extracted=3.0, kid="PRIIPS_KID", terms=TERMS):
     return m1.fee_judgement("LU0000000001", extracted=extracted, kid_format=kid, terms=terms)
 
 
-def test_fee_ships_off_dormant_info_any_excess():
-    assert cfg.FACTSHEET_M1_FEE_ENABLED is False
+def test_fee_is_on_by_owner_order_at_any_excess():
+    assert cfg.FACTSHEET_M1_FEE_ENABLED is True                               # owner order 2026-12-06, FND-0484 log 3608
     p = sp.policy("One_Off_Fees")
-    assert p.m1_status == f"dormant:{m1.FEE_SWITCH}" and p.divergence_code == "FEE_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert p.m1_status == f"enforced:{m1.FEE_SWITCH}" and p.divergence_code == "FEE_SRC_DIVERGENCE" and p.divergence_level == "INFO"
     assert sp.materiality_threshold("One_Off_Fees") == 0.0 and p.m2_status == "forbidden"
     assert not sp.m1_may_emit("One_Off_Fees") and sp.m1_may_emit("One_Off_Fees", {m1.FEE_SWITCH: True})
 

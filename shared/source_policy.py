@@ -206,8 +206,8 @@ POLICIES: tuple = (
     SourcePolicy(
         attribute="Fund_Nature", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"),
         secondary_sources=("morningstar", "p2_realized", "factsheet_db"), allowed_states=(), source_column=None,
-        m1_status="dormant:FACTSHEET_M1_NATURE_ENABLED", m2_status="forbidden",
-        divergence_code="NAT_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.5", derived_attributes=(),
+        m1_status="enforced:FACTSHEET_M1_NATURE_ENABLED", m2_status="forbidden",
+        divergence_code="NAT_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.75", derived_attributes=(),   # owner, log 3608
         conflict_rule="KIID-primary vote; a secondary source never derives the nature, it can only arbitrate through EXC-NAT-ARB1 / EXC-NAT-SRRI-NAV. M1 vs the "
                       "factsheet asset breakdown: the share of the known assets that contradicts the nature, only for Renta Variable and the fixed-income "
                       "natures, only when the documentary vote gives the final nature",
@@ -255,8 +255,8 @@ POLICIES: tuple = (
         controls=("config:FACTSHEET_M1_OGC_ENABLED",), columns=("ongoing_charge_recurrent",)),
     SourcePolicy(
         attribute="One_Off_Fees", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_FEE_ENABLED", m2_status="forbidden",
-        divergence_code="FEE_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0", derived_attributes=(),
+        allowed_states=(), source_column=None, m1_status="enforced:FACTSHEET_M1_FEE_ENABLED", m2_status="forbidden",
+        divergence_code="FEE_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0", derived_attributes=(),   # owner, log 3608
         conflict_rule="the KID entry / exit cost rows (maxima); the DB terms' entry_applied_pct is what the distributor charges, a cross-check, "
                       "never a replacement; the factsheet prints no exit fee. M1: an applied entry fee ABOVE the KID maximum (pp), PRIIPs KID only, "
                       "this pass's extraction only",

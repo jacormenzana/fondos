@@ -617,12 +617,12 @@ FACTSHEET_M1_OGC_ENABLED: bool = True
 # FND-0484 slice 5: the M1 cross-check of Fund_Nature (NAT_SRC_DIVERGENCE, INFO) against the factsheet asset breakdown: the share of the known assets
 # (equity, bonds, cash) that contradicts the nature (1 - equity share for Renta Variable, the equity share for RF / Monetario); Mixtos, Alternativo,
 # Estructurado and Restantes abstain. Judged only when the classifier's documentary vote gives the final nature. Never writes the nature (M2 forbidden).
-# Materiality in the registry (doc/audit/SOURCE_M1_FND-0484.md). Ships OFF; ON = owner order. Rollback = False.
-FACTSHEET_M1_NATURE_ENABLED: bool = False
+# ON since 2026-12-06 by the owner's order (FND-0484 log 3608) with the materiality at 0.75 (about 17 of 2,094). Rollback = False.
+FACTSHEET_M1_NATURE_ENABLED: bool = True
 # FND-0484 slice 6: the M1 cross-check of One_Off_Fees (FEE_SRC_DIVERGENCE, INFO): DB's applied entry fee (fund_distributor_terms.entry_applied_pct) above the
 # KID's maximum entry fee, in percentage points (the KID prints a maximum; DB charging less is never a divergence). PRIIPs KID only, this pass's extraction only.
-# Ships OFF; ON = owner order. Rollback = False.
-FACTSHEET_M1_FEE_ENABLED: bool = False
+# ON since 2026-12-06 by the owner's order (FND-0484 log 3608), materiality 0 (about 1 of 2,157). Rollback = False.
+FACTSHEET_M1_FEE_ENABLED: bool = True
 # FND-0484 slice 7: the M1 cross-check of Sector_Focus (SECT_SRC_DIVERGENCE, INFO) against the factsheet sector breakdown: the largest share of a GICS sector
 # OUTSIDE the declared focus's sectors. Renta Variable only, only when the documentary chain gives the final value. Never writes the focus (M2 forbidden).
 # Materiality in the registry (doc/audit/SOURCE_M1_FND-0484.md). Ships OFF; ON = owner order. Rollback = False.
