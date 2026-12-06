@@ -52,7 +52,22 @@ In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-
 - **Samples drawn and sealed** (`doc/audit/geo_kiid_global/SAMPLES.md`, sha256 per list): holdout A 125 (G1 64, G2 33, G3 28), reserve A 100, holdout B 80
   (bonds 49, mixed 17, equity 14), reserve B **72** (the usable `default` population is 152, so the reserve is short of 100), dev 60 (15 per group).
   Populations after the exclusions (358 ISINs): A 773, B 152, G1 393, G2 208, G3 172, G4 172.
-- **Next:** label dev (document first, blind to the factsheet), then the owner's blind inter-rater check on 20 sealed dev rows (kappa >= 0.8).
+- **Dev labelled** (`labels_dev.csv`, document first, blind to the factsheet; the FND-0441 rules): G1 15 global; G2 13 global + 2 emerging; G3 15 global;
+  G4 7 global + 5 emerging + 3 not stated. Every emerging row is already stored as Global + Emerging / Frontier (the standard representation), so dev shows
+  **no wrong value in G1-G3**, and no G2 / G3 guard is justified (PREREG section 6 allows one only where a dev row shows an error).
+  Two rows to confirm with the owner: IE000FZ5BIF1 (passive, replicates a developed-countries index: index universe read as the mandate) and LU0618658370
+  (North America + Europe: two regions, Global by the derivation).
+- **Guard semantics corrected before the freeze:** a benchmark entry is SKIPPED and the other Global phrases still count; only when none matches does the
+  extractor return None (never a later group or the product name). The first version returned at the benchmark and hid real phrases that follow it.
+  Identity with the switch OFF: still 0 diffs over 3,775 texts.
+- **2a on dev (switch ON, simulated): it fails the precision gate.** Of the 15 G1 funds, 8 stay `kiid` (a real Global phrase), 4 move to `name`, 1 to
+  `mandate`, **2 fall to `default`** although the document states a global mandate (IE00BRJG6X20 "in any country"; LU1502282632 "actividad predominante en
+  todo el mundo"). Changed sources right: 5 of 7. No wrong region (the values stay Global): only the lineage is wrong.
+  The design cannot be frozen as pre-registered: the ruling below is the owner's.
+- **Owner decisions needed:** (1) 2a: amend it to add the generic worldwide phrases dev shows ("in any country" / "de cualquier país", "en todo el mundo"
+  bounded to an investing sentence) to the KIID Global list, then re-measure on dev; or keep 2a OFF and go on with 2b alone. (2) The blind inter-rater
+  check: label the 20 rows of `interrater_owner.csv` (dev, md5 order) from the documents, without reading `labels_dev.csv`; kappa >= 0.8 is needed before
+  calibration.
 
 ## Cost log
 

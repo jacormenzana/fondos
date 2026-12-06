@@ -4601,7 +4601,8 @@ def geography_kiid_trace(kiid_text: str, benchmark_guard: Optional[bool] = None)
     """
     (geo, signal, route) of the KIID geography extractor (FND-0442: one function, traced). geo is what detect_geography_from_kiid returns;
     signal = the matched phrase (None for the product-name fallback); route = "objective" | "multi_value" | "product_name" |
-    "benchmark_guarded" (the Q2a guard: a benchmark name of the Global list returns None, no fall-through) | None (no text).
+    "benchmark_guarded" (the Q2a guard: a benchmark name of the Global list is skipped; when no other Global phrase matches, None, with no
+    fall-through to a later group or the product name) | None (no text).
     benchmark_guard None = the GEO_KIID_BENCHMARK_GUARD_ENABLED switch (OFF: the behaviour before FND-0442).
 
     Detecta Geography desde la ventana objetivo del KIID.
@@ -4691,13 +4692,17 @@ def geography_kiid_trace(kiid_text: str, benchmark_guard: Optional[bool] = None)
           "países emergentes"], "Emergentes"),
     ]
 
+    guarded = None                     # FND-0442 Q2a: the first benchmark entry the guard skipped (PREREG section 6)
     for signals, geo in _GEO_OBJ_PATTERNS:
+        if guarded is not None:
+            return None, guarded, "benchmark_guarded"   # no other Global phrase: None, never a later group (Emergentes) or the product name
         for s in signals:
             idx = w.find(s)
             if idx == -1:
                 continue
             if guard and geo == "Global" and s in GEO_KIID_BENCHMARK_SIGNALS:
-                return None, s, "benchmark_guarded"   # FND-0442 Q2a: a benchmark is not a mandate (PREREG section 6)
+                guarded = guarded or s      # a benchmark is not a mandate: skip it, the other Global phrases still count
+                continue
             if s in ("estados unidos", "norteamerica"):
                 verdict = _geo_bare_match_guard(w, idx)
                 if verdict == "MULTI_VALUE":
@@ -4772,6 +4777,8 @@ def geography_kiid_trace(kiid_text: str, benchmark_guard: Optional[bool] = None)
 
     # FIX-GEO-3 (2026-07-05): la ventana objetivo no dio señal -- último
     # fallback, el nombre oficial del subfondo en la línea "Producto:".
+    if guarded is not None:
+        return None, guarded, "benchmark_guarded"
     return detect_geography_from_kiid_product_name(kiid_text), None, "product_name"
 
 

@@ -90,3 +90,10 @@ def test_the_sealed_sets_are_refused_before_the_freeze():
         K.gt.assert_readable("holdout_a", False, sealed=K.SEALED)
     K.gt.assert_readable("dev", False, sealed=K.SEALED)
     assert K.FROZEN_MARKER == "GEO-KIID-GLOBAL-FROZEN"
+
+
+def test_the_guard_keeps_a_real_global_phrase_after_the_benchmark():
+    text = PAD + "Objetivos: superar al índice MSCI World. El fondo invierte en los mercados mundiales de renta variable."
+    assert cu.geography_kiid_trace(text, benchmark_guard=True) == ("Global", "mercados mundiales", "objective")
+    em = PAD + "Objetivos: superar al índice MSCI World. Invierte principalmente en mercados emergentes."
+    assert cu.geography_kiid_trace(em, benchmark_guard=True) == (None, "msci world", "benchmark_guarded")    # never a later group
