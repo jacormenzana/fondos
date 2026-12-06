@@ -5,7 +5,8 @@ disagreement between sources produces. Pure (standard library only, R-7); nothin
 
 The document is canonical for the rules; this module is their executable form and tests/test_source_policy.py keeps the two equal, checks that every
 named function exists (by AST, no import) and scans proyecto1/ and shared/ so that every production use of a non-KIID source is claimed here or on the
-test's ingestion allow-list (FND-0482).
+test's ingestion allow-list (FND-0482). Every fund_master column that the selection path (P3 and the shared modules it imports) reads is governed by a policy
+(`columns`, `source_column`, `derived_attributes`) or listed with a reason in SELECTION_EXEMPT (§8, FND-0484); the same test scans the selection SQL for it.
 
 Vocabulary (the document's section in brackets):
   * sources [§1]: where a value can come from. Primary = the KIID / KID document and the signals printed in it (text, official name, benchmark).
@@ -90,9 +91,12 @@ class SourcePolicy:
     feeders: tuple = ()
     loaders: tuple = ()
     controls: tuple = ()
+    columns: tuple = ()                      # the fund_master columns that hold this attribute (lower case; the source column and derived ones apart)
 
     def __post_init__(self):
         where = f"SourcePolicy {self.attribute}"
+        if any(not re.fullmatch(r"[a-z][a-z0-9_]*", c) for c in self.columns):
+            raise ValueError(f"{where}: columns are lower-case fund_master column names")
         if self.semantics not in SEMANTICS:
             raise ValueError(f"{where}: semantics {self.semantics!r} not in {SEMANTICS}")
         bad = set(self.allowed_states) & FORBIDDEN_SECONDARY_STATES
@@ -143,18 +147,21 @@ _KP = "proyecto1/core/kiid_parser.py"
 _PL = "proyecto1/core/pipeline.py"
 _FB = "proyecto1/core/fund_family_builder.py"
 _CB = "shared/credit_breakdown.py"
+_FC = "proyecto1/core/fund_characterizer.py"
+_M1 = "planned:FND-0484"     # the selection cross-checks against the DB factsheet (FND-0484, after FND-0442), in the owner's order: FX trio, Credit_Quality,
+                             # Fund_Nature, then SRRI and costs; NORM-021 (the sync's aggregate KIID-vs-factsheet count) migrates to per-fund INFO rows there
 
 POLICIES: tuple = (
     SourcePolicy(
         attribute="Credit_Quality", semantics="EFFECTIVE", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
         allowed_states=(DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD), source_column="credit_quality_source",
-        m1_status="planned:FND-0482", m2_status="dormant:CREDIT_QUALITY_FACTSHEET_ENABLED",
-        divergence_code="CQ_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="planned:FND-0482", derived_attributes=(),
+        m1_status=_M1, m2_status="dormant:CREDIT_QUALITY_FACTSHEET_ENABLED",
+        divergence_code="CQ_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality=_M1, derived_attributes=(),
         conflict_rule="name / KIID evidence persists; the factsheet moves an evidenced value only through EXC-CQ-PRUDENTIAL",
         code_sources=(f"{_CU}::resolve_credit_quality", f"{_CU}::resolve_credit_quality_factsheet"),
         feeders=(f"{_PL}::_credit_factsheet_context", f"{_PL}::run_block", f"{_CB}::load_latest", f"{_CB}::load_stored_pairs", f"{_CB}::watch"),
         loaders=(f"{_PL}::_credit_factsheet_context", f"{_CB}::load_latest", f"{_CB}::load_stored_pairs", f"{_CB}::watch"),
-        controls=("config:CREDIT_QUALITY_FACTSHEET_ENABLED",)),
+        controls=("config:CREDIT_QUALITY_FACTSHEET_ENABLED",), columns=("credit_quality",)),
     SourcePolicy(
         attribute="Geography", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"), secondary_sources=("factsheet_db",),
         allowed_states=(DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD), source_column="geography_source",
@@ -164,28 +171,28 @@ POLICIES: tuple = (
         conflict_rule="KIID text, then name, then the KIID mandate phrase, then a single-region equity index; the factsheet fills only an unevidenced value "
                       "after two agreeing editions",
         code_sources=(f"{_CU}::derive_geography_source",),
-        controls=("config:GEO_MANDATE_FALLBACK_ENABLED",)),
+        controls=("config:GEO_MANDATE_FALLBACK_ENABLED",), columns=("geography",)),
     SourcePolicy(
         attribute="Hedging_Policy", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status="planned:FND-0482", m2_status="planned:FND-0483",
-        divergence_code=None, divergence_level=None, materiality="planned:FND-0482", derived_attributes=(),
+        allowed_states=(), source_column=None, m1_status=_M1, m2_status="planned:FND-0483",
+        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
         conflict_rule="KIID text then name; the factsheet only keeps a stored 'Hedged' (EXC-HDG-KEEP), never writes one",
-        code_sources=(f"{_KP}::derive_hedging_policy",)),
+        code_sources=(f"{_KP}::derive_hedging_policy",), columns=("hedging_policy",)),
     SourcePolicy(
         attribute="Asset_Currency", semantics="UNDECIDED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status="planned:FND-0482", m2_status="planned:FND-0483",
-        divergence_code=None, divergence_level=None, materiality="planned:FND-0482", derived_attributes=(),
+        allowed_states=(), source_column=None, m1_status=_M1, m2_status="planned:FND-0483",
+        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
         conflict_rule="KIID text and name; no secondary source until its source column exists (FND-0483)",
-        code_sources=(f"{_CU}::detect_asset_currency_from_kiid_text", f"{_CU}::detect_asset_currency_from_name")),
+        code_sources=(f"{_CU}::detect_asset_currency_from_kiid_text", f"{_CU}::detect_asset_currency_from_name"), columns=("asset_currency",)),
     SourcePolicy(
         attribute="Fund_Nature", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"),
-        secondary_sources=("morningstar", "p2_realized"), allowed_states=(), source_column=None,
-        m1_status="planned:FND-0482", m2_status="forbidden",
-        divergence_code=None, divergence_level=None, materiality="planned:FND-0482", derived_attributes=(),
+        secondary_sources=("morningstar", "p2_realized", "factsheet_db"), allowed_states=(), source_column=None,
+        m1_status=_M1, m2_status="forbidden",
+        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
         conflict_rule="KIID-primary vote; a secondary source never derives the nature, it can only arbitrate through EXC-NAT-ARB1 / EXC-NAT-SRRI-NAV",
         code_sources=(f"{_CU}::resolve_nature_evidence",),
         feeders=(f"{_FB}::_load_family_evidence", f"{_FB}::correct_family_inconsistencies", f"{_PL}::run_block"),
-        loaders=(f"{_FB}::_load_family_evidence",)),
+        loaders=(f"{_FB}::_load_family_evidence",), columns=("fund_nature",)),
     SourcePolicy(
         attribute="Benchmark_Asset_Class", semantics="EFFECTIVE", primary=("kiid_benchmark",), secondary_sources=("morningstar",),
         allowed_states=(), source_column=None, m1_status="not_a_defect", m2_status="forbidden",
@@ -194,7 +201,70 @@ POLICIES: tuple = (
                       "a non-null disagreement is not a defect (SC-H weighs both)",
         code_sources=("proyecto1/core/benchmark_normalizer.py::merge_benchmark_sources",),
         feeders=(f"{_FB}::_load_family_evidence", f"{_PL}::run_block")),
+    # ── attributes read by the selection path (§8): KIID facts cross-checked against the DB factsheet (M1, FND-0484); M2 forbidden (the KID is the
+    #    regulatory document of the class; a new M2 needs an owner decision, §6)
+    SourcePolicy(
+        attribute="Fund_Currency", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
+        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
+        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
+        conflict_rule="KIID text, then the name's currency word; factsheet profile.currency is an audit pair (NORM-021, aggregate count today)",
+        code_sources=(f"{_KP}::resolve_fund_currency",), columns=("fund_currency",)),
+    SourcePolicy(
+        attribute="SRRI", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
+        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
+        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
+        conflict_rule="the KID / KIID risk indicator; factsheet profile.risk_level is an audit pair (NORM-021); srri_nav (P2) never sets it",
+        code_sources=("proyecto1/core/srri_text.py::extract_srri",), columns=("srri",)),
+    SourcePolicy(
+        attribute="Ongoing_Charge", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
+        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
+        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
+        conflict_rule="the KID cost table (decimal ratio); factsheet profile.ogc_pct (percent, ogc_date) is an audit pair (NORM-021)",
+        code_sources=("proyecto1/core/cost_scale.py::resolve_ongoing_charge",), columns=("ongoing_charge_recurrent",)),
+    SourcePolicy(
+        attribute="One_Off_Fees", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
+        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
+        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
+        conflict_rule="the KID entry / exit cost rows (maxima); the DB terms' entry_applied_pct is what the distributor charges, a cross-check, "
+                      "never a replacement; the factsheet prints no exit fee",
+        code_sources=(f"{_KP}::_detect_entry_fee", f"{_KP}::_detect_exit_fee"), columns=("entry_fee_pct", "exit_fee_pct")),
+    SourcePolicy(
+        attribute="Investment_Focus", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
+        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
+        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
+        conflict_rule="the characterizer on KIID text and name; the factsheet asset / sector breakdowns are exposure, a cross-check of the declared focus",
+        code_sources=(f"{_FC}::detect_investment_focus",), columns=("investment_focus",)),
+    SourcePolicy(
+        attribute="Sector_Focus", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
+        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
+        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
+        conflict_rule="the characterizer, only for Investment_Focus = 'Sector' (NULL otherwise by design); the factsheet sector breakdown is a cross-check",
+        code_sources=(f"{_FC}::detect_sector_focus",), columns=("sector_focus",)),
+    SourcePolicy(
+        attribute="Class_Access_KID", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
+        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
+        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
+        conflict_rule="the KID's investor restriction and minimum (FND-0475 S3); the DB terms' min_initial is a different fact (what the distributor "
+                      "requires), compared, never merged",
+        code_sources=("proyecto1/core/kid_access_terms.py::kid_access_terms",),
+        columns=("investor_restriction", "kid_min_initial", "kid_min_ccy")),
 )
+
+# fund_master columns the selection path reads that need no source policy, each with its reason (§8). The test fails on a selection column that is
+# neither governed nor listed here, and on an entry the selection path no longer reads.
+SELECTION_EXEMPT: dict = {
+    "isin": "identity key",
+    "fund_name": "identity and display; the official name is itself a primary signal (section 1), not a classified attribute",
+    "management_company": "the manager named by the master list / harvest load (pipeline), not extracted from the KIID; the DB factsheet profile "
+                          "stores no manager field",
+    "fund_family_id": "a grouping built from the share classes (fund_family_builder), not a sourced fact",
+    "srri_quality_flag": "a flag on how the SRRI was validated; SRRI itself has a policy",
+    "in_current_universe": "universe membership (master list, NAV quarantine): out of scope of this norm (section 0)",
+    "data_quality_flag": "the DQ output of P1 itself, not a fund fact",
+    "created_at": "technical row timestamp",
+    "benchmark_type": "no DB factsheet counterpart; read only by the PIT study pit_p35a_prep",
+    "style_profile": "no DB factsheet counterpart; read only by the PIT study pit_p35a_prep",
+}
 
 EXCEPTIONS: tuple = (
     SourceException(
@@ -241,6 +311,15 @@ EXCEPTIONS: tuple = (
 DIVERGENCE_CODES: dict = {p.divergence_code: p.divergence_level for p in POLICIES if p.divergence_code}
 
 _BY_ATTRIBUTE = {p.attribute: p for p in POLICIES}
+
+
+def governed_columns() -> dict:
+    """{fund_master column: policy attribute} for every column a policy governs: its `columns`, its source column and its derived attributes."""
+    out: dict = {}
+    for p in POLICIES:
+        for c in p.columns + ((p.source_column,) if p.source_column else ()) + tuple(d.lower() for d in p.derived_attributes):
+            out[c] = p.attribute
+    return out
 
 
 def policy(attribute: str) -> SourcePolicy:

@@ -362,6 +362,101 @@ def test_active_exceptions_follow_their_switch():
     assert [e.id for e in sp.active_exceptions("Hedging_Policy", {"HEDGING_RETRACTION_ENABLED": True})] == ["EXC-HDG-KEEP"]
 
 
+# ── the selection rule (section 8, FND-0484): every fund_master column the selection path reads is governed or exempt ───────────────────────────
+SELECTION_GLOBS = ("proyecto3/src/*.py", "scripts/launch/p3_*.py")
+
+
+def fund_master_columns() -> set:
+    """The fund_master columns: the CREATE TABLE block of 20_silver.sql plus its later ADD COLUMN statements."""
+    ddl = SILVER_DDL.read_text(encoding="utf-8")
+    block = ddl.split("CREATE TABLE IF NOT EXISTS silver.fund_master (", 1)[1].split("\n);", 1)[0]
+    cols = set(re.findall(r"^\s{4}([a-z_0-9]+)\s", block, re.M))
+    for alter in re.findall(r"ALTER TABLE silver\.fund_master(.*?);", ddl, re.S):
+        cols |= set(re.findall(r"ADD COLUMN IF NOT EXISTS ([a-z_0-9]+)", alter))
+    return cols
+
+
+def selection_modules(root: Path) -> list:
+    """The P3 modules and launchers, plus the shared modules any of them imports (computed, never listed by hand)."""
+    mods = [p for g in SELECTION_GLOBS for p in sorted(root.glob(g)) if "__pycache__" not in p.parts]
+    shared = set()
+    for m in mods:
+        for x in ast.walk(ast.parse(m.read_text(encoding="utf-8"))):
+            if isinstance(x, ast.ImportFrom) and x.module == "shared":
+                shared |= {a.name for a in x.names}
+            elif isinstance(x, ast.ImportFrom) and (x.module or "").startswith("shared."):
+                shared.add(x.module.split(".")[1])
+            elif isinstance(x, ast.Import):
+                shared |= {a.name.split(".")[1] for a in x.names if a.name.startswith("shared.")}
+    return mods + [root / "shared" / f"{s}.py" for s in sorted(shared) if (root / "shared" / f"{s}.py").exists()]
+
+
+def _sql_texts(tree):
+    """Every literal string, f-string (its literal parts) and '+' concatenation of literals."""
+    for x in ast.walk(tree):
+        if isinstance(x, ast.Constant) and isinstance(x.value, str):
+            yield x.value
+        elif isinstance(x, ast.JoinedStr):
+            yield "".join(v.value if isinstance(v, ast.Constant) else " " for v in x.values)
+        elif isinstance(x, ast.BinOp) and isinstance(x.op, ast.Add):
+            yield " ".join(p.value for p in ast.walk(x) if isinstance(p, ast.Constant) and isinstance(p.value, str))
+
+
+def selection_columns(root: Path = None) -> dict:
+    """{fund_master column: 'module'} for every column named by a SELECT that reads fund_master in a selection module."""
+    root = root or ROOT
+    fm, out = fund_master_columns(), {}
+    for m in selection_modules(root):
+        for t in _sql_texts(ast.parse(m.read_text(encoding="utf-8"))):
+            if re.search(r"\bfund_master\b", t, re.I) and re.search(r"\bselect\b", t, re.I):
+                for w in {w.lower() for w in re.findall(r"[A-Za-z_][A-Za-z_0-9]*", t)} & fm:
+                    out.setdefault(w, m.relative_to(root).as_posix())
+    return out
+
+
+def test_every_selection_column_is_governed_or_exempt():
+    read = selection_columns()
+    governed = sp.governed_columns()
+    assert {"fund_nature", "credit_quality", "srri", "kid_min_initial"} <= set(read), "the selection scanner lost known reads"
+    missing = {c: m for c, m in read.items() if c not in governed and c not in sp.SELECTION_EXEMPT}
+    assert not missing, ("fund_master columns read by the selection path with no source policy and no reasoned exemption "
+                         "(NORMAS_FUENTES_EVIDENCIA.md section 8): " + ", ".join(f"{c} ({m})" for c, m in sorted(missing.items())))
+    stale = sorted(set(sp.SELECTION_EXEMPT) - set(read))
+    assert not stale, f"SELECTION_EXEMPT entries the selection path no longer reads (remove them): {stale}"
+
+
+def test_selection_columns_have_a_live_or_planned_cross_check():
+    read = selection_columns()
+    for col, attr in sp.governed_columns().items():
+        if col in read:
+            m1 = sp.policy(attr).m1_status
+            assert m1.startswith(("enforced", "planned:FND-")), f"{col} ({attr}) is read by selection: its M1 is {m1!r}, not enforced or planned"
+            assert "factsheet_db" in sp.policy(attr).secondary_sources, f"{col} ({attr}): selection cross-checks against the DB factsheet"
+
+
+def test_selection_exemptions_are_reasoned_and_not_governed():
+    fm = fund_master_columns()
+    for col, reason in sp.SELECTION_EXEMPT.items():
+        assert col in fm, f"SELECTION_EXEMPT {col}: not a fund_master column"
+        assert len(reason.strip()) >= 10, f"SELECTION_EXEMPT {col}: the reason is mandatory"
+        assert col not in sp.governed_columns(), f"{col} is both governed and exempt"
+    for col in sp.governed_columns():
+        assert col in fm, f"a policy governs {col!r}, which is not a fund_master column"
+
+
+def test_the_selection_scanner_catches_a_new_read(tmp_path):
+    """Negative check: a P3 module that reads an ungoverned column (plain, f-string, concatenation, through an imported shared module) is found."""
+    (tmp_path / "proyecto3" / "src").mkdir(parents=True)
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "proyecto3" / "src" / "newsel.py").write_text(
+        "from shared import helper\n"
+        "Q = 'SELECT isin, accumulation_policy FROM fund_master'\n"
+        "def f(t):\n    return f\"SELECT profile FROM {t} JOIN fund_master USING (isin)\" + ''\n", encoding="utf-8")
+    (tmp_path / "shared" / "helper.py").write_text("Q = 'SELECT ' + 'recommended_holding_period FROM fund_master'\n", encoding="utf-8")
+    found = selection_columns(tmp_path)
+    assert {"accumulation_policy", "profile", "recommended_holding_period"} <= set(found), found
+
+
 def test_this_test_imports_nothing_from_the_pipeline():
     src = Path(__file__).read_text(encoding="utf-8")
     assert not re.search(r"^\s*(from|import)\s+(proyecto1|core)\b", src, re.M)
@@ -409,6 +504,14 @@ def test_policy_table_equals_the_registry():
         assert _token(c[6]) == p.m1_status, p.attribute
         assert _token(c[7]) == p.m2_status, p.attribute
         assert _token(c[8]) == (p.divergence_code or "—"), p.attribute
+        assert re.findall(r"`([a-z_0-9]+)`", c[10]) == list(p.columns), f"{p.attribute}: fund_master columns"
+
+
+def test_selection_exemption_table_equals_the_registry():
+    text = NORM.read_text(encoding="utf-8")
+    section = text[text.index("**Columnas de la selección exentas**"):text.index("**Excepciones registradas**")]
+    rows = {_token(_cells(l)[0]) for l in section.splitlines() if l.startswith("| `")}
+    assert rows == set(sp.SELECTION_EXEMPT), f"section 7 exemption rows differ: missing {sorted(set(sp.SELECTION_EXEMPT) - rows)}, extra {sorted(rows - set(sp.SELECTION_EXEMPT))}"
 
 
 def test_exception_table_equals_the_registry():

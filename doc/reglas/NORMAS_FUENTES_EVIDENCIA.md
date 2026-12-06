@@ -2,8 +2,9 @@
 
 **Canónico para:** qué fuente puede fijar el valor de un atributo de un fondo, en qué estado de evidencia, y qué produce un desacuerdo entre fuentes.
 **Espejo máquina:** `shared/source_policy.py` (registro por atributo). `tests/test_source_policy.py` mantiene iguales este documento y el registro, y además
-recorre `proyecto1/` y `shared/` para exigir que todo uso en producción de una fuente no KIID esté declarado.
-**Origen:** requisito del propietario (2026-12-06) y plan aprobado de FND-0482 (contrato del marco de evidencia de fichas). Tickets: FND-0482, FND-0483.
+recorre `proyecto1/` y `shared/` para exigir que todo uso en producción de una fuente no KIID esté declarado, y el SQL de la selección para exigir que toda
+columna de `fund_master` que lee tenga política o exención razonada (§8).
+**Origen:** requisito del propietario (2026-12-06) y plan aprobado de FND-0482 (contrato del marco de evidencia de fichas). Tickets: FND-0482, FND-0483, FND-0484 (contrastes de la selección).
 
 ---
 
@@ -102,10 +103,10 @@ decisión del propietario (§6). `UNDECIDED`: el propietario aún no lo ha decid
 
 | Código | Nivel | Atributo | Estado |
 |---|---|---|---|
-| `CQ_SRC_DIVERGENCE` | INFO | `Credit_Quality` | planificado: lo emite el módulo `divergence` de FND-0482 cuando su materialidad esté calibrada |
-| `GEO_SRC_DIVERGENCE` | INFO | `Geography` | planificado: idem |
+| `CQ_SRC_DIVERGENCE` | INFO | `Credit_Quality` | planificado: lo emite el módulo `divergence` del marco (FND-0482) cuando FND-0484 calibre su materialidad |
+| `GEO_SRC_DIVERGENCE` | INFO | `Geography` | planificado: lo emite el mismo módulo cuando FND-0482 calibre su materialidad |
 
-- `Hedging_Policy`, `Asset_Currency` y `Fund_Nature` no tienen código todavía: se añadirá cuando exista su emisor, nunca antes.
+- Las demás políticas de §7 no tienen código todavía: se añadirá cuando exista su emisor (FND-0484), nunca antes.
 - `asset_class` del benchmark: un desacuerdo KIID frente a Morningstar **no es un defecto** (decisión del propietario 2026-09-26); no hay código, las reglas
   SC-H ponderan ambas señales.
 
@@ -150,7 +151,7 @@ Toda decisión debe poder reconstruirse a partir de seis elementos. Cobertura a 
 | Fecha de la evidencia | KIID: `fund_kiid_metadata`; ficha: `as_of` / `data_as_of` de la edición | KIID | KIID; ficha `as_of` en el log `BL66_HP_RETRACT` | KIID | KIID; `srri_nav` por corrida de P2 |
 | Regla que clasificó | mensaje DQ `CQ_FACTSHEET*` / `ingestion_log` | `ingestion_log` | `BL66_HP_RETRACT` | `ingestion_log` | `NATURE_*` en `ingestion_log` |
 | Confianza | no se guarda (FND-0482) | no se guarda (FND-0482) | no se guarda | no se guarda | `NATURE_LOW_CONFIDENCE` |
-| Divergencias | `CQ_SRC_DIVERGENCE` (planificado, FND-0482) | `GEO_SRC_DIVERGENCE` (planificado, FND-0482) | sin código | sin código | sin código |
+| Divergencias | `CQ_SRC_DIVERGENCE` (planificado, FND-0484) | `GEO_SRC_DIVERGENCE` (planificado, FND-0482) | sin código | sin código | sin código |
 
 Línea base del 2026-12-06 (universo, 2.942 fondos):
 - `geography_source`: `kiid` 1.602, `name` 608, `default` 393, `mandate` 309, `index` 15, `unreproduced` 8, `wrong_doc` 5, NULL 2.
@@ -206,16 +207,42 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 
 ## §7. Tablas de políticas y excepciones (iguales al registro)
 
-**Políticas** (columnas comparadas por el test: semántica, columna de fuente, M1, M2, código):
+**Políticas** (columnas comparadas por el test: semántica, columna de fuente, M1, M2, código, columnas de `fund_master`):
 
-| Atributo | Semántica | Primaria | Secundarias (orden) | M2 admitido en | Columna de fuente | M1 | M2 | Código de divergencia | Derivados |
-|---|---|---|---|---|---|---|---|---|---|
-| `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | planned:FND-0482 | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — |
-| `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | planned:FND-0482 | planned:FND-0442 | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status |
-| `Hedging_Policy` | DECLARED | KIID, nombre | ficha | — | — | planned:FND-0482 | planned:FND-0483 | — | — |
-| `Asset_Currency` | UNDECIDED | KIID, nombre | ficha | — | — | planned:FND-0482 | planned:FND-0483 | — | — |
-| `Fund_Nature` | DECLARED | KIID, nombre, benchmark KIID | Morningstar, P2 realizado | — | — | planned:FND-0482 | forbidden | — | — |
-| `Benchmark_Asset_Class` | EFFECTIVE | benchmark KIID | Morningstar | — | — | not_a_defect | forbidden | — | — |
+| Atributo | Semántica | Primaria | Secundarias (orden) | M2 admitido en | Columna de fuente | M1 | M2 | Código de divergencia | Derivados | Columnas `fund_master` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | planned:FND-0484 | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — | `credit_quality` |
+| `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | planned:FND-0482 | planned:FND-0442 | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status | `geography` |
+| `Hedging_Policy` | DECLARED | KIID, nombre | ficha | — | — | planned:FND-0484 | planned:FND-0483 | — | — | `hedging_policy` |
+| `Asset_Currency` | UNDECIDED | KIID, nombre | ficha | — | — | planned:FND-0484 | planned:FND-0483 | — | — | `asset_currency` |
+| `Fund_Nature` | DECLARED | KIID, nombre, benchmark KIID | Morningstar, P2 realizado, ficha | — | — | planned:FND-0484 | forbidden | — | — | `fund_nature` |
+| `Benchmark_Asset_Class` | EFFECTIVE | benchmark KIID | Morningstar | — | — | not_a_defect | forbidden | — | — | — |
+| `Fund_Currency` | DECLARED | KIID, nombre | ficha (`currency`) | — | — | planned:FND-0484 | forbidden | — | — | `fund_currency` |
+| `SRRI` | DECLARED | KIID | ficha (`risk_level`) | — | — | planned:FND-0484 | forbidden | — | — | `srri` |
+| `Ongoing_Charge` | DECLARED | KIID | ficha (`ogc_pct`) | — | — | planned:FND-0484 | forbidden | — | — | `ongoing_charge_recurrent` |
+| `One_Off_Fees` | DECLARED | KIID | ficha (condiciones DB: `entry_applied_pct`) | — | — | planned:FND-0484 | forbidden | — | — | `entry_fee_pct`, `exit_fee_pct` |
+| `Investment_Focus` | DECLARED | KIID, nombre | ficha (desgloses) | — | — | planned:FND-0484 | forbidden | — | — | `investment_focus` |
+| `Sector_Focus` | DECLARED | KIID, nombre | ficha (desglose sectorial) | — | — | planned:FND-0484 | forbidden | — | — | `sector_focus` |
+| `Class_Access_KID` | DECLARED | KIID | ficha (condiciones DB: `min_initial`) | — | — | planned:FND-0484 | forbidden | — | — | `investor_restriction`, `kid_min_initial`, `kid_min_ccy` |
+
+Las siete últimas son hechos que el KID fija para la clase (`One_Off_Fees` y `Class_Access_KID` agrupan columnas de un mismo hecho). Su M2 está prohibido:
+el KID es el documento regulatorio de la clase, y la ficha publica otro hecho (lo que DB cobra o exige) o la misma cifra con otra fecha. Abrirlo exige una
+decisión del propietario (§6).
+
+**Columnas de la selección exentas** (columnas comparadas por el test: la columna; el motivo es obligatorio):
+
+| Columna | Motivo |
+|---|---|
+| `isin` | clave de identidad |
+| `fund_name` | identidad y presentación; el nombre oficial es en sí una señal primaria (§1), no un atributo clasificado |
+| `management_company` | la gestora la fija la carga de la lista maestra / catálogo (pipeline), no se extrae del KIID; la ficha no guarda gestora |
+| `fund_family_id` | agrupación construida a partir de las clases (`fund_family_builder`), no un hecho con fuente |
+| `srri_quality_flag` | marca de cómo se validó el SRRI; el SRRI tiene su política |
+| `in_current_universe` | pertenencia al universo (lista maestra, cuarentena NAV): fuera del ámbito de esta norma (§0) |
+| `data_quality_flag` | la salida DQ de P1, no un hecho del fondo |
+| `created_at` | marca técnica de la fila |
+| `benchmark_type` | sin contrapartida en la ficha DB; solo lo lee el estudio PIT `pit_p35a_prep` |
+| `style_profile` | sin contrapartida en la ficha DB; solo lo lee el estudio PIT `pit_p35a_prep` |
 
 **Excepciones registradas** (columnas comparadas por el test: atributo y estado):
 
@@ -239,9 +266,24 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 4. Si contradice §3, no se registra por cuenta propia: se informa al propietario, y solo una decisión suya crea una excepción.
 5. Un código DQ nuevo o un cambio de nivel: rastrear antes a sus consumidores (`Data_Quality_Flag`, constructor de familias, informe mensual).
 
+**Regla de la selección (obligatoria; propietario 2026-12-06, FND-0484).** Toda columna de `fund_master` que lea el camino de selección (P3: `proyecto3/src/`,
+`scripts/launch/p3_*.py` y los módulos de `shared/` que importan) tiene **una** de estas dos cosas:
+- una política de §7 que la gobierna (`columns`, su columna de fuente o un derivado) con un M1 contra la ficha DB de su mismo dominio o semántica:
+  `enforced`, o `planned:FND-nnnn` con ticket abierto; un M1 `not_a_defect` o `forbidden` no vale para una columna de selección;
+- una exención razonada en `SELECTION_EXEMPT` (tabla de §7), cuando no es un atributo con fuente (identidad, pertenencia, marcas técnicas) o la ficha no
+  tiene contrapartida.
+
+Una lectura nueva sin ninguna de las dos hace fallar el test, igual que una exención que la selección ya no lee. El M1 de la selección se despliega en
+FND-0484, tras cerrar FND-0442, por impacto en la selección: trío FX (`Fund_Currency`, `Hedging_Policy`, `Asset_Currency`) → `Credit_Quality` →
+`Fund_Nature` → `SRRI`, gastos y comisiones. Todas las filas son `INFO` y se emiten solo con su umbral de materialidad calibrado empíricamente. NORM-021 (el
+recuento agregado KIID frente a ficha de `p1_factsheet_sync`) migra allí a filas de divergencia `INFO` por fondo.
+
 **Qué comprueba el test** (`tests/test_source_policy.py`):
 - el escáner: todo uso de una fuente no KIID en `proyecto1/` y `shared/` está declarado. Incluye las constantes SQL de módulo y los llamantes de un
   `loader`, a un salto;
+- el escáner de la selección: las columnas de `fund_master` (leídas de `20_silver.sql`) que nombra todo SQL literal del camino de selección que lee
+  `fund_master` están gobernadas o exentas. Lee SQL literal (incluidas f-strings y concatenaciones): una consulta montada con el nombre de la tabla en una
+  variable no se ve, así que se escribe con el nombre literal;
 - las declaraciones nombran funciones que existen;
 - las funciones de decisión son puras;
 - el estado de cada interruptor;
@@ -260,4 +302,5 @@ Un uso de una divergencia en P3 necesita su propio ticket y evidencia PIT (lecci
 
 **Métrica de salida de esta norma:**
 - 0 usos no declarados de fuentes no KIID (el test del escáner);
-- toda política con M2 activo o latente tiene columna `*_source`.
+- toda política con M2 activo o latente tiene columna `*_source`;
+- 0 columnas de selección sin política ni exención (el test de la selección).

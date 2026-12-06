@@ -292,7 +292,7 @@ escribe `<PREFIJO>_SRC_CONVERGED` (INFO) en `ingestion_log`.
 
 | Código | Nivel | Cuándo |
 |---|---|---|
-| `CQ_SRC_DIVERGENCE` (planificado, FND-0482) | INFO | El valor primario de `Credit_Quality` y la edición utilizable de la ficha difieren más allá de la materialidad calibrada; mensaje: los dos valores, las dos fuentes, `as_of`, regla, versión del extractor |
+| `CQ_SRC_DIVERGENCE` (planificado, FND-0484) | INFO | El valor primario de `Credit_Quality` y la edición utilizable de la ficha difieren más allá de la materialidad calibrada; mensaje: los dos valores, las dos fuentes, `as_of`, regla, versión del extractor |
 | `GEO_SRC_DIVERGENCE` (planificado, FND-0482) | INFO | Igual para `Geography` (mandato declarado frente a exposición observada, más allá de la materialidad calibrada) |
 
 ## §5. Convenciones de codificación DQ (`check_code`)
