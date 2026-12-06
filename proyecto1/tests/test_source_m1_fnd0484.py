@@ -144,6 +144,16 @@ def cq(value, source, edition, nature=RFF):
     return m1.cq_judgement("LU0000000001", value=value, source=source, nature=nature, edition=edition, params=P, today=TODAY)
 
 
+def test_the_pipeline_reads_each_switch_by_its_literal_name():
+    """pipeline.py reads the switches with literal getattr names (a computed name makes shared/test_impact treat config as read whole, so every config
+    change would select the cycle end-to-end tests); this keeps the literals equal to source_m1's constants."""
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
+    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH):
+        assert text.count(f'getattr(_cfg_m1, "{sw}", False)') == 2, sw
+    assert "getattr(_cfg_m1, _m1." not in text
+
+
 def test_cq_is_on_by_owner_order_enforced_info_exact():
     assert cfg.FACTSHEET_M1_CQ_ENABLED is True                                # owner order 2026-12-06, FND-0484 log 3586
     p = sp.policy("Credit_Quality")

@@ -389,7 +389,7 @@ def _fx_m1_issues(conn, isin, record, kiid_text, language, fund_name, ctx) -> li
             own = None
     judgements = _m1.fx_judgements(isin, final=final, derived=derived, profile=ctx["profiles"].get(isin), own_names=own,
                                    currency_edition=ctx["currency"].get(isin))
-    issues, logs = _dv.emitted(judgements, {_m1.FX_SWITCH: bool(getattr(_cfg_m1, _m1.FX_SWITCH, False))})
+    issues, logs = _dv.emitted(judgements, {_m1.FX_SWITCH: bool(getattr(_cfg_m1, "FACTSHEET_M1_FX_ENABLED", False))})   # literal: test_impact bounds a named read
     for _isin, step, status, message in logs:
         log_ingestion(conn, _isin, step, status, message)
     return issues
@@ -416,7 +416,7 @@ def _cq_m1_issues(conn, isin, record, ctx) -> list:
     from core import source_m1 as _m1
     j = _m1.cq_judgement(isin, value=record.get("Credit_Quality"), source=record.get(CQ_SOURCE_KEY), nature=record.get("Fund_Nature"),
                          edition=ctx["editions"].get(isin), params=ctx["params"], today=ctx["today"])
-    issues, logs = _dv.emitted([j], {_m1.CQ_SWITCH: bool(getattr(_cfg_m1, _m1.CQ_SWITCH, False))})
+    issues, logs = _dv.emitted([j], {_m1.CQ_SWITCH: bool(getattr(_cfg_m1, "FACTSHEET_M1_CQ_ENABLED", False))})   # literal: test_impact bounds a named read
     for _isin, step, status, message in logs:
         log_ingestion(conn, _isin, step, status, message)
     return issues
