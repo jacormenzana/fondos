@@ -22,7 +22,7 @@ Value: data quality and lineage. No selection rule reads Geography (log 3491; FN
   - 1,030 in-universe `Global` funds sourced `kiid`, by the first Global signal: G1 benchmark name 438, G2 bare "de todo el mundo" 243, G3 other worldwide phrase 175, G4 a non-Global route 174;
   - for G1, the mandate fallback says Global 230, nothing 196, Emerging 12;
   - factsheet geography: one edition per fund (2,751); latest no older than 120 d on 968 of the kiid-Global funds and 351 of 393 `default`;
-  - 2,080 editions print exactly 10 rows; the total weight exceeds 100 % on 629 and is below 75 % on 130; 113 distinct labels, mostly countries (`Other` 520 funds, `Not available` 381, `European Union` 115, `Global` 9).
+  - 2,080 editions print exactly 10 rows; total weight above 100.01 % on 129, exactly 100 % on 676, 75-99.99 % on 1,816, below 75 % on 130; a single row above 100 % on 39; 113 distinct labels, mostly countries (`Other` 520 funds, `Not available` 381, `European Union` 115, `Global` 9).
 
 ## 3. Q0: parser accuracy (Phase 0)
 
@@ -87,4 +87,4 @@ A failure keeps that switch OFF; the other can still ship.
 
 ## 10. Amendments after this commit
 
-None.
+- 2026-12-06, before the Q0 sample was committed and before any PDF was read: section 2 figures corrected. The first version read a `width_bucket` boundary as "above 100" and wrote "total above 100 % on 629"; the exact counts are 129 above 100.01 % and 676 at exactly 100 %. The plan's "94 editions with a weight above 100" had the same error (it counted single-country rows of exactly 100 %): 39. No rule changes; the drawn Q0 sample is unaffected (its strata use the exact boundary).
