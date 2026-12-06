@@ -17,6 +17,8 @@ final value; a value no primary signal of this pass reproduces (a default, a pro
 operational rule without a *_source column). Pure (R-7) except `load_fx_context`, the one bulk reader, claimed in shared/source_policy.py.
 Slice 3, SRRI vs the profile's risk_level, behind FACTSHEET_M1_SRRI_ENABLED (ships OFF): steps on the 1-7 scale, judged only on a PRIIPs KID (the
 factsheet prints the PRIIPs SRI; a UCITS SRRI is another scale) and only when this pass extracted the value (srri_state).
+Slice 4, Ongoing_Charge vs the profile's ogc_pct, behind FACTSHEET_M1_OGC_ENABLED (ships OFF): relative gap |a - b| / max(a, b) on the ratio scale, judged
+only on a PRIIPs KID (a UCITS OCF is an older document) and only when this pass resolved the value (cost_scale.resolve_ongoing_charge source not 'none').
 """
 from __future__ import annotations
 
@@ -37,6 +39,8 @@ FX_SWITCH = "FACTSHEET_M1_FX_ENABLED"
 CQ_SWITCH = "FACTSHEET_M1_CQ_ENABLED"
 SRRI_SWITCH = "FACTSHEET_M1_SRRI_ENABLED"
 SRRI_SAME_SCALE = "PRIIPS_KID"
+OGC_SWITCH = "FACTSHEET_M1_OGC_ENABLED"
+OGC_SAME_DOCUMENT = "PRIIPS_KID"
 FX_ATTRIBUTES = ("Fund_Currency", "Hedging_Policy", "Asset_Currency")
 ACY_MIN_KNOWN_SHARE = 0.50                     # the currency edition must map at least half of its printed total to ISO codes
 NO_MARKER = "NO_MARKER"
@@ -202,14 +206,53 @@ def srri_judgement(isin: str, *, final, extracted, validation_status: Optional[s
                     extractor_version=prof.get("parser_version"))
 
 
+# ── slice 4: Ongoing_Charge (FACTSHEET_M1_OGC_ENABLED, ships OFF) ────────────────────────────────────────────────────────────────────────
+def _ratio(v) -> Optional[float]:
+    try:
+        return float(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def ogc_state(value, source: Optional[str]) -> str:
+    """The evidence state of this pass's ongoing charge: EVIDENCED when cost_scale.resolve_ongoing_charge gave a value from a named candidate; no clean
+    candidate (source 'none', the stored value kept by COALESCE) is NOT_DISCOVERED for this pass."""
+    if _ratio(value) is None or source in (None, "none"):
+        return sp.NOT_DISCOVERED
+    return sp.EVIDENCED
+
+
+def ogc_distance(kid_format: Optional[str]):
+    """The relative gap |a - b| / max(a, b) of two ratios (0 when both are 0); abstains (None) unless the KID is a PRIIPs KID, or on a negative value."""
+    def distance(primary, secondary) -> Optional[float]:
+        a, b = _ratio(primary), _ratio(secondary)
+        if kid_format != OGC_SAME_DOCUMENT or a is None or b is None or a < 0 or b < 0:
+            return None
+        top = max(a, b)
+        return 0.0 if top == 0 else abs(a - b) / top
+    return distance
+
+
+def ogc_judgement(isin: str, *, value, source: Optional[str], kid_format: Optional[str], profile: Optional[dict]):
+    """The Ongoing_Charge M1 judgement of one fund: this pass's resolved ratio against the latest factsheet profile's ogc_pct (percent -> ratio). Pure."""
+    prof = profile or {}
+    pct = _ratio(prof.get("ogc_pct"))
+    r = _ratio(value)
+    return dv.judge(isin, "Ongoing_Charge", primary_value=None if r is None else round(r, 8), primary_source=f"kid:{source}", primary_state=ogc_state(value, source),
+                    secondary_value=None if pct is None else round(pct / 100.0, 8), distance=ogc_distance(kid_format),
+                    materiality=sp.materiality_threshold("Ongoing_Charge"), as_of=prof.get("ogc_date") or prof.get("as_of"),
+                    rule=f"relative gap, ratio vs ogc_pct/100, PRIIPs KID only ({kid_format or 'unknown format'})",
+                    extractor_version=prof.get("parser_version"))
+
+
 # ── the one bulk reader (claimed as a loader of the FX policies) ────────────────────────────────────────────────────────────────────────────
-_Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version, risk_level FROM silver.fund_factsheet_profile "
+_Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version, risk_level, ogc_pct, ogc_date FROM silver.fund_factsheet_profile "
               "WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) ORDER BY isin, as_of DESC")
 _Q_KID_FORMAT = "SELECT isin, kid_format FROM silver.fund_master WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[]))"
 
 def _profiles(conn, wanted) -> dict:
-    """{isin: {as_of, currency, parser_version, risk_level}} of the latest factsheet profile: one read-only bulk query."""
-    return {r[0]: {"as_of": r[1], "currency": r[2], "parser_version": r[3], "risk_level": r[4]}
+    """{isin: {as_of, currency, parser_version, risk_level, ogc_pct, ogc_date}} of the latest factsheet profile: one read-only bulk query."""
+    return {r[0]: {"as_of": r[1], "currency": r[2], "parser_version": r[3], "risk_level": r[4], "ogc_pct": r[5], "ogc_date": r[6]}
             for r in conn.execute(_Q_PROFILE, (wanted, wanted)).fetchall()}
 
 
@@ -219,6 +262,11 @@ def load_srri_context(conn, isins=None) -> dict:
     wanted = sorted({str(i) for i in isins}) if isins is not None else None
     kid = {r[0]: r[1] for r in conn.execute(_Q_KID_FORMAT, (wanted, wanted)).fetchall()}
     return {"profiles": _profiles(conn, wanted), "kid_format": kid}
+
+
+def load_ogc_context(conn, isins=None) -> dict:
+    """The Ongoing_Charge context: the same profiles and stored kid_format as SRRI (load_srri_context)."""
+    return load_srri_context(conn, isins)
 
 
 def load_fx_context(conn, isins=None) -> dict:

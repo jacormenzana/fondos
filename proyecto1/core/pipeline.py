@@ -449,6 +449,31 @@ def _srri_m1_issues(conn, isin, record, parsed, ctx) -> list:
     return issues
 
 
+def _ogc_m1_context(conn):
+    """FND-0484 slice 4: None while FACTSHEET_M1_OGC_ENABLED is OFF (nothing is read). ON: the latest factsheet profiles (ogc_pct) and the stored kid_format
+    of every fund, one bulk read per run (source_m1.load_ogc_context). A failed read raises."""
+    from shared import config as _cfg_m1
+    if not getattr(_cfg_m1, "FACTSHEET_M1_OGC_ENABLED", False):
+        return None
+    from core import source_m1 as _m1
+    ctx = _m1.load_ogc_context(conn)
+    print(f"[M1-OGC] ON: {len(ctx['profiles'])} factsheet profiles loaded")
+    return ctx
+
+
+def _ogc_m1_issues(conn, isin, value, source, kid_format, ctx) -> list:
+    """FND-0484 slice 4: the Ongoing_Charge M1 row of one fund (source_m1.ogc_judgement on this pass's cost_scale.resolve_ongoing_charge result); INFO DQ
+    tuples returned, the SOURCE_M1 history line written to ingestion_log. The KID format is this pass's detection, else the stored one (R-4)."""
+    from shared import config as _cfg_m1
+    from shared.factsheet_evidence import divergence as _dv
+    from core import source_m1 as _m1
+    j = _m1.ogc_judgement(isin, value=value, source=source, kid_format=kid_format or ctx["kid_format"].get(isin), profile=ctx["profiles"].get(isin))
+    issues, logs = _dv.emitted([j], {_m1.OGC_SWITCH: bool(getattr(_cfg_m1, "FACTSHEET_M1_OGC_ENABLED", False))})   # literal: test_impact
+    for _isin, step, status, message in logs:
+        log_ingestion(conn, _isin, step, status, message)
+    return issues
+
+
 def _geo_mandate_fallback_enabled() -> bool:
     """FND-0441: lee GEO_MANDATE_FALLBACK_ENABLED en runtime (config = dependency leaf). OFF por defecto."""
     try:
@@ -961,6 +986,7 @@ def run_block(
     _m1_fx = _fx_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_FX_ENABLED is OFF
     _m1_cq = _cq_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_CQ_ENABLED is OFF
     _m1_srri = _srri_m1_context(conn)             # FND-0484: None while FACTSHEET_M1_SRRI_ENABLED is OFF
+    _m1_ogc = _ogc_m1_context(conn)               # FND-0484: None while FACTSHEET_M1_OGC_ENABLED is OFF
 
     for idx, isin in enumerate(isins, 1):
         _t_fund_start = time.perf_counter()
@@ -3174,6 +3200,20 @@ def run_block(
             # A3: persistir errores y warnings al DQ table (flush abajo en _finalize)
             _dq_issues.extend(semantic_validation_to_dq_tuples(_sem_val_result))
 
+            # FND-0034: el ÚNICO escritor de Ongoing_Charge_Recurrent. Candidatos: la comisión de gestión (la de esta extracción o,
+            # sin ella, la guardada), la cifra OCF UCITS y el parser; el formato se detecta en CADA pase (también CACHED, donde el
+            # bloque de extractores se salta). Sin candidato limpio -> None y COALESCE conserva el valor guardado.
+            # FND-0484 slice 4: resuelto ANTES de los cruces M1 y del rollup DQ (entre ambos puntos nada lee ni escribe los campos de coste),
+            # para que el cruce del gasto corriente juzgue el valor y la fuente de ESTE pase.
+            _oc_value, _oc_source, _oc_fmt = None, "none", None
+            if _resolve_fund_oc is not None:
+                _oc_stored = conn.execute(
+                    "SELECT Management_Fee_Pct, ACI_RHP, ACI_1Y, Transaction_Cost_Pct, Entry_Fee_Pct_Max, Exit_Fee_Pct_Max, Performance_Fee_Pct, Ongoing_Charge_Recurrent "
+                    "FROM fund_master WHERE ISIN=%s", (isin,)).fetchone() or (None,) * 8
+                _oc_value, _oc_source, _oc_fmt = _resolve_fund_oc(
+                    kiid_meta.get("Fed_Text_For_Cost") or kiid_text, parsed.get("Ongoing_Charge"), fund_master_record, _oc_stored[:7])
+            fund_master_record["Ongoing_Charge_Recurrent"] = _oc_value
+
             # FND-0484: M1 cross-checks of the FX trio against the DB factsheet, on the final values (INFO rows: never a value, never the flag)
             if _m1_fx is not None:
                 _dq_issues.extend(_fx_m1_issues(conn, isin, fund_master_record, kiid_text,
@@ -3182,6 +3222,8 @@ def run_block(
                 _dq_issues.extend(_cq_m1_issues(conn, isin, fund_master_record, _m1_cq))
             if _m1_srri is not None:
                 _dq_issues.extend(_srri_m1_issues(conn, isin, fund_master_record, parsed, _m1_srri))
+            if _m1_ogc is not None:
+                _dq_issues.extend(_ogc_m1_issues(conn, isin, _oc_value, _oc_source, _oc_fmt, _m1_ogc))
 
             # FIX-DQ-1: rollup final de Data_Quality_Flag -- único punto de
             # escritura, tras acumular todos los issues detectados durante
@@ -3221,17 +3263,6 @@ def run_block(
                 **_arb_fields,
             }
 
-            # FND-0034: el ÚNICO escritor de Ongoing_Charge_Recurrent. Candidatos: la comisión de gestión (la de esta extracción o,
-            # sin ella, la guardada), la cifra OCF UCITS y el parser; el formato se detecta en CADA pase (también CACHED, donde el
-            # bloque de extractores se salta). Sin candidato limpio -> None y COALESCE conserva el valor guardado.
-            _oc_value, _oc_source = None, "none"
-            if _resolve_fund_oc is not None:
-                _oc_stored = conn.execute(
-                    "SELECT Management_Fee_Pct, ACI_RHP, ACI_1Y, Transaction_Cost_Pct, Entry_Fee_Pct_Max, Exit_Fee_Pct_Max, Performance_Fee_Pct, Ongoing_Charge_Recurrent "
-                    "FROM fund_master WHERE ISIN=%s", (isin,)).fetchone() or (None,) * 8
-                _oc_value, _oc_source, _ = _resolve_fund_oc(
-                    kiid_meta.get("Fed_Text_For_Cost") or kiid_text, parsed.get("Ongoing_Charge"), fund_master_record, _oc_stored[:7])
-            fund_master_record["Ongoing_Charge_Recurrent"] = _oc_value
             # FND-0034 (decisión del propietario 2026-11-08): el ACI se imprime con un decimal. Si el ACI guardado es igual al OC solo por ese redondeo (gestión + operación, sin comisiones
             # de entrada, salida ni de éxito), se guarda el valor exacto de dos decimales (0,3 impreso -> 0,34). Corre en CADA pase, también CACHED, con los valores efectivos (R-4).
             if _refine_fund_aci is not None and _resolve_fund_oc is not None:

@@ -19,7 +19,8 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Asset_Currency` | switch ON, silent (no materiality) | `ACY_SRC_DIVERGENCE` | **uncalibrated**: it never emits | blocked by a primary defect (below) |
 | `Credit_Quality` | **ON** (`enforced:FACTSHEET_M1_CQ_ENABLED`, 2026-12-06) | `CQ_SRC_DIVERGENCE` | `exact`, ordinal steps IG < Mixed < High Yield | yes (3 of 92) |
 | `SRRI` | **ON** (`enforced:FACTSHEET_M1_SRRI_ENABLED`, 2026-12-06) | `SRRI_SRC_DIVERGENCE` | **2+ SRI steps** (registry `1`), PRIIPs KID only, the pass's extraction only | yes (7 of 2,626 at 2+ steps; 105 at exact) |
-| `Fund_Nature`, `Ongoing_Charge`, `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
+| `Ongoing_Charge` | dormant:`FACTSHEET_M1_OGC_ENABLED` | `OGC_SRC_DIVERGENCE` | relative gap above **0.10** (proposed; registry `0.10`), PRIIPs KID only, the pass's resolution only | yes (54 of 2,835 at 0.10; 12 at 0.25; 2 at 0.50) |
+| `Fund_Nature`, `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
 | `Geography` | planned:FND-0484 (moved from FND-0482 when that ticket closed, 2026-12-06) | `GEO_SRC_DIVERGENCE` | planned | sessions 2 and 3, after the FND-0442 calibration of its tier |
 
 NORM-021 (`p1_factsheet_sync.kid_audit`): still live. It is retired when every pair it counts has a per-fund M1 emitter. `currency` is done; `risk_level`, `ogc`, `mgmt_fee_le_kid_cost`, `share_type` and `horizon` are not.
@@ -138,6 +139,28 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 
 **Side finding.** About 80 universe funds still hold a UCITS KIID (pre-2023 format) while their factsheet reflects a current PRIIPs KID. Their primary document looks stale. That is a KIID-refresh question, not an M1 one; it is logged on FND-0484.
 
+## Slice 4: Ongoing_Charge built, switch OFF (2026-12-06)
+
+- **Built.** Switch `FACTSHEET_M1_OGC_ENABLED` (OFF), code `OGC_SRC_DIVERGENCE` (INFO).
+  - The judgement: `source_m1.ogc_judgement`, `ogc_state` and `ogc_distance`. The distance is the relative gap abs(a - b) / max(a, b) between the pass's
+    ratio and the factsheet's `ogc_pct` / 100. The record's `as_of` is the profile's `ogc_date`.
+  - Judged only on a PRIIPs KID, and only when `cost_scale.resolve_ongoing_charge` resolved the value this pass (source not `none`).
+  - The pipeline hook: `_ogc_m1_context` / `_ogc_m1_issues`. The KID format is the pass's own detection, else the stored one (R-4).
+  - **One move in `pipeline.py`:** the ongoing-charge resolution now runs before the M1 hooks and the DQ rollup, so its INFO row joins this pass's DQ issues.
+    Nothing between the old and the new place reads or writes the cost fields (the ACI refinement and the mismatch log stay where they were). A test pins the order.
+- **Calibration** (`factsheet_m1_calibration.py`, Ongoing_Charge section, the stored ratio judged by the emitter's own function):
+
+  | Converged | Diverged at 0.10 | Not a PRIIPs KID | No resolution | No factsheet value |
+  |---|---|---|---|---|
+  | 2,781 | 54 (1.9 %) | 85 | 19 | 3 |
+
+  - Relative gap: q90 0.010, q95 0.027, q99 0.15, max 0.83. `propose_numeric` (floor 0.10) proposes 0.10.
+  - Above 0.10 / 0.25 / 0.50: 54 / 12 / 2. The two largest: ES0145553022 (KID 0.09 % vs factsheet 0.54 %) and ES0122762000 (0.53 % vs 0.22 %).
+- **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 40 live funds, in one transaction rolled back at the end:
+  - 4 INFO divergences (3 known large gaps plus LU1433245245 at 0.16);
+  - 40 SOURCE_M1 lines, all parsed by `parse_record`;
+  - 5 funds went through the stored-format fallback.
+
 ## Contract gap: ruled 2026-12-06
 
 **The gap.** Section 4 of the norm named `control.audit_finding` as part of the divergence history. That table cannot hold it without DDL:
@@ -166,7 +189,8 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 
 ## Owner actions
 
-- **None.** SRRI was ruled 2026-12-06 (log 3593): ON at 2+ steps. A 1-step gap is time-lag noise between monthly editions, so only structural
+- **Optional:** order `FACTSHEET_M1_OGC_ENABLED` ON, with a materiality: 0.10 (about 54 INFO rows, the registry's value), 0.25 (about 12) or 0.50 (about 2).
+- SRRI was ruled 2026-12-06 (log 3593): ON at 2+ steps. A 1-step gap is time-lag noise between monthly editions, so only structural
   discrepancies are emitted, such as the three LU33 classes. No impact on P3 selection. Rollback of either check = its switch back to False, plus its status back to `dormant:` in the registry and section 7, in the same commit.
 
 ## Cost log

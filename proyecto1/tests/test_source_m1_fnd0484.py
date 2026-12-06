@@ -149,7 +149,7 @@ def test_the_pipeline_reads_each_switch_by_its_literal_name():
     change would select the cycle end-to-end tests); this keeps the literals equal to source_m1's constants."""
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
-    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH):
+    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH):
         assert text.count(f'getattr(_cfg_m1, "{sw}", False)') == 2, sw
     assert "getattr(_cfg_m1, _m1." not in text
 
@@ -245,3 +245,67 @@ def test_srri_emits_only_with_its_switch():
     assert dv.emitted([out]) == ([], [])
     issues, logs = dv.emitted([out], {m1.SRRI_SWITCH: True})
     assert [i[0] for i in issues] == ["SRRI_SRC_DIVERGENCE"] and len(logs) == 1
+
+
+
+# ── slice 4: Ongoing_Charge (FACTSHEET_M1_OGC_ENABLED, ships OFF) ────────────────────────────────────────────────────────────────────────
+OPROF = {"as_of": AS_OF, "ogc_pct": 1.50, "ogc_date": date(2026, 10, 31), "parser_version": "fmdb_fields 2"}
+
+
+def ogc(value=0.015, source="management_fee", kid="PRIIPS_KID", profile=OPROF):
+    return m1.ogc_judgement("LU0000000001", value=value, source=source, kid_format=kid, profile=profile)
+
+
+def test_ogc_ships_off_dormant_info_relative():
+    assert cfg.FACTSHEET_M1_OGC_ENABLED is False
+    p = sp.policy("Ongoing_Charge")
+    assert p.m1_status == f"dormant:{m1.OGC_SWITCH}" and p.divergence_code == "OGC_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert sp.materiality_threshold("Ongoing_Charge") == pytest.approx(0.10) and p.m2_status == "forbidden"
+    assert not sp.m1_may_emit("Ongoing_Charge") and sp.m1_may_emit("Ongoing_Charge", {m1.OGC_SWITCH: True})
+
+
+@pytest.mark.parametrize("value, source, state", [
+    (0.015, "management_fee", sp.EVIDENCED), (0.015, "parser", sp.EVIDENCED),
+    (None, "none", sp.NOT_DISCOVERED),                        # no clean candidate this pass: COALESCE keeps the stored value, M1 does not judge it
+    (0.015, "none", sp.NOT_DISCOVERED), (0.015, None, sp.NOT_DISCOVERED),
+])
+def test_ogc_state_is_this_pass_resolution(value, source, state):
+    assert m1.ogc_state(value, source) == state
+
+
+def test_ogc_relative_gap_converges_within_and_diverges_above_the_materiality():
+    out = ogc()
+    assert out.outcome == dv.CONVERGED and out.distance == pytest.approx(0.0) and out.secondary_value == pytest.approx(0.015)
+    near = ogc(value=0.0140)                                  # 1.40 % vs 1.50 %: 6.7 % relative
+    assert near.outcome == dv.CONVERGED and near.distance == pytest.approx(0.1 / 1.5)
+    far = ogc(value=0.0100)                                   # 1.00 % vs 1.50 %: 33 % relative
+    assert far.outcome == dv.DIVERGED and far.distance == pytest.approx(1 / 3)
+    code, level, _, msg = dv.dq_issue(far)
+    rec = dv.parse_record(msg)
+    assert (code, level) == ("OGC_SRC_DIVERGENCE", "INFO") and rec["primary"] == pytest.approx(0.01) and rec["primary_source"] == "kid:management_fee"
+    assert rec["as_of"] == "2026-10-31"                       # the profile's ogc_date, not the edition date
+    assert m1.ogc_distance("PRIIPS_KID")(0.0, 0.0) == 0.0
+
+
+def test_ogc_abstains_off_priips_without_a_profile_and_without_a_resolution():
+    assert ogc(kid="UCITS_KIID").reason == "distance_abstains"     # a UCITS OCF is an older document than the factsheet's figure
+    assert ogc(kid=None).reason == "distance_abstains"
+    assert ogc(profile=None).reason == "no_secondary"
+    assert ogc(profile={**OPROF, "ogc_pct": None}).reason == "no_secondary"
+    assert ogc(value=None, source="none").reason == "primary_not_discovered"
+    assert m1.ogc_distance("PRIIPS_KID")(-0.01, 0.015) is None
+
+
+def test_ogc_emits_only_with_its_switch():
+    out = ogc(value=0.005)
+    assert dv.emitted([out]) == ([], [])
+    issues, logs = dv.emitted([out], {m1.OGC_SWITCH: True})
+    assert [i[0] for i in issues] == ["OGC_SRC_DIVERGENCE"] and len(logs) == 1
+
+
+def test_the_oc_resolution_runs_before_the_m1_hooks_and_the_dq_rollup():
+    src = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
+    resolved = src.index("_oc_value, _oc_source, _oc_fmt = _resolve_fund_oc(")
+    hook = src.index("_dq_issues.extend(_ogc_m1_issues(")
+    rollup = src.index('fund_master_record["Data_Quality_Flag"] = _finalize_data_quality_issues(')
+    assert resolved < hook < rollup

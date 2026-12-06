@@ -153,6 +153,7 @@ _M1FX = "enforced:FACTSHEET_M1_FX_ENABLED"   # FND-0484 slice 1: the FX trio's M
 _FE_STORE = "shared/factsheet_evidence/store.py::load_editions"   # FND-0482: the framework's one edition reader
 _FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context", _FE_STORE)
 _SRRI_LOADERS = (f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_srri_m1_context")
+_OGC_LOADERS = (f"{_SM1}::load_ogc_context", f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_ogc_m1_context")
 _M1 = "planned:FND-0484"     # the selection cross-checks against the DB factsheet (FND-0484, after FND-0442), in the owner's order: FX trio, Credit_Quality,
                              # Fund_Nature, then SRRI and costs; NORM-021 (the sync's aggregate KIID-vs-factsheet count) migrates to per-fund INFO rows there
 
@@ -237,10 +238,14 @@ POLICIES: tuple = (
         controls=("config:FACTSHEET_M1_SRRI_ENABLED",), columns=("srri",)),
     SourcePolicy(
         attribute="Ongoing_Charge", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
-        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
-        conflict_rule="the KID cost table (decimal ratio); factsheet profile.ogc_pct (percent, ogc_date) is an audit pair (NORM-021)",
-        code_sources=("proyecto1/core/cost_scale.py::resolve_ongoing_charge",), columns=("ongoing_charge_recurrent",)),
+        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_OGC_ENABLED", m2_status="forbidden",
+        divergence_code="OGC_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.10", derived_attributes=(),
+        conflict_rule="the KID cost table (decimal ratio, cost_scale.resolve_ongoing_charge). M1 vs factsheet profile.ogc_pct / 100: relative gap "
+                      "|a - b| / max(a, b) above the materiality, only on a PRIIPs KID (a UCITS OCF is an older document) and only when this pass resolved "
+                      "the value (source not 'none')",
+        code_sources=("proyecto1/core/cost_scale.py::resolve_ongoing_charge", f"{_SM1}::ogc_judgement", f"{_SM1}::ogc_distance", f"{_SM1}::ogc_state"),
+        feeders=_OGC_LOADERS + (f"{_PL}::_ogc_m1_issues", f"{_PL}::run_block"), loaders=_OGC_LOADERS,
+        controls=("config:FACTSHEET_M1_OGC_ENABLED",), columns=("ongoing_charge_recurrent",)),
     SourcePolicy(
         attribute="One_Off_Fees", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
         allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",

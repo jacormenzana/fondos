@@ -106,6 +106,7 @@ def main(argv=None) -> int:
         print()
     _credit(args.sample)
     _srri(args.sample)
+    _ogc(args.sample)
     return RC_OK
 
 
@@ -181,6 +182,44 @@ def _srri(sample: int) -> None:
     print(f"divergent by 2+ steps: {sum(1 for d, _ in bad if d >= 2)}")
     for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
         print(f"  {j.isin}: {d:.0f} step(s); KID {j.primary_value} vs factsheet {j.secondary_value} (as_of {j.as_of})")
+    print()
+
+
+
+def _ogc(sample: int) -> None:
+    """Ongoing_Charge: every universe fund's STORED ratio (the value cost_scale.resolve_ongoing_charge wrote last; source 'stored') against its latest
+    factsheet profile ogc_pct, judged by source_m1.ogc_judgement (PRIIPs KID only, relative gap)."""
+    from shared.db import get_connection
+    from shared import source_policy as sp
+    from shared.factsheet_evidence import calibrate as cal
+    from shared.factsheet_evidence import divergence as dv
+    from proyecto1.core import source_m1 as m1
+    conn = get_connection()
+    try:
+        ctx = m1.load_ogc_context(conn)
+        rows = conn.execute("SELECT isin, ongoing_charge_recurrent FROM silver.fund_master WHERE in_current_universe = 1 ORDER BY isin").fetchall()
+        conn.rollback()
+    finally:
+        conn.close()
+    counts: dict = {}
+    dists, bad = [], []
+    for isin, value in rows:
+        j = m1.ogc_judgement(isin, value=value, source="stored", kid_format=ctx["kid_format"].get(isin), profile=ctx["profiles"].get(isin))
+        k = j.outcome if j.outcome != dv.SKIPPED else j.reason
+        counts[k] = counts.get(k, 0) + 1
+        if j.distance is not None:
+            dists.append(j.distance)
+            if j.distance:
+                bad.append((j.distance, j))
+    print(f"## Ongoing_Charge (materiality in the registry: {sp.policy('Ongoing_Charge').materiality})")
+    print("outcomes / skip reasons: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
+    for line in cal.render("Ongoing_Charge", cal.distribution(dists), cal.propose_numeric(dists, floor=0.10), note="relative gap, PRIIPs KID only"):
+        print(line)
+    for t in (0.10, 0.25, 0.50):
+        k, n, share = cal.rate_above(dists, t)
+        print(f"above {t:.2f}: {k} of {n}")
+    for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
+        print(f"  {j.isin}: {d:.2f}; KID {j.primary_value} vs factsheet {j.secondary_value} (as_of {j.as_of})")
     print()
 
 
