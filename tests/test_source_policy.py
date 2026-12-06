@@ -66,9 +66,10 @@ INGESTION_ALLOWLIST: dict = {
     "shared/class_access.py::load_latest_terms": ("factsheet_only_fact", "DB distributor terms: no KIID counterpart"),
     "shared/class_access.py::load_access_inputs": ("factsheet_only_fact", "DB distributor terms: no KIID counterpart"),
     "shared/class_access.py::terms_table_present": ("factsheet_only_fact", "presence check of the terms table"),
-    # the credit breakdown module's own constant (its readers are claimed by the Credit_Quality policy)
+    # the SQL constants of the framework's edition reader and of the FX loader (their readers are claimed by their policies); the credit breakdown module
+    # holds no SQL of its own since FND-0482 (it reads through the framework's store)
     "proyecto1/core/source_m1.py::<module>": ("metadata", "SQL constants of the FX M1 loader (load_fx_context, claimed by the FX policies)"),
-    "shared/credit_breakdown.py::<module>": ("metadata", "SQL constant of the credit-edition loader"),
+    "shared/factsheet_evidence/store.py::<module>": ("metadata", "SQL constant of the framework's edition reader (load_editions, claimed by its policies)"),
     # catalogues that only NAME srri_nav / the tables (a P2 metric, schema checks, owner tool registry)
     "shared/data_suspect.py::<module>": ("metadata", "P2 metric name"),
     "shared/data_suspect.py::pit_panel": ("metadata", "P2 metric panel of the PIT frame"),

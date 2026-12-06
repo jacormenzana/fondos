@@ -12,7 +12,7 @@ Measures of one edition (percent of NAV as printed):
   rated_share = R / S
 An edition is INVALID (it abstains) when a row weighs below `min_weight` or S falls outside [sum_min, sum_max] (owner-approved 80-110 %, review 3).
 
-Pure functions plus one read-only bulk loader.
+Pure functions plus one read-only bulk loader; since FND-0482 the measure and the loader are the evidence framework's (shared/factsheet_evidence).
 """
 from __future__ import annotations
 
@@ -32,72 +32,40 @@ def rating_bucket(label: Optional[str]) -> str:
     return "UNKNOWN"
 
 
+def credit_spec(*, min_weight: float, sum_min: float, sum_max: float):
+    """The credit section's configuration of the framework's edition measure (FND-0482): rating buckets, negative rows kept, no per-row ceiling."""
+    from shared.factsheet_evidence.measures import EditionSpec
+    return EditionSpec(bucket=rating_bucket, min_weight=min_weight, sum_min=sum_min, sum_max=sum_max)
+
+
 def edition_measures(rows: Iterable[tuple], *, min_weight: float, sum_min: float, sum_max: float) -> dict:
     """Measures of ONE edition from its rows [(label, weight_pct)]. Keys: S, M, U, R, IG, HY, HY_rated, HY_upper, rated_share, min_row, valid, invalid_reason.
-    A ratio whose denominator is 0 is None. `invalid_reason` is 'empty', 'negative_weight' or 'sum_out_of_band' (the first that applies), None when valid."""
-    ig = hy = unk = 0.0
-    total = 0.0
-    min_row = None
-    n = 0
-    for label, w in rows:
-        w = float(w or 0.0)
-        n += 1
-        total += w
-        min_row = w if min_row is None else min(min_row, w)
-        b = rating_bucket(label)
-        if b == "IG":
-            ig += w
-        elif b == "HY":
-            hy += w
-        else:
-            unk += w
+    A ratio whose denominator is 0 is None. `invalid_reason` is 'empty', 'negative_weight' or 'sum_out_of_band' (the first that applies), None when valid.
+    FND-0482: the generic measure (shared/factsheet_evidence/measures.measure_edition) with credit_spec; this function only names the credit ratios."""
+    from shared.factsheet_evidence.measures import measure_edition
+    g = measure_edition(rows, credit_spec(min_weight=min_weight, sum_min=sum_min, sum_max=sum_max))
+    b = g["buckets"]
+    ig, hy, unk, total = b.get("IG", 0.0), b.get("HY", 0.0), b.get("UNKNOWN", 0.0), g["total"]
     m = max(0.0, 100.0 - total)
     r = ig + hy
-    reason = None
-    if n == 0:
-        reason = "empty"
-    elif min_row is not None and min_row < min_weight:
-        reason = "negative_weight"
-    elif not (sum_min <= total <= sum_max):
-        reason = "sum_out_of_band"
     return {
         "S": total, "M": m, "U": unk, "R": r, "IG": ig, "HY": hy,
         "HY_rated": (hy / r) if r > 0 else None,
         "HY_upper": ((hy + m) / (r + m)) if (r + m) > 0 else None,
         "rated_share": (r / total) if total > 0 else None,
-        "min_row": min_row, "valid": reason is None, "invalid_reason": reason,
+        "min_row": g["min_row"], "valid": g["valid"], "invalid_reason": g["invalid_reason"],
     }
 
 
-_Q_LATEST = """
-SELECT b.isin, b.as_of, b.data_as_of, b.label, b.weight_pct
-FROM silver.fund_factsheet_breakdown b
-JOIN (SELECT DISTINCT ON (isin) isin, distributor, as_of
-      FROM silver.fund_factsheet_breakdown
-      WHERE section = 'credit' AND (%s::text[] IS NULL OR isin = ANY(%s::text[]))
-      ORDER BY isin, as_of DESC, distributor) e
-  ON e.isin = b.isin AND e.distributor = b.distributor AND e.as_of = b.as_of
-WHERE b.section = 'credit'
-ORDER BY b.isin, b.rank
-"""
-
-
 def load_latest(conn, isins: Optional[Iterable[str]] = None, *, min_weight: float, sum_min: float, sum_max: float) -> dict:
-    """{isin: measures + 'as_of' + 'data_as_of'} for the latest credit edition of each ISIN (all of them when `isins` is None). One read-only query."""
-    wanted = None
-    if isins is not None:
-        wanted = sorted({str(i) for i in isins})
-        if not wanted:
-            return {}
-    rows_by: dict = {}
-    meta: dict = {}
-    for isin, as_of, data_as_of, label, w in conn.execute(_Q_LATEST, (wanted, wanted)).fetchall():
-        rows_by.setdefault(isin, []).append((label, w))
-        meta[isin] = (as_of, data_as_of)
+    """{isin: measures + 'as_of' + 'data_as_of'} for the latest credit edition of each ISIN (all of them when `isins` is None). One read-only query, the
+    framework's edition reader with N = 1 (shared/factsheet_evidence/store.load_editions, FND-0482)."""
+    from shared.factsheet_evidence.store import load_editions
     out = {}
-    for isin, rows in rows_by.items():
-        m = edition_measures(rows, min_weight=min_weight, sum_min=sum_min, sum_max=sum_max)
-        m["as_of"], m["data_as_of"] = meta[isin]
+    for isin, eds in load_editions(conn, "credit", isins, n=1).items():
+        e = eds[0]
+        m = edition_measures(e["rows"], min_weight=min_weight, sum_min=sum_min, sum_max=sum_max)
+        m["as_of"], m["data_as_of"] = e["as_of"], e["data_as_of"]
         out[isin] = m
     return out
 

@@ -7898,10 +7898,10 @@ CQ_DQ_APPLIED = "CQ_FACTSHEET"
 
 
 def _cq_months_old(d, today) -> Optional[int]:
-    """Whole calendar months between a `data_as_of` (the month the factsheet data refers to) and `today`; None when unknown."""
-    if d is None or today is None:
-        return None
-    return (today.year * 12 + today.month) - (d.year * 12 + d.month)
+    """Whole calendar months between a `data_as_of` (the month the factsheet data refers to) and `today`; None when unknown (the framework's
+    measures.months_old, FND-0482)."""
+    from shared.factsheet_evidence.measures import months_old
+    return months_old(d, today)
 
 
 def resolve_credit_quality_factsheet(value, source, *, nature, edition, stored_value=None, stored_source=None, today=None, params) -> tuple:

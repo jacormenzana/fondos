@@ -24,6 +24,7 @@ from typing import Optional
 from shared import source_policy as sp
 from shared.factsheet_evidence import divergence as dv
 from shared.factsheet_evidence import measures as ms
+from shared.factsheet_evidence.store import load_editions
 
 try:                                   # the pipeline's layout first (proyecto1/ on sys.path): one copy of classify_utils per process
     from core.classify_utils import factsheet_currency_iso, factsheet_hedge_marker
@@ -120,18 +121,6 @@ def fx_judgements(isin: str, *, final: dict, derived: dict, profile: Optional[di
 # ── the one bulk reader (claimed as a loader of the FX policies) ────────────────────────────────────────────────────────────────────────────
 _Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version FROM silver.fund_factsheet_profile "
               "WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) ORDER BY isin, as_of DESC")
-_Q_CURRENCY = """
-SELECT b.isin, b.as_of, b.label, b.weight_pct
-FROM silver.fund_factsheet_breakdown b
-JOIN (SELECT DISTINCT ON (isin) isin, distributor, as_of
-      FROM silver.fund_factsheet_breakdown
-      WHERE section = 'currency' AND (%s::text[] IS NULL OR isin = ANY(%s::text[]))
-      ORDER BY isin, as_of DESC, distributor) e
-  ON e.isin = b.isin AND e.distributor = b.distributor AND e.as_of = b.as_of
-WHERE b.section = 'currency'
-ORDER BY b.isin, b.rank
-"""
-
 
 def load_fx_context(conn, isins=None) -> dict:
     """{'profiles': {isin: {as_of, currency, parser_version}}, 'currency': {isin: measured edition + as_of}}: two read-only bulk queries (all ISINs when
@@ -139,14 +128,9 @@ def load_fx_context(conn, isins=None) -> dict:
     Hedging_Policy this pass evidences."""
     wanted = sorted({str(i) for i in isins}) if isins is not None else None
     profiles = {r[0]: {"as_of": r[1], "currency": r[2], "parser_version": r[3]} for r in conn.execute(_Q_PROFILE, (wanted, wanted)).fetchall()}
-    rows_by: dict = {}
-    as_of_by: dict = {}
-    for isin, as_of, label, w in conn.execute(_Q_CURRENCY, (wanted, wanted)).fetchall():
-        rows_by.setdefault(isin, []).append((label, w))
-        as_of_by[isin] = as_of
     currency = {}
-    for isin, rows in rows_by.items():
-        m = ms.measure_edition(rows, CURRENCY_SPEC)
-        m["as_of"] = as_of_by[isin]
+    for isin, eds in load_editions(conn, "currency", wanted, n=1).items():          # the framework's edition reader (FND-0482)
+        m = ms.measure_edition(eds[0]["rows"], CURRENCY_SPEC)
+        m["as_of"] = eds[0]["as_of"]
         currency[isin] = m
     return {"profiles": profiles, "currency": currency, "today": date.today()}

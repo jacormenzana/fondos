@@ -211,3 +211,47 @@ def test_the_framework_is_pure():
         imported |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         assert imported <= {"__future__", "dataclasses", "datetime", "typing", "math", "shared"}, (name, imported)
         assert "execute" not in {getattr(n.func, "attr", None) for n in ast.walk(tree) if isinstance(n, ast.Call)}, name
+
+
+# ── FND-0482 S3: the Credit_Quality tier on the framework ────────────────────────────────────────────────────────────────────────────────
+def test_credit_measures_are_the_framework_measure_with_the_credit_spec():
+    from shared import credit_breakdown as cb
+    band = dict(min_weight=-10.0, sum_min=80.0, sum_max=110.0)
+    rows = [("BB", 30.0), ("BBB", 50.0), (None, 5.0), ("Cash", -4.0), ("850", None)]
+    c = cb.edition_measures(rows, **band)
+    g = ms.measure_edition(rows, cb.credit_spec(**band))
+    assert (c["S"], c["HY"], c["IG"], c["U"], c["min_row"], c["valid"], c["invalid_reason"]) == (
+        g["total"], g["buckets"]["HY"], g["buckets"]["IG"], g["buckets"]["UNKNOWN"], g["min_row"], g["valid"], g["invalid_reason"])
+    assert c["R"] == 80.0 and c["HY_rated"] == pytest.approx(0.375) and c["M"] == pytest.approx(19.0)
+
+
+class _FakeConn:
+    def __init__(self, rows):
+        self.rows, self.args = rows, None
+
+    def execute(self, sql, args):
+        self.args = args
+        return self
+
+    def fetchall(self):
+        return self.rows
+
+
+def test_the_edition_reader_groups_rows_newest_first_in_printed_order():
+    from shared.factsheet_evidence import store
+    rows = [("LU1", D3, D2, "AAA", 60.0), ("LU1", D3, D2, "BB", 40.0), ("LU1", D2, D1, "AAA", 100.0), ("IE2", D3, D3, "A", 100.0)]
+    conn = _FakeConn(rows)
+    out = store.load_editions(conn, "credit", ["LU1", "IE2", "LU1"], n=2)
+    assert conn.args == ("credit", ["IE2", "LU1"], ["IE2", "LU1"], 2, "credit")
+    assert [e["as_of"] for e in out["LU1"]] == [D3, D2] and out["LU1"][0]["rows"] == [("AAA", 60.0), ("BB", 40.0)]
+    assert out["LU1"][0]["data_as_of"] == D2 and out["IE2"][0]["rows"] == [("A", 100.0)]
+    assert store.load_editions(conn, "credit", [], n=1) == {}
+    with pytest.raises(ValueError):
+        store.load_editions(conn, "holdings")
+    with pytest.raises(ValueError):
+        store.load_editions(conn, "credit", n=0)
+
+
+def test_n1_edition_rule_is_the_latest_edition_the_credit_tier_reads():
+    eds = [{"as_of": D2, "valid": True, "v": "old"}, {"as_of": D3, "valid": True, "v": "new"}]
+    assert ms.edition_rule(eds, n_required=1, decide=lambda e: e["v"]).value == "new"

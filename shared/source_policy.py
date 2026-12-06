@@ -150,7 +150,8 @@ _CB = "shared/credit_breakdown.py"
 _FC = "proyecto1/core/fund_characterizer.py"
 _SM1 = "proyecto1/core/source_m1.py"
 _M1FX = "dormant:FACTSHEET_M1_FX_ENABLED"   # FND-0484 slice 1: the FX trio's M1 is built (source_m1.fx_judgements), its switch OFF until the owner's order
-_FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context")
+_FE_STORE = "shared/factsheet_evidence/store.py::load_editions"   # FND-0482: the framework's one edition reader
+_FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context", _FE_STORE)
 _M1 = "planned:FND-0484"     # the selection cross-checks against the DB factsheet (FND-0484, after FND-0442), in the owner's order: FX trio, Credit_Quality,
                              # Fund_Nature, then SRRI and costs; NORM-021 (the sync's aggregate KIID-vs-factsheet count) migrates to per-fund INFO rows there
 
@@ -162,8 +163,8 @@ POLICIES: tuple = (
         divergence_code="CQ_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality=_M1, derived_attributes=(),
         conflict_rule="name / KIID evidence persists; the factsheet moves an evidenced value only through EXC-CQ-PRUDENTIAL",
         code_sources=(f"{_CU}::resolve_credit_quality", f"{_CU}::resolve_credit_quality_factsheet"),
-        feeders=(f"{_PL}::_credit_factsheet_context", f"{_PL}::run_block", f"{_CB}::load_latest", f"{_CB}::load_stored_pairs", f"{_CB}::watch"),
-        loaders=(f"{_PL}::_credit_factsheet_context", f"{_CB}::load_latest", f"{_CB}::load_stored_pairs", f"{_CB}::watch"),
+        feeders=(f"{_PL}::_credit_factsheet_context", f"{_PL}::run_block", f"{_CB}::load_latest", f"{_CB}::load_stored_pairs", f"{_CB}::watch", _FE_STORE),
+        loaders=(f"{_PL}::_credit_factsheet_context", f"{_CB}::load_latest", f"{_CB}::load_stored_pairs", f"{_CB}::watch", _FE_STORE),
         controls=("config:CREDIT_QUALITY_FACTSHEET_ENABLED",), columns=("credit_quality",)),
     SourcePolicy(
         attribute="Geography", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"), secondary_sources=("factsheet_db",),
