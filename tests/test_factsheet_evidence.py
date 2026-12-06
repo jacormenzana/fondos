@@ -306,13 +306,92 @@ def test_credit_quality_is_a_configuration_of_the_template():
     assert [f.__name__ for f in spec.rules] == ["_cq_rule2", "_cq_hysteresis", "_cq_rule3_ig", "_cq_rule3_mid"]
 
 
+# ── ground truth and replay (FND-0482 S2) ───────────────────────────────────────────────────────────────────────────────────────────────
+from shared.factsheet_evidence import ground_truth as gtm  # noqa: E402
+from shared.factsheet_evidence import replay as rp  # noqa: E402
+
+
+def _pop(n_a=60, n_b=40):
+    return [{"isin": f"{k}{i:03d}", "stratum": k} for k, n in (("A", n_a), ("B", n_b)) for i in range(n)]
+
+
+def test_sealed_draws_are_disjoint_in_plan_order_and_exclude_seen_documents():
+    seen = {"A000", "B001"}
+    d = gtm.draw_sealed({"p": _pop()}, [("holdout", "p", 30), ("reserve", "p", 20), ("dev", "p", 25)], exclude=seen)
+    sets = {k: {x["isin"] for x in v} for k, v in d.items()}
+    assert [len(sets[k]) for k in ("holdout", "reserve", "dev")] == [30, 20, 25]
+    assert not (sets["holdout"] & sets["reserve"]) and not (sets["holdout"] & sets["dev"]) and not (sets["reserve"] & sets["dev"])
+    assert not seen & (sets["holdout"] | sets["reserve"] | sets["dev"])
+    assert d == gtm.draw_sealed({"p": list(reversed(_pop()))}, [("holdout", "p", 30), ("reserve", "p", 20), ("dev", "p", 25)], exclude=seen)
+    with pytest.raises(ValueError):
+        gtm.draw_sealed({"p": _pop()}, [("x", "p", 1), ("x", "p", 1)])
+
+
+def test_the_holdout_and_its_reserve_stay_sealed_until_the_marker():
+    assert not gtm.holdout_unlocked(["feat: x", None], "GEO-KIID-GLOBAL-FROZEN")
+    assert gtm.holdout_unlocked(["feat: x", "rules frozen GEO-KIID-GLOBAL-FROZEN"], "GEO-KIID-GLOBAL-FROZEN")
+    for name in ("holdout", "reserve"):
+        with pytest.raises(PermissionError):
+            gtm.assert_readable(name, frozen=False)
+        gtm.assert_readable(name, frozen=True)
+    gtm.assert_readable("dev", frozen=False)
+
+
+def test_the_holdout_opens_only_above_the_n_changed_floor_and_is_topped_up_from_the_reserve():
+    holdout, reserve = ["H1", "H2", "H3"], ["R1", "R2", "R3", "R4"]
+    assert gtm.opening_check(holdout, {"H1", "R1"}, floor=2) == (False, 1)
+    add = gtm.top_up(holdout, reserve, {"H1", "R1", "R3", "R4"}, floor=3)
+    assert len(add) == 2 and set(add) <= {"R1", "R3", "R4"} and add == sorted(add, key=gtm.md5_key)
+    assert gtm.top_up(holdout, reserve, {"H1", "H2"}, floor=2) == []
+    assert gtm.top_up(holdout, reserve, {"H1", "R2"}, floor=5) is None                   # the reserve cannot reach the floor: never a redraw
+
+
+def test_a_sample_list_carries_no_document_text_and_its_digest_is_the_seal():
+    txt = gtm.sample_csv([{"isin": "LU1", "language": "ES", "nature": "RV", "text": "secret"}], ("isin", "language", "nature"))
+    assert txt == "isin,language,nature\nLU1,ES,RV\n" and "secret" not in txt
+    assert gtm.digest(txt) == gtm.digest(txt) and len(gtm.digest(txt)) == 64
+
+
+def _rows():
+    return [("LU2", {"Geography": "Europe", "Geography_Source": "kiid", "SRRI_Visual": 4}),
+            ("LU1", {"Geography": "Global", "Geography_Source": "default", "SRRI_Visual": 3})]
+
+
+def _resolver(isin, stored, combo):
+    if isin == "LU1" and combo.get("GEO_TIER_ENABLED"):
+        return {"Geography": "Asia", "Geography_Source": "factsheet", "SRRI_Visual": None}
+    return {"Geography": None, "Geography_Source": None, "SRRI_Visual": None}         # an extractor that found nothing: COALESCE keeps the stored values
+
+
+def test_replay_is_coalesce_faithful_and_regenerated_columns_take_the_new_value():
+    cols = ("Geography", "Geography_Source")
+    assert rp.replay(_rows(), _resolver, {"GEO_TIER_ENABLED": False}, cols) == []
+    ch = rp.replay(_rows(), _resolver, {"GEO_TIER_ENABLED": True}, cols)
+    assert [(c.isin, c.column, c.persisted) for c in ch] == [("LU1", "Geography", "Asia"), ("LU1", "Geography_Source", "factsheet")]
+    regen = rp.replay(_rows(), _resolver, {"GEO_TIER_ENABLED": False}, ("SRRI_Visual",), regenerated=("SRRI_Visual",))
+    assert {(c.isin, c.persisted) for c in regen} == {("LU1", None), ("LU2", None)}
+
+
+def test_replay_runs_every_switch_combination_baseline_first_and_diffs_two_of_them():
+    combos = rp.switch_combinations(["A", "B", "A"])
+    assert combos == [{"A": False, "B": False}, {"A": False, "B": True}, {"A": True, "B": False}, {"A": True, "B": True}]
+    assert [rp.combination_label(c) for c in combos] == ["baseline", "B", "A", "A+B"]
+    out = rp.replay_all(_rows(), _resolver, ["GEO_TIER_ENABLED"], ("Geography",))
+    assert set(out) == {"baseline", "GEO_TIER_ENABLED"} and out["baseline"] == []
+    assert rp.versus(_rows(), out["baseline"], out["GEO_TIER_ENABLED"], ("Geography",)) == [("LU1", "Geography", "Global", "Asia")]
+    csv_text = rp.to_csv(out["GEO_TIER_ENABLED"], extra={"rule": lambda c: "t"})
+    assert csv_text == "isin,column,stored,new,persisted,rule\nLU1,Geography,Global,Asia,Asia,t\n"
+
+
 def test_the_framework_is_pure():
     import ast
-    for name in ("measures", "divergence", "calibrate", "tier"):
+    for name in ("measures", "divergence", "calibrate", "tier", "ground_truth", "replay"):
         tree = ast.parse((_ROOT / "shared" / "factsheet_evidence" / f"{name}.py").read_text(encoding="utf-8"))
         imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         imported |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-        assert imported <= {"__future__", "dataclasses", "datetime", "typing", "math", "json", "re", "shared"}, (name, imported)   # stdlib, no I/O
+        assert imported <= {"__future__", "dataclasses", "datetime", "typing", "math", "json", "re", "csv", "hashlib", "io", "itertools", "shared"}, \
+            (name, imported)                                                     # stdlib only, in memory: no file, no database, no git
+        assert "open" not in {getattr(n.func, "id", None) for n in ast.walk(tree) if isinstance(n, ast.Call)}, name
         assert "execute" not in {getattr(n.func, "attr", None) for n in ast.walk(tree) if isinstance(n, ast.Call)}, name
 
 

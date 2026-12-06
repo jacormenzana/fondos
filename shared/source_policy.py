@@ -172,8 +172,8 @@ POLICIES: tuple = (
     SourcePolicy(
         attribute="Geography", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"), secondary_sources=("factsheet_db",),
         allowed_states=(DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD), source_column="geography_source",
-        m1_status="planned:FND-0482", m2_status="planned:FND-0442",
-        divergence_code="GEO_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="planned:FND-0482",
+        m1_status="planned:FND-0484", m2_status="planned:FND-0442",      # M1: the 12th selection cross-check (FND-0484); FND-0482 delivered the framework
+        divergence_code="GEO_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="planned:FND-0484",
         derived_attributes=("Investment_Universe", "Development_Status"),
         conflict_rule="KIID text, then name, then the KIID mandate phrase, then a single-region equity index; the factsheet fills only an unevidenced value "
                       "after two agreeing editions",

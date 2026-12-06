@@ -1,52 +1,68 @@
-# Handoff: FND-0482 (factsheet evidence framework) + FND-0484 (selection cross-checks), then FND-0442 (Geography pilot)
+# Handoff: FND-0484 (selection cross-checks), then FND-0442 (Geography pilot); FND-0482 delivered
 
-One page, rewritten in place. Last rewritten 2026-12-06 (end of the session that delivered 59bbcc4, 903ef64, e751a58 and 3c8886b). The owner's directives of
-2026-12-06 (FND-0484 log 3576) stand: interleaved sequence; FND-0484 has a 3-session time box and an exit metric of its own; every check ships OFF; one full
-receipt at the end of the session; stop cleanly only at the Geography DDL or at a switch-activation sign-off. Paste the block below as the session's first message.
+One page, rewritten in place. Last rewritten 2026-12-06, at the end of the session that delivered ed5f3ad, a5ed217, 5b46027 and the commit that closes FND-0482.
+
+The owner's directives of 2026-12-06 stand (FND-0484 log 3576):
+- the interleaved sequence;
+- FND-0484 has a 3-session time box and an exit metric of its own;
+- every new check ships OFF;
+- one full receipt per session, at its end;
+- stop cleanly only at the Geography DDL or at a switch-activation sign-off.
+
+Paste the block below as the session's first message.
 
 ```
-Continue FND-0482 (close it), then FND-0484 slices, then FND-0442 Phase 2. Contract: doc/reglas/NORMAS_FUENTES_EVIDENCIA.md + shared/source_policy.py.
+Continue FND-0484 slices, then FND-0442 Phase 2. Contract: doc/reglas/NORMAS_FUENTES_EVIDENCIA.md + shared/source_policy.py.
 
 START
 - Preflight: python scripts/gov/repo/preflight_check.py --mine <files>. .claude/settings.local.json and SKILL.md belong to another session: never touch them.
-- Verify the receipt of the last commit of the previous session (python scripts/gov/delivery/delivery_attest.py --verify <full sha>; it was started in the
-  background at the end of that session). A FAIL: re-run only the failing file, fix, commit; never one receipt per commit.
-- Read: doc/audit/SOURCE_M1_FND-0484.md (FND-0484 decision record), FND-0482 / FND-0484 logs from 3576 on, the ticket text of FND-0482 (its modules list).
+- Verify the receipt of the last commit of the previous session: python scripts/gov/delivery/delivery_attest.py --verify <full sha>.
+  - A FAIL: re-run only the failing file, fix, commit; never one receipt per commit.
+  - A stale out/audit/delivery_attest.lock whose PID is dead blocks receipts for 4 h (FND-0485). Check the PID before removing it.
+- FND-0482: the Closes: commit is delivered. The autopilot is SHADOW, so the owner closes it with close_release, dry run first.
+  Check its state; never close it from the session.
+- Read: doc/audit/SOURCE_M1_FND-0484.md (decision record), the FND-0484 logs from 3586 on, PREREG_FND-0442.md section 6.
 
 STATE (verified 2026-12-06; re-verify)
-- FND-0482 IN_PROGRESS, 3 of its 4 sessions spent. Built: shared/factsheet_evidence/ measures (edition measure, stateless edition rule N=1/N=2),
-  divergence (M1, INFO only), calibrate (exact / numeric / zero-FP + margin, Wilson), store (the one edition reader). Credit_Quality tier ported (e751a58):
-  identity replay 0 diffs (2,680 editions; 643,200 tier cases ON), FND-0402 tests green. NOT built yet, and in the ticket's scope: `tier` (the resolver
-  template: structural -> retention -> threshold with hysteresis and min_consecutive_editions -> fallthrough), `ground_truth` (generalised from
-  scripts/audit/p1/geo_ground_truth.py: sealed stratified samples, reserve, n_changed floor before opening), `replay` (COALESCE-faithful, one CSV per
-  switch combination). FND-0442 Phase 2 needs all three.
-- FND-0484 IN_PROGRESS, session 1 of 3 spent. LIVE since 2026-12-06 by owner order (log 3586): FX trio (FACTSHEET_M1_FX_ENABLED ON; FCY exact
-  5/2,937, HDG exact on a present marker 14/195, ACY built but UNCALIBRATED -> silent) and Credit_Quality (FACTSHEET_M1_CQ_ENABLED ON; exact ordinal
-  steps 3/92). New slices still ship OFF. Calibration: python scripts/audit/p1/factsheet_m1_calibration.py (read-only, ~25 s).
-- After the next P1 pass, check the 22 expected INFO rows (FCY 5, HDG 14, CQ 3) and the SOURCE_M1 lines (divergence.parse_record reads them).
-- ACY is blocked by a primary defect logged on FND-0325 (log 3577): classify_utils.detect_asset_currency_from_name returns the class currency
-  ('D EUR AC', '(EUR) ACC', 'E2 EUR'); 213 of 450 such values diverge. Recalibrate ACY only after FND-0325 fixes it.
-- Divergence history RULED (owner 2026-12-06, log 3586): ingestion_log, step SOURCE_M1, structured key=value record (divergence.RECORD_KEYS,
-  parse_record); no DDL on control.audit_finding. Norm section 4 amended. Every new emitter uses divergence.emitted, so it inherits the format.
-- Collision pairs decided this session: 97 (FND-0325/FND-0484 RELATED), 98 (FND-0384/FND-0484 NONE).
+- FND-0482 framework, all pure except store (shared/factsheet_evidence/):
+  - measures, divergence (key=value records + parse_record), calibrate, store;
+  - tier: the template, TierSpec + resolve, structural -> evidence over the latest N editions -> retention -> rules -> fallthrough.
+    Credit_Quality is its N=1 configuration (classify_utils.credit_quality_tier); replay against a5ed217: 0 diffs, 643,200 cases;
+  - ground_truth: sealed stratified draws in plan order, freeze marker, n_changed floor + reserve top-up. geo_ground_truth.py is its Geography
+    configuration;
+  - replay: COALESCE-faithful, all switch combinations, one CSV text per combination, versus().
+- FND-0484, session 1 of 3 spent.
+  - LIVE since 2026-12-06 by the owner's order (log 3586): FACTSHEET_M1_FX_ENABLED ON (FCY 5 of 2,937, HDG 14 of 195; ACY silent, uncalibrated) and
+    FACTSHEET_M1_CQ_ENABLED ON (CQ 3 of 92).
+  - A rolled-back smoke on 42 live funds gave exactly those 22 INFO rows.
+  - Divergence history = ingestion_log, step SOURCE_M1, as a key=value record (norm section 4, divergence.parse_record). No DDL.
+  - Still planned: Fund_Nature, SRRI, Ongoing_Charge, One_Off_Fees, Investment_Focus, Sector_Focus, Class_Access_KID, and Geography (moved here from FND-0482).
+- After the next P1 pass: check the 22 expected INFO rows (FCY 5, HDG 14, CQ 3) and the SOURCE_M1 lines.
+- ACY is blocked by the primary defect logged on FND-0325 (log 3577). Recalibrate it after that fix.
 
 SEQUENCE
-S1 (Refs: FND-0482) tier template as configuration on measures.edition_rule; port resolve_credit_quality_factsheet onto it (N=1, hysteresis band,
-   retention WARN, EXC-CQ-PRUDENTIAL kept) and prove 0 diffs with scripts/audit/p1/credit_quality_port_replay.py --base <sha before>; tests N=1 / N=2.
-S2 (Refs: FND-0482) ground_truth + replay modules (pure; geo_ground_truth.py becomes their Geography configuration). The LAST FND-0482 commit carries
-   Closes: FND-0482; that commit is the one the session's single full receipt runs on (the tests_pass probe needs a receipt on that exact sha), so put the
-   FND-0482 closing commit LAST in the session, or run FND-0484 slices before it.
-S3 (Refs: FND-0484) next selection policies, each as config + read-only calibration + OFF switch + codes in the registry, both norms, the record:
-   Fund_Nature (vs the asset breakdown; M2 forbidden; never derive the nature), SRRI (profile risk_level), Ongoing_Charge (profile ogc_pct, percent vs
-   ratio), One_Off_Fees (DB terms entry_applied_pct), Investment_Focus / Sector_Focus (breakdowns), Class_Access_KID (DB terms min_initial). Then retire
-   NORM-021 (p1_factsheet_sync.kid_audit) once every pair it counts has a per-fund emitter.
-S4 (Refs: FND-0442) only after FND-0482 is CLOSED and backlog_links --for FND-0442 is clean: Phase 2a KIID benchmark guard, 2b Geography M2 as config
-   (PREREG_FND-0442.md). The geography_source 'factsheet' CHECK DDL is [CARGA MANUAL] one-off by the owner: STOP there.
+S1 (Refs: FND-0484) next selection policies. Each one = config + read-only calibration + an OFF switch + codes in the registry, both norms and the record:
+   - Fund_Nature (vs the asset breakdown; M2 forbidden; never derive the nature);
+   - SRRI (profile risk_level);
+   - Ongoing_Charge (profile ogc_pct, percent vs ratio);
+   - One_Off_Fees (DB terms entry_applied_pct);
+   - Investment_Focus / Sector_Focus (breakdowns);
+   - Class_Access_KID (DB terms min_initial).
+   Emit through divergence.emitted (inherits the record format).
+   Then retire NORM-021 (p1_factsheet_sync.kid_audit) once every pair it counts has a per-fund emitter.
+S2 (Refs: FND-0442) once FND-0482 is CLOSED and backlog_links --for FND-0442 is clean:
+   - Phase 2a: the KIID benchmark guard;
+   - Phase 2b: the Geography tier as a TierSpec, N=2 (one edition = shadow), with ground_truth (marker GEO-KIID-GLOBAL-FROZEN, n_changed floor)
+     and replay (one CSV per switch combination). Rules: PREREG_FND-0442.md.
+   - The geography_source 'factsheet' CHECK DDL is a [CARGA MANUAL] one-off by the owner: STOP there.
+S3 (Refs: FND-0484) the Geography M1 (GEO_SRC_DIVERGENCE), calibrated on the S2 tier's editions.
 
 STANDING ORDERS
 - FONDOS_ACTOR=agent:claude-opus-5-5 (load .env with shared.config.load_env_file in a script); shared.backlog_client only.
-- Each commit cites ONE ticket; trailer in the LAST paragraph with Co-Authored-By. No switch flip, live write, DDL, close_release, .bat or watcher by the
-  agent. Between commits: AST, targeted tests, POLICY_TESTS (shared/delivery_receipt.py) + proyecto1/tests (~70 s). ONE full receipt at session end.
-- A new DQ code: trace consumers first (Data_Quality_Flag rank, fund_family_builder, shared/p1_quality.py excludes INFO, p1p2_cycle_report counts codes).
+- Each commit cites ONE ticket, trailer in the LAST paragraph with Co-Authored-By.
+- The agent never does: a switch flip, a live write, DDL, close_release, a .bat cycle or the watcher.
+- Between commits: AST, the targeted tests, POLICY_TESTS (shared/delivery_receipt.py) + proyecto1/tests (~2 min). ONE full receipt at the end of the session.
+- Read switches with a LITERAL getattr name (a computed name makes shared/test_impact treat config as read whole: a5ed217).
+- A new DQ code: trace its consumers first (Data_Quality_Flag rank, fund_family_builder, shared/p1_quality.py excludes INFO, p1p2_cycle_report counts codes).
 - Reports: English, ultra-short, decision first.
 ```

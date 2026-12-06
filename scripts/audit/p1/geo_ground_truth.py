@@ -9,46 +9,29 @@
 Populations (current universe, `Geography='Global'`, KIID status not WRONG_DOC):
   defaults  = the KIID extractor, the name detector and the equity-index signal all report nothing;
   kiid-only = the KIID extractor reports Global and the name reports nothing.
-Samples are stratified by (document language, nature), proportional with largest remainder, ordered inside a stratum by md5(ISIN)."""
+Samples are stratified by (document language, nature), proportional with largest remainder, ordered inside a stratum by md5(ISIN).
+FND-0482: sampling, sealing and the freeze marker are the framework's (shared/factsheet_evidence/ground_truth.py); this script is their Geography
+configuration (populations, sizes, marker, already-seen documents, excerpts)."""
 from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from shared.factsheet_evidence import ground_truth as gt                     # noqa: E402
+from shared.factsheet_evidence.ground_truth import md5_key, stratified_sample, assert_isins_readable   # noqa: E402,F401 -- this script's public names
 OUT = ROOT / "doc" / "audit" / "geo_ground_truth"
 SIZES = {"holdout": 150, "dev": 100, "kiidonly": 80}
 FROZEN_MARKER = "GEO-PATTERNS-FROZEN"
 # documents whose text was already displayed while analysing the problem (2026-11-25): never in the holdout
 ALREADY_SEEN = frozenset({"DE0008474149", "LU0164881194", "LU0552552704", "LU1295551144", "LU2008761137", "DE0009769760", "LU0249549436", "LU1022658667", "LU1700711317", "LU2066958385",
                           "LU0240540988", "LU0428745664", "LU1279334996", "LU1729940673", "LU1333148903"})
-
-
-def md5_key(isin: str) -> str:
-    return hashlib.md5(isin.encode("utf-8")).hexdigest()
-
-
-def stratified_sample(items, n: int, exclude=frozenset()) -> list:
-    """`items`: dicts with `isin` and `stratum`. Proportional allocation of `n` over the strata (largest remainder), taking inside each stratum the first ISINs in md5 order. Deterministic."""
-    pool = [x for x in items if x["isin"] not in exclude]
-    if n >= len(pool):
-        return sorted(pool, key=lambda x: md5_key(x["isin"]))
-    strata: dict = {}
-    for x in pool:
-        strata.setdefault(x["stratum"], []).append(x)
-    quota = {k: n * len(v) / len(pool) for k, v in strata.items()}
-    take = {k: int(q) for k, q in quota.items()}
-    for k in sorted(quota, key=lambda k: (-(quota[k] - take[k]), str(k)))[: n - sum(take.values())]:
-        take[k] += 1
-    out = []
-    for k in sorted(strata, key=str):
-        out += sorted(strata[k], key=lambda x: md5_key(x["isin"]))[: take[k]]
-    return sorted(out, key=lambda x: md5_key(x["isin"]))
 
 
 _HEADING = re.compile(r"\bObjetivos?\b(?! de este documento)|\bInvestment [Oo]bjectives?\b|\bObjectives\b|\bPol[ií]tica de [Ii]nversi[oó]n\b|\bInvestment [Pp]olicy\b")
@@ -75,18 +58,11 @@ def investment_sentences(text, max_sentences: int = 4, width: int = 620) -> str:
 
 
 def holdout_unlocked(messages) -> bool:
-    return any(FROZEN_MARKER in msg for msg in messages)
+    return gt.holdout_unlocked(messages, FROZEN_MARKER)
 
 
 def assert_readable(name: str, frozen: bool) -> None:
-    if name == "holdout" and not frozen:
-        raise PermissionError(f"the holdout is sealed: no commit message contains {FROZEN_MARKER} yet")
-
-
-def assert_isins_readable(isins, holdout, frozen: bool) -> None:
-    sealed = set(isins) & set(holdout)
-    if sealed and not frozen:
-        raise PermissionError(f"{len(sealed)} of the ISINs belong to the sealed holdout")
+    gt.assert_readable(name, frozen, sealed=("holdout",))
 
 
 def _listed(name: str) -> list:
@@ -147,18 +123,16 @@ def stage_sample() -> int:
         print(f"[REFUSED] {OUT} already holds a draw: a sealed sample is drawn once")
         return 2
     defaults, kiid_only = populations(_load())
-    holdout = stratified_sample(defaults, SIZES["holdout"], exclude=ALREADY_SEEN)
-    dev = stratified_sample(defaults, SIZES["dev"], exclude=ALREADY_SEEN | {x["isin"] for x in holdout})
-    kio = stratified_sample(kiid_only, SIZES["kiidonly"])
+    drawn = gt.draw_sealed({"defaults": defaults}, [("holdout", "defaults", SIZES["holdout"]), ("dev", "defaults", SIZES["dev"])], exclude=ALREADY_SEEN)
+    drawn.update(gt.draw_sealed({"kiid_only": kiid_only}, [("kiidonly", "kiid_only", SIZES["kiidonly"])]))
     OUT.mkdir(parents=True, exist_ok=True)
     lines = [f"# Sealed samples of FND-0441 Step 1. Populations: defaults {len(defaults)}, kiid-only {len(kiid_only)}.", ""]
-    for name, sample in (("holdout", holdout), ("dev", dev), ("kiidonly", kio)):
+    for name in ("holdout", "dev", "kiidonly"):
+        sample = drawn[name]
         path = OUT / f"{name}.csv"
-        with open(path, "w", encoding="utf-8", newline="\n") as fh:
-            w = csv.writer(fh, lineterminator="\n")
-            w.writerow(["isin", "language", "nature"])
-            w.writerows([x["isin"], x["language"], x["nature"]] for x in sample)
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        text = gt.sample_csv(sample, ("isin", "language", "nature"))
+        path.write_bytes(text.encode("utf-8"))
+        digest = gt.digest(text)
         lines.append(f"- `{name}.csv`: {len(sample)} funds, sha256 `{digest}`")
         print(f"[SAMPLE] {name}: {len(sample)} funds, sha256 {digest[:16]}")
     (OUT / "SAMPLES.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
