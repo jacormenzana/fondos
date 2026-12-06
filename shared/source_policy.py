@@ -152,6 +152,7 @@ _SM1 = "proyecto1/core/source_m1.py"
 _M1FX = "enforced:FACTSHEET_M1_FX_ENABLED"   # FND-0484 slice 1: the FX trio's M1 (source_m1.fx_judgements), ON by the owner's order of 2026-12-06 (log 3586)
 _FE_STORE = "shared/factsheet_evidence/store.py::load_editions"   # FND-0482: the framework's one edition reader
 _FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context", _FE_STORE)
+_SRRI_LOADERS = (f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_srri_m1_context")
 _M1 = "planned:FND-0484"     # the selection cross-checks against the DB factsheet (FND-0484, after FND-0442), in the owner's order: FX trio, Credit_Quality,
                              # Fund_Nature, then SRRI and costs; NORM-021 (the sync's aggregate KIID-vs-factsheet count) migrates to per-fund INFO rows there
 
@@ -227,10 +228,13 @@ POLICIES: tuple = (
         controls=("config:FACTSHEET_M1_FX_ENABLED",), columns=("fund_currency",)),
     SourcePolicy(
         attribute="SRRI", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
-        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
-        conflict_rule="the KID / KIID risk indicator; factsheet profile.risk_level is an audit pair (NORM-021); srri_nav (P2) never sets it",
-        code_sources=("proyecto1/core/srri_text.py::extract_srri",), columns=("srri",)),
+        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_SRRI_ENABLED", m2_status="forbidden",
+        divergence_code="SRRI_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="exact", derived_attributes=(),
+        conflict_rule="the KID / KIID risk indicator; srri_nav (P2) never sets it. M1 vs factsheet profile.risk_level in SRI steps, exact, only on a "
+                      "PRIIPs KID (a UCITS SRRI is another scale) and only when this pass extracted the value (CONFLICT abstains)",
+        code_sources=("proyecto1/core/srri_text.py::extract_srri", f"{_SM1}::srri_judgement", f"{_SM1}::srri_distance", f"{_SM1}::srri_state"),
+        feeders=_SRRI_LOADERS + (f"{_PL}::_srri_m1_issues", f"{_PL}::run_block"), loaders=_SRRI_LOADERS,
+        controls=("config:FACTSHEET_M1_SRRI_ENABLED",), columns=("srri",)),
     SourcePolicy(
         attribute="Ongoing_Charge", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
         allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",

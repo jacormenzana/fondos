@@ -422,6 +422,33 @@ def _cq_m1_issues(conn, isin, record, ctx) -> list:
     return issues
 
 
+def _srri_m1_context(conn):
+    """FND-0484 slice 3: None while FACTSHEET_M1_SRRI_ENABLED is OFF (nothing is read). ON: the latest factsheet profiles and the stored kid_format of
+    every fund, one bulk read per run (source_m1.load_srri_context). A failed read raises."""
+    from shared import config as _cfg_m1
+    if not getattr(_cfg_m1, "FACTSHEET_M1_SRRI_ENABLED", False):
+        return None
+    from core import source_m1 as _m1
+    ctx = _m1.load_srri_context(conn)
+    print(f"[M1-SRRI] ON: {len(ctx['profiles'])} factsheet profiles loaded")
+    return ctx
+
+
+def _srri_m1_issues(conn, isin, record, parsed, ctx) -> list:
+    """FND-0484 slice 3: the SRRI M1 row of one fund (source_m1.srri_judgement on this pass's extraction); INFO DQ tuples returned, the SOURCE_M1
+    history line written to ingestion_log. The KID format is the record's, else the stored one (R-4)."""
+    from shared import config as _cfg_m1
+    from shared.factsheet_evidence import divergence as _dv
+    from core import source_m1 as _m1
+    p = parsed or {}
+    j = _m1.srri_judgement(isin, final=record.get("SRRI"), extracted=p.get("SRRI"), validation_status=p.get("SRRI_Validation_Status"),
+                           kid_format=record.get("KID_Format") or ctx["kid_format"].get(isin), profile=ctx["profiles"].get(isin))
+    issues, logs = _dv.emitted([j], {_m1.SRRI_SWITCH: bool(getattr(_cfg_m1, "FACTSHEET_M1_SRRI_ENABLED", False))})   # literal: test_impact
+    for _isin, step, status, message in logs:
+        log_ingestion(conn, _isin, step, status, message)
+    return issues
+
+
 def _geo_mandate_fallback_enabled() -> bool:
     """FND-0441: lee GEO_MANDATE_FALLBACK_ENABLED en runtime (config = dependency leaf). OFF por defecto."""
     try:
@@ -933,6 +960,7 @@ def run_block(
     _cq_fs = _credit_factsheet_context(conn)      # FND-0402 S3: None while the switch is OFF
     _m1_fx = _fx_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_FX_ENABLED is OFF
     _m1_cq = _cq_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_CQ_ENABLED is OFF
+    _m1_srri = _srri_m1_context(conn)             # FND-0484: None while FACTSHEET_M1_SRRI_ENABLED is OFF
 
     for idx, isin in enumerate(isins, 1):
         _t_fund_start = time.perf_counter()
@@ -3152,6 +3180,8 @@ def run_block(
                                                 parsed.get("Language") if parsed else None, fund_name, _m1_fx))
             if _m1_cq is not None:
                 _dq_issues.extend(_cq_m1_issues(conn, isin, fund_master_record, _m1_cq))
+            if _m1_srri is not None:
+                _dq_issues.extend(_srri_m1_issues(conn, isin, fund_master_record, parsed, _m1_srri))
 
             # FIX-DQ-1: rollup final de Data_Quality_Flag -- único punto de
             # escritura, tras acumular todos los issues detectados durante

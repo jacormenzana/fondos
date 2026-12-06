@@ -18,7 +18,8 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Hedging_Policy` | **ON** (same switch) | `HDG_SRC_DIVERGENCE` | `exact`, present marker only | yes (14 of 195) |
 | `Asset_Currency` | switch ON, silent (no materiality) | `ACY_SRC_DIVERGENCE` | **uncalibrated**: it never emits | blocked by a primary defect (below) |
 | `Credit_Quality` | **ON** (`enforced:FACTSHEET_M1_CQ_ENABLED`, 2026-12-06) | `CQ_SRC_DIVERGENCE` | `exact`, ordinal steps IG < Mixed < High Yield | yes (3 of 92) |
-| `Fund_Nature`, `SRRI`, `Ongoing_Charge`, `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
+| `SRRI` | dormant:`FACTSHEET_M1_SRRI_ENABLED` | `SRRI_SRC_DIVERGENCE` | `exact` SRI steps, PRIIPs KID only, the pass's extraction only | yes (105 of 2,626; 7 by 2+ steps) |
+| `Fund_Nature`, `Ongoing_Charge`, `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
 | `Geography` | planned:FND-0484 (moved from FND-0482 when that ticket closed, 2026-12-06) | `GEO_SRC_DIVERGENCE` | planned | sessions 2 and 3, after the FND-0442 calibration of its tier |
 
 NORM-021 (`p1_factsheet_sync.kid_audit`): still live. It is retired when every pair it counts has a per-fund M1 emitter. `currency` is done; `risk_level`, `ogc`, `mgmt_fee_le_kid_cost`, `share_type` and `horizon` are not.
@@ -86,6 +87,57 @@ Script: `python scripts/audit/p1/factsheet_m1_calibration.py` (read-only). Unive
 
 **Not M1:** 25 funds hold a `default` Investment Grade that the factsheet reads as High Yield. That is exactly what the dormant FND-0402 S6 tier would change. It is reported here, never emitted.
 
+## Slice 3: SRRI built (OFF), Ongoing_Charge measured (2026-12-06, aggregates on the live store, read-only)
+
+These numbers come from the STORED values. The emitter will judge the pass's re-derivation, so its counts may differ slightly.
+
+**SRRI vs profile `risk_level`.** 2,767 pairs; 177 differ (6.4 %), 44 of them by 2 steps or more. Split by document:
+
+| KID format | Pairs | Differ | By 2+ steps |
+|---|---|---|---|
+| PRIIPs KID, SRRI_Validation_Status MATCH | 2,542 | 100 (3.9 %) | 7 |
+| PRIIPs KID, TEXT_ONLY / VISUAL_ONLY | 84 | 5 | 0 |
+| PRIIPs KID, CONFLICT | 60 | 9 | 2 |
+| UCITS KIID (any status) | 78 | 63 | 34 |
+
+- **UCITS KIIDs.** The factsheet prints the PRIIPs SRI, and a UCITS KIID uses the SRRI, another scale. M1 must **abstain** on a UCITS KIID: judging it would flag the scale, not a defect.
+- **CONFLICT.** The visual and textual readings disagree, so the primary is INDETERMINATE and M1 abstains.
+- **Timing.** Among the PRIIPs MATCH pairs, the KID is more than a year older than the factsheet edition in 15 % of the diverging funds and in 6 % of the agreeing ones. The median ages are 224 and 253 days. Timing explains part of the gap, not most.
+- **Proposed rule.** Judge only `kid_format = 'PRIIPS_KID'` with an evidenced primary.
+- **Materiality: owner's choice at activation.**
+  - `exact` (about 105 INFO rows): the same declared integer on the same scale;
+  - 2 steps or more (about 7 rows).
+- **Built, switch OFF** (`FACTSHEET_M1_SRRI_ENABLED`, code `SRRI_SRC_DIVERGENCE`).
+  - The judgement: `source_m1.srri_judgement`, `srri_state` and `srri_distance`.
+  - The pipeline hook: `_srri_m1_context` / `_srri_m1_issues`. The KID format is the record's, else the stored one (R-4).
+  - Registry materiality: `exact`.
+- **Calibration** (`factsheet_m1_calibration.py`, SRRI section, judged by the emitter's own function on the stored extraction):
+
+  | Converged | Diverged | No factsheet value | Not a PRIIPs KID | CONFLICT | No SRRI |
+  |---|---|---|---|---|---|
+  | 2,521 | 105 (4 %) | 165 | 80 | 64 | 7 |
+
+  - Distances: q99 = 1 step, max 5. Seven diverge by 2+ steps.
+  - The three largest are new LU33 classes whose KID reads 2 against factsheet 7, 6 and 5: LU3324642480, LU3324642563, LU3324643025. They are candidates to read: a KID parse error or a factsheet glitch.
+- **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 40 live funds, in one transaction rolled back at the end:
+  - 4 INFO divergences;
+  - 38 SOURCE_M1 lines, all parsed by `parse_record`;
+  - 5 funds went through the stored-format fallback.
+
+**Ongoing_Charge (ratio) vs profile `ogc_pct` (percent).** No scale error: no pair is off by a factor of 50 or more.
+
+| KID format | Pairs | Median gap | q90 | q95 | q99 | Relative gap over 10 % / 25 % / 50 % |
+|---|---|---|---|---|---|---|
+| PRIIPs KID | 2,835 | 0.00 pp | 0.01 | 0.03 | 0.19 | 54 / 12 / 2 |
+| UCITS KIID | 82 | 0.095 pp | 0.37 | 0.60 | 0.93 | 38 / 11 / 2 |
+
+- 1,975 PRIIPs pairs are equal.
+- The relative gap is |a − b| / max(a, b).
+- **Proposed rule.** Judge only PRIIPs KIDs, for the same reason as SRRI: a UCITS OCF is an older document. Use a relative distance, with the materiality from `calibrate.propose_numeric` on the re-derived primary when the emitter is built.
+- **Primary state.** The pass's source from `cost_scale.resolve_ongoing_charge` must not be `none`.
+
+**Side finding.** About 80 universe funds still hold a UCITS KIID (pre-2023 format) while their factsheet reflects a current PRIIPs KID. Their primary document looks stale. That is a KIID-refresh question, not an M1 one; it is logged on FND-0484.
+
 ## Contract gap: ruled 2026-12-06
 
 **The gap.** Section 4 of the norm named `control.audit_finding` as part of the divergence history. That table cannot hold it without DDL:
@@ -114,7 +166,7 @@ Script: `python scripts/audit/p1/factsheet_m1_calibration.py` (read-only). Unive
 
 ## Owner actions
 
-- **None.** Rollback of either check = its switch back to False, plus its status back to `dormant:` in the registry and section 7, in the same commit.
+- **Optional:** order `FACTSHEET_M1_SRRI_ENABLED` ON (about 105 INFO rows at `exact`). Or ask for the 2-step materiality instead (about 7 rows). Rollback of either check = its switch back to False, plus its status back to `dormant:` in the registry and section 7, in the same commit.
 
 ## Cost log
 

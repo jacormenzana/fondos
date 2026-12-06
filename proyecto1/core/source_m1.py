@@ -15,6 +15,8 @@ Slice 1, the FX trio (owner order: Fund_Currency, Hedging_Policy, Asset_Currency
 The primary value M1 validates is the one the pass re-derives from its primary signals (KIID text, name): EVIDENCED when that derivation gives the
 final value; a value no primary signal of this pass reproduces (a default, a propagation, a held value) is not M1's business (norm section 5, the
 operational rule without a *_source column). Pure (R-7) except `load_fx_context`, the one bulk reader, claimed in shared/source_policy.py.
+Slice 3, SRRI vs the profile's risk_level, behind FACTSHEET_M1_SRRI_ENABLED (ships OFF): steps on the 1-7 scale, judged only on a PRIIPs KID (the
+factsheet prints the PRIIPs SRI; a UCITS SRRI is another scale) and only when this pass extracted the value (srri_state).
 """
 from __future__ import annotations
 
@@ -33,6 +35,8 @@ except ImportError:
 
 FX_SWITCH = "FACTSHEET_M1_FX_ENABLED"
 CQ_SWITCH = "FACTSHEET_M1_CQ_ENABLED"
+SRRI_SWITCH = "FACTSHEET_M1_SRRI_ENABLED"
+SRRI_SAME_SCALE = "PRIIPS_KID"
 FX_ATTRIBUTES = ("Fund_Currency", "Hedging_Policy", "Asset_Currency")
 ACY_MIN_KNOWN_SHARE = 0.50                     # the currency edition must map at least half of its printed total to ISO codes
 NO_MARKER = "NO_MARKER"
@@ -156,16 +160,73 @@ def cq_judgement(isin: str, *, value, source: Optional[str], nature: Optional[st
                     extractor_version=None)
 
 
+# ── slice 3: SRRI (FACTSHEET_M1_SRRI_ENABLED, ships OFF) ─────────────────────────────────────────────────────────────────────────────────
+_SRRI_STATE = {"MATCH": sp.EVIDENCED, "TEXT_ONLY": sp.EVIDENCED, "VISUAL_ONLY": sp.EVIDENCED, "CONFLICT": sp.INDETERMINATE,
+               "NOT_AVAILABLE": sp.NOT_DISCOVERED}
+
+
+def _int(v) -> Optional[int]:
+    try:
+        return int(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def srri_state(final, extracted, validation_status: Optional[str]) -> str:
+    """The evidence state of this pass's SRRI: EVIDENCED when the pass extracted it (MATCH / TEXT_ONLY / VISUAL_ONLY) and the extraction is the final
+    value; CONFLICT (visual and textual readings disagree) is INDETERMINATE; no value is NOT_DISCOVERED; anything else UNREPRODUCED."""
+    if _int(final) is None:
+        return sp.NOT_DISCOVERED
+    state = _SRRI_STATE.get(validation_status or "", sp.UNREPRODUCED)
+    if state == sp.EVIDENCED and _int(extracted) != _int(final):
+        return sp.UNREPRODUCED
+    return state
+
+
+def srri_distance(kid_format: Optional[str]):
+    """Steps between two risk indicators on the 1-7 scale; abstains (None) unless the KID is a PRIIPs KID, the factsheet's scale."""
+    def distance(primary, secondary) -> Optional[float]:
+        a, b = _int(primary), _int(secondary)
+        if kid_format != SRRI_SAME_SCALE or a is None or b is None:
+            return None
+        return float(abs(a - b))
+    return distance
+
+
+def srri_judgement(isin: str, *, final, extracted, validation_status: Optional[str], kid_format: Optional[str], profile: Optional[dict]):
+    """The SRRI M1 judgement of one fund: this pass's final SRRI against the latest factsheet profile's risk_level. Pure."""
+    prof = profile or {}
+    return dv.judge(isin, "SRRI", primary_value=_int(final), primary_source="kiid_text", primary_state=srri_state(final, extracted, validation_status),
+                    secondary_value=_int(prof.get("risk_level")), distance=srri_distance(kid_format), materiality=sp.materiality_threshold("SRRI"),
+                    as_of=prof.get("as_of"), rule=f"SRI steps, same scale only ({kid_format or 'unknown format'})",
+                    extractor_version=prof.get("parser_version"))
+
+
 # ── the one bulk reader (claimed as a loader of the FX policies) ────────────────────────────────────────────────────────────────────────────
-_Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version FROM silver.fund_factsheet_profile "
+_Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version, risk_level FROM silver.fund_factsheet_profile "
               "WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) ORDER BY isin, as_of DESC")
+_Q_KID_FORMAT = "SELECT isin, kid_format FROM silver.fund_master WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[]))"
+
+def _profiles(conn, wanted) -> dict:
+    """{isin: {as_of, currency, parser_version, risk_level}} of the latest factsheet profile: one read-only bulk query."""
+    return {r[0]: {"as_of": r[1], "currency": r[2], "parser_version": r[3], "risk_level": r[4]}
+            for r in conn.execute(_Q_PROFILE, (wanted, wanted)).fetchall()}
+
+
+def load_srri_context(conn, isins=None) -> dict:
+    """{'profiles': {isin: latest profile}, 'kid_format': {isin: stored fund_master.kid_format}} (the stored format is the fallback for a pass
+    whose record lacks it, R-4): two read-only bulk queries."""
+    wanted = sorted({str(i) for i in isins}) if isins is not None else None
+    kid = {r[0]: r[1] for r in conn.execute(_Q_KID_FORMAT, (wanted, wanted)).fetchall()}
+    return {"profiles": _profiles(conn, wanted), "kid_format": kid}
+
 
 def load_fx_context(conn, isins=None) -> dict:
     """{'profiles': {isin: {as_of, currency, parser_version}}, 'currency': {isin: measured edition + as_of}}: two read-only bulk queries (all ISINs when
     `isins` is None). The own class-table names are read per ISIN by the caller (p1_factsheet_sync.factsheet_hedge_evidence), only for a fund whose
     Hedging_Policy this pass evidences."""
     wanted = sorted({str(i) for i in isins}) if isins is not None else None
-    profiles = {r[0]: {"as_of": r[1], "currency": r[2], "parser_version": r[3]} for r in conn.execute(_Q_PROFILE, (wanted, wanted)).fetchall()}
+    profiles = _profiles(conn, wanted)
     currency = {}
     for isin, eds in load_editions(conn, "currency", wanted, n=1).items():          # the framework's edition reader (FND-0482)
         m = ms.measure_edition(eds[0]["rows"], CURRENCY_SPEC)

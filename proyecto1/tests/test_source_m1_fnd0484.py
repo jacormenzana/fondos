@@ -149,7 +149,7 @@ def test_the_pipeline_reads_each_switch_by_its_literal_name():
     change would select the cycle end-to-end tests); this keeps the literals equal to source_m1's constants."""
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
-    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH):
+    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH):
         assert text.count(f'getattr(_cfg_m1, "{sw}", False)') == 2, sw
     assert "getattr(_cfg_m1, _m1." not in text
 
@@ -191,3 +191,54 @@ def test_cq_m1_divergence_and_convergence():
     assert cq("Investment Grade", "name", cq_ed(5, 95, data_as_of=date(2025, 1, 1))).reason == "distance_abstains"
     assert cq("Investment Grade", "name", None).reason == "no_secondary"
     assert dv.emitted([j], {m1.CQ_SWITCH: False}) == ([], [])
+
+
+# ── slice 3: SRRI (FACTSHEET_M1_SRRI_ENABLED, ships OFF) ─────────────────────────────────────────────────────────────────────────────────────
+SPROF = {"as_of": AS_OF, "risk_level": 4, "parser_version": "fmdb_fields 2"}
+
+
+def srri(final=4, extracted=4, status="MATCH", kid="PRIIPS_KID", profile=SPROF):
+    return m1.srri_judgement("LU0000000001", final=final, extracted=extracted, validation_status=status, kid_format=kid, profile=profile)
+
+
+def test_srri_ships_off_dormant_info_exact():
+    assert cfg.FACTSHEET_M1_SRRI_ENABLED is False
+    p = sp.policy("SRRI")
+    assert p.m1_status == f"dormant:{m1.SRRI_SWITCH}" and p.divergence_code == "SRRI_SRC_DIVERGENCE" and p.materiality == "exact"
+    assert p.m2_status == "forbidden" and p.divergence_level == "INFO"
+    assert not sp.m1_may_emit("SRRI") and sp.m1_may_emit("SRRI", {m1.SRRI_SWITCH: True})
+
+
+@pytest.mark.parametrize("status, extracted, state", [
+    ("MATCH", 4, sp.EVIDENCED), ("TEXT_ONLY", 4, sp.EVIDENCED), ("VISUAL_ONLY", "4", sp.EVIDENCED),
+    ("CONFLICT", 4, sp.INDETERMINATE),                       # visual and textual readings disagree: never judged
+    ("MATCH", 5, sp.UNREPRODUCED),                           # the final value is not this pass's extraction
+    (None, 4, sp.UNREPRODUCED), ("NOT_AVAILABLE", None, sp.NOT_DISCOVERED),
+])
+def test_srri_state_is_this_pass_extraction(status, extracted, state):
+    assert m1.srri_state(4 if state != sp.NOT_DISCOVERED else None, extracted, status) == state
+
+
+def test_srri_diverges_by_one_step_on_the_same_scale_and_converges_when_equal():
+    out = srri(final=5)
+    assert out.outcome == dv.SKIPPED                           # 5 is not the extraction (4): unreproduced
+    out = srri(final=5, extracted=5)
+    assert out.outcome == dv.DIVERGED and out.distance == 1.0 and out.secondary_value == 4
+    code, level, _, msg = dv.dq_issue(out)
+    assert (code, level) == ("SRRI_SRC_DIVERGENCE", "INFO") and dv.parse_record(msg)["primary"] == 5
+    assert srri().outcome == dv.CONVERGED and dv.log_row(srri())[3].startswith("[SRRI_SRC_CONVERGED]")
+
+
+def test_srri_abstains_off_the_factsheet_scale_without_a_profile_and_on_conflict():
+    assert srri(final=6, extracted=6, kid="UCITS_KIID").reason == "distance_abstains"     # a UCITS SRRI is another scale than the factsheet's SRI
+    assert srri(final=6, extracted=6, kid=None).reason == "distance_abstains"
+    assert srri(final=6, extracted=6, profile=None).reason == "no_secondary"
+    assert srri(final=6, extracted=6, profile={**SPROF, "risk_level": None}).reason == "no_secondary"
+    assert srri(final=6, extracted=6, status="CONFLICT").reason == "primary_indeterminate"
+
+
+def test_srri_emits_only_with_its_switch():
+    out = srri(final=6, extracted=6)
+    assert dv.emitted([out]) == ([], [])
+    issues, logs = dv.emitted([out], {m1.SRRI_SWITCH: True})
+    assert [i[0] for i in issues] == ["SRRI_SRC_DIVERGENCE"] and len(logs) == 1

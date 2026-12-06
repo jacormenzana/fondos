@@ -105,6 +105,7 @@ def main(argv=None) -> int:
             print(f"  {j.isin}: distance {d:.2f}; primary {j.primary_value!r} vs factsheet {j.secondary_value!r} (as_of {j.as_of})")
         print()
     _credit(args.sample)
+    _srri(args.sample)
     return RC_OK
 
 
@@ -141,6 +142,45 @@ def _credit(sample: int) -> None:
         print(line)
     for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
         print(f"  {j.isin}: {d:.0f} step(s); primary {j.primary_value!r} ({j.primary_source}) vs factsheet reading {j.secondary_value!r} (as_of {j.as_of})")
+    print()
+
+
+
+def _srri(sample: int) -> None:
+    """SRRI: every universe fund's stored extraction (bronze KIID metadata: SRRI, SRRI_Validation_Status, the pass's proxy) against its latest
+    factsheet profile risk_level, judged by source_m1.srri_judgement (PRIIPs KID only, CONFLICT abstains)."""
+    from shared.db import get_connection
+    from shared import source_policy as sp
+    from shared.factsheet_evidence import calibrate as cal
+    from shared.factsheet_evidence import divergence as dv
+    from proyecto1.core import source_m1 as m1
+    conn = get_connection()
+    try:
+        ctx = m1.load_srri_context(conn)
+        rows = conn.execute("SELECT m.isin, m.srri, k.srri, k.srri_validation_status FROM silver.fund_master m "
+                            "LEFT JOIN bronze.fund_kiid_metadata k ON k.isin = m.isin AND k.kiid_class = 1 WHERE m.in_current_universe = 1 "
+                            "ORDER BY m.isin").fetchall()
+        conn.rollback()
+    finally:
+        conn.close()
+    counts: dict = {}
+    dists, bad = [], []
+    for isin, final, extracted, status in rows:
+        j = m1.srri_judgement(isin, final=final, extracted=extracted, validation_status=status, kid_format=ctx["kid_format"].get(isin),
+                              profile=ctx["profiles"].get(isin))
+        k = j.outcome if j.outcome != dv.SKIPPED else j.reason
+        counts[k] = counts.get(k, 0) + 1
+        if j.distance is not None:
+            dists.append(j.distance)
+            if j.distance:
+                bad.append((j.distance, j))
+    print(f"## SRRI (materiality in the registry: {sp.policy('SRRI').materiality})")
+    print("outcomes / skip reasons: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
+    for line in cal.render("SRRI", cal.distribution(dists), cal.propose_exact(dists), note="SRI steps, PRIIPs KID only"):
+        print(line)
+    print(f"divergent by 2+ steps: {sum(1 for d, _ in bad if d >= 2)}")
+    for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
+        print(f"  {j.isin}: {d:.0f} step(s); KID {j.primary_value} vs factsheet {j.secondary_value} (as_of {j.as_of})")
     print()
 
 

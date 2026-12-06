@@ -113,6 +113,7 @@ decisión del propietario (§6). `UNDECIDED`: el propietario aún no lo ha decid
 | `FCY_SRC_DIVERGENCE` | INFO | `Fund_Currency` | construido (FND-0484, `proyecto1/core/source_m1.py`), tras `FACTSHEET_M1_FX_ENABLED` (ON desde 2026-12-06, orden del propietario); materialidad `exact` (calibrada: 5 de 2.937, `doc/audit/SOURCE_M1_FND-0484.md`) |
 | `HDG_SRC_DIVERGENCE` | INFO | `Hedging_Policy` | construido, mismo interruptor; materialidad `exact` sobre la marca de cobertura de la propia clase presente (calibrada: 14 de 195) |
 | `ACY_SRC_DIVERGENCE` | INFO | `Asset_Currency` | construido, mismo interruptor; materialidad **sin calibrar** (no emite): el primario del nombre devuelve la divisa de la clase (registro de FND-0484) |
+| `SRRI_SRC_DIVERGENCE` | INFO | `SRRI` | construido (FND-0484), tras `FACTSHEET_M1_SRRI_ENABLED` (OFF); materialidad `exact` en pasos del SRI, solo con un KID PRIIPs (la ficha imprime el SRI; un SRRI UCITS es otra escala) y con el SRRI extraído en el pase (CONFLICT se abstiene); medido: unas 105 de 2.626 |
 
 - Las demás políticas de §7 no tienen código todavía: se añadirá cuando exista su emisor (FND-0484), nunca antes. Un código construido con la
   materialidad sin calibrar (`planned:`) no emite aunque su interruptor esté ON (`source_policy.m1_may_emit`).
@@ -233,7 +234,7 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 | `Fund_Nature` | DECLARED | KIID, nombre, benchmark KIID | Morningstar, P2 realizado, ficha | — | — | planned:FND-0484 | forbidden | — | — | `fund_nature` |
 | `Benchmark_Asset_Class` | EFFECTIVE | benchmark KIID | Morningstar | — | — | not_a_defect | forbidden | — | — | — |
 | `Fund_Currency` | DECLARED | KIID, nombre | ficha (`currency`) | — | — | enforced:FACTSHEET_M1_FX_ENABLED | forbidden | `FCY_SRC_DIVERGENCE` | — | `fund_currency` |
-| `SRRI` | DECLARED | KIID | ficha (`risk_level`) | — | — | planned:FND-0484 | forbidden | — | — | `srri` |
+| `SRRI` | DECLARED | KIID | ficha (`risk_level`) | — | — | dormant:FACTSHEET_M1_SRRI_ENABLED | forbidden | `SRRI_SRC_DIVERGENCE` | — | `srri` |
 | `Ongoing_Charge` | DECLARED | KIID | ficha (`ogc_pct`) | — | — | planned:FND-0484 | forbidden | — | — | `ongoing_charge_recurrent` |
 | `One_Off_Fees` | DECLARED | KIID | ficha (condiciones DB: `entry_applied_pct`) | — | — | planned:FND-0484 | forbidden | — | — | `entry_fee_pct`, `exit_fee_pct` |
 | `Investment_Focus` | DECLARED | KIID, nombre | ficha (desgloses) | — | — | planned:FND-0484 | forbidden | — | — | `investment_focus` |
