@@ -1,5 +1,7 @@
 # Handoff: FND-0481 (energy_sensitivity_pct 100x) and FND-0442 (Geography leftovers), after the FND-0479 verdict
 
+> **OBSOLETE (2026-12-06):** decision B taken, FND-0481 delivered, FND-0442 Phase 0 done. Continue from `HANDOFF_FND0482_FND0442.md`.
+
 One page, rewritten in place. Written 2026-12-06, after FND-0479 closed REJECTED, for a fresh session. It replaces `HANDOFF_FND0479.md`, which is obsolete. Paste the block below as the session's first message.
 
 ```
