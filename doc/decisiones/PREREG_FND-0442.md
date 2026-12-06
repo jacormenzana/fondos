@@ -1,0 +1,90 @@
+# PREREG — FND-0442 part (3): false `Global` from the KIID extractor, and the DB factsheet as evidence and as the lowest Geography tier
+
+Pre-registration, written 2026-12-06 BEFORE any sample of this study is drawn and before any document or factsheet PDF of it is read. Plan rev. 5, approved by the owner
+on 2026-12-06 after four review rounds. This page is the single specification. An edit after this commit is listed in section 10 with its reason; results go to the
+decision record `doc/audit/GEO_KIID_GLOBAL_FND-0442.md`, never here.
+
+## 1. Questions (each judged on its own)
+
+| Id | Question | Switch (ships OFF) |
+|---|---|---|
+| Q0 | Does the DB factsheet parser read the geography breakdown exactly as the PDF prints it? | none (read-only check) |
+| Q2a | Does removing benchmark names (and only the dev-justified worldwide phrases) from the KIID Global signals leave every changed fund correctly sourced? | `GEO_KIID_BENCHMARK_GUARD_ENABLED` |
+| Q2b | Can the factsheet breakdown, as the LOWEST tier (only where the result would otherwise be the no-evidence `default`), label a fund without a wrong region? | `GEO_FACTSHEET_TIER_ENABLED` |
+
+Value: data quality and lineage. No selection rule reads Geography (log 3491; FND-0479 REJECTED); Phase 0 re-checks every consumer before anything is built.
+
+## 2. Prior exposure (disclosed)
+
+- FND-0441 samples were read and labelled by the assistant: `doc/audit/geo_ground_truth/` dev 100, holdout 150, kiid-only 80, plus 15 `ALREADY_SEEN`. They are EXCLUDED from every
+  sample of this study and are the calibration set of Q2b (section 6). Their labels are single-rater (section 5 adds an inter-rater check).
+- Aggregates measured 2026-12-06 (no document read):
+  - 1,030 in-universe `Global` funds sourced `kiid`, by the first Global signal: G1 benchmark name 438, G2 bare "de todo el mundo" 243, G3 other worldwide phrase 175, G4 a non-Global route 174;
+  - for G1, the mandate fallback says Global 230, nothing 196, Emerging 12;
+  - factsheet geography: one edition per fund (2,751); latest no older than 120 d on 968 of the kiid-Global funds and 351 of 393 `default`;
+  - 2,080 editions print exactly 10 rows; the total weight exceeds 100 % on 629 and is below 75 % on 130; 113 distinct labels, mostly countries (`Other` 520 funds, `Not available` 381, `European Union` 115, `Global` 9).
+
+## 3. Q0: parser accuracy (Phase 0)
+
+- Tool: `scripts/audit/p1/factsheet_parser_check.py`. Sample: 30 in-universe editions, drawn by the tool and committed BEFORE any PDF is opened; strata = rows printed (10 / fewer) x total weight (<75, 75-100, >100), md5 order.
+- Protocol: open the PDF (`C:\data\fondos\ficha_db\<ISIN>.pdf`), read its Geographic Breakdown table, record EVERY printed row (rank, label as printed, weight) in
+  `doc/audit/factsheet_parser_check/geography_read.csv`; `--stage score` compares with the parsed rows. A row agrees when label text (case and spacing ignored) and weight (±0.01 pp) are equal; a printed row not parsed, or a parsed row not printed, is a disagreement.
+- A PDF on disk whose SHA-256 differs from the stored version is reported and not compared; at least 27 of the 30 must be comparable.
+- **Gate:** row-level agreement at least 98 %. **Branch:** below 98 %, Q2b is FROZEN and deferred to a P1 parser ticket; the package continues with Q2a alone (2a never reads the factsheet).
+
+## 4. Samples of Q2a / Q2b (drawn at the start of Phase 2, after this page)
+
+| Set | Population | Size |
+|---|---|---|
+| dev | G1, G2, G3 (G4 is measured in dev only, never fixed here) | 15 per group (45), plus 15 of G4 for measurement |
+| holdout A | G1-G3 kiid-Global | about 125, at least 20 per group |
+| holdout B | `default` funds with a usable factsheet edition, not Monetario / Alternativo | about 80 |
+
+- Each holdout is drawn with an ordered RESERVE of 100, sealed in the same commit (marker for the freeze: `GEO-KIID-GLOBAL-FROZEN`; the FND-0441 marker `GEO-PATTERNS-FROZEN` does not unlock this study).
+- Before a holdout is opened, the tool runs the frozen code on its ISINs and prints ONLY `n_changed` (funds whose `Geography`, `Development_Status` or `Geography_Source` would change), never a per-fund outcome. It refuses to open while `n_changed < 55` and extends from the reserve, in order, until the floor is met.
+- Exclusions: section 2 sets, the parser sample of Q0, and any fund displayed during this study before the seal.
+
+## 5. Labels
+
+- The approved FND-0441 rules (`GEO_GROUND_TRUTH_FND-0441.md`, "Labelling rules") apply: a currency is not a region; a benchmark or performance objective is not a mandate; developed plus emerging, OECD plus emerging, "domestic and foreign" count as global; "may invest in emerging markets" is not a mandate.
+- **Document first, blind to the factsheet.** The factsheet columns are added afterwards; a disagreement is re-read once and resolved on the document. The factsheet never overrides a stated mandate in a label.
+- "Not stated" forbids a region: a region assigned to a fund whose document states none is a wrong region.
+- **Inter-rater:** before calibration the owner labels 20 sealed dev rows blind; Cohen's kappa against the assistant's labels at least 0.8, else calibration stops and the rules are revisited.
+- **Disputes:** a contested label is ruled by the owner before the next set is opened; the ruling is logged on FND-0442.
+
+## 6. The fixes (frozen at the `GEO-KIID-GLOBAL-FROZEN` commit)
+
+- **2a:** with the switch ON, the benchmark entries of the Global list in `detect_geography_from_kiid` no longer return Global, and the function returns None instead of falling through to later groups; G2/G3 guards only where a dev row shows an error, each cited.
+- **2b:** the factsheet tier on the generic framework (`shared/factsheet_evidence/`, its own ticket; FND-0442 DEPENDS_ON it):
+  - order: structural (Monetario / Alternativo, and every source other than `default`, unchanged) -> retention (a stored `factsheet` value without a usable edition kept with `GEO_FACTSHEET_RETAINED`; past 12 months `GEO_FACTSHEET_RETAINED_STALE` + alert; never a revert to `default`) -> evidence -> fallthrough;
+  - every share is on the TOTAL printed weight; no label at all, Global included, unless the mapped share is at least 0.70; an edition with a weight above 100 or a total outside tolerance is unusable;
+  - `min_consecutive_editions = 2`, read statelessly from the last two valid editions in `silver.fund_factsheet_breakdown`; with one edition the tier is shadow evidence and writes nothing;
+  - thresholds T_region and T_em per nature group (equity / mixed / bonds), calibrated on the section-2 labelled funds plus the new dev: the lowest threshold with ZERO false positives, raised to the highest regional share among non-regional funds + 3 pp; a group with fewer than 15 regional cases uses the larger of +3 pp and the Wilson upper bound, or keeps the tier off for that group;
+  - a hysteresis band around each threshold, as the Credit_Quality tier.
+- **Representation (both):** the internal ES tokens and the standard derivation (`_derive_geography_en`, `derive_development_status`, INTER-20 / INTER-10). "Emerging" is `Geography='Global'` + `Development_Status='Emerging'`; no new combination.
+
+## 7. Gates (per switch; each holdout, and the G1 subset of A, separately)
+
+1. Zero wrong named regions or Emerging.
+2. Precision on the funds whose source changes: one-sided 95 % Wilson LOWER bound at least 90 % (the exact binomial bound is reported too). Right means: `default` = no stated mandate; `mandate` = the value is right; `factsheet` = agrees with the document, or the document states nothing and the value is `Global`.
+3. Reported, not gating: precision of the values that stay `kiid`, before and after, per group; full-scale agreement of the final values with the factsheet (disagreements listed, never auto-corrected).
+
+A failure keeps that switch OFF; the other can still ship.
+
+## 8. Exit metric, time box, cost
+
+- Exit metric: the share of in-universe `Global` values backed by evidence (source not `default`, not benchmark-only) at a precision whose Wilson lower bound is at least 90 %, with zero wrong regions. Baseline measured in Phase 0.
+- Time box: 4 sessions for the package (framework included). Overrun: stop and report.
+- Cost log in the decision record: documents read, sessions, defects found, per phase.
+
+## 9. Going live (owner's order only)
+
+- Read-only replay with the writer's COALESCE semantics; one CSV per switch combination (`out/audit/fnd0442_geo/diff_step2a_only.csv`, `diff_step2a_2b.csv`), each with the ISINs whose `Geography` or `Development_Status` changes and the count of remaining no-evidence `default` per nature.
+- The live P1 pass covers exactly the approved combination's ISINs; the live diff must equal its CSV field by field.
+- The changed ISINs get a P2 macro refit (the pending FND-0481 refit, or `run_pipeline --isin <list> --metrics macro --force`).
+- `[CARGA MANUAL]`, one-off: the owner applies the `Geography_Source` CHECK DDL (`factsheet` value) and orders the live pass. Nothing recurs.
+- P#10 (NULL for a no-evidence `default`) stays a separate owner decision: it cannot come through the COALESCE upsert.
+
+## 10. Amendments after this commit
+
+None.
