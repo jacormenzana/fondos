@@ -7,7 +7,7 @@ One page, rewritten in place (working method, outcome packages). Specification: 
 | Phase | State |
 |---|---|
 | 0 — Q0 parser accuracy | **PASS** (below) |
-| 0 — vocabulary / country map, consumer re-test, exit-metric baseline | pending |
+| 0 — vocabulary / country map, consumer re-test, exit-metric baseline | **done** (below) |
 | 1 — `shared/factsheet_evidence/` + Credit port | not started (own ticket first; FND-0442 DEPENDS_ON it) |
 | 2 — Geography pilot (2a guard, 2b tier) | not started |
 
@@ -25,8 +25,26 @@ Findings for the tier design (the parser is faithful; these are properties of wh
 4. **Zero and negative weights** (`0.00`, `-0.00`, `-0.07`): valid rows; the tier ignores weights ≤ 0.
 5. **Non-country labels:** `Other`, `Not available`, `European Union` — unmapped weight except `European Union` (Europe).
 
+## Vocabulary and country map (latest in-universe editions, 2,748 funds, 118 labels)
+
+- No country-to-region map exists in the code: Phase 2 adds it to `classify_utils.py` (R-1), on top of `_GEO_ES_TO_EN`.
+- **ISO-3166 numeric codes** carry 2.8 % of the printed weight: `036` (560 funds), `076` (368), `056` (335), `040` (157), `060` (108), `032` (54), `092` (16), `024`, `068`, `044`, `531`. The same country also prints by name on other funds (`Australia` 23, `Brazil` 19): the map takes both.
+- **`Namibia` is DB's "NA" (not available), not the country:** 167 funds (110 equity; the Nordic fund LU0278528822 prints it at 2.5 %), median weight 2.6 %, 26 at 10 % or more, one at 100 %; it never appears on an edition that prints `Not available` (0 of 167). The map treats it as unmapped.
+- Unmapped weight (`Other`, `Not available`, `Namibia`, `Supranational`, `Global`): about 2.8 % of the total. `European Union` maps to Europe.
+- **Domicile-dominated editions:** Ireland + Luxembourg at least 50 % of the printed total on 94 editions (70 %: 90; 90 %: 76). These are the domicile guard's population.
+
+## Consumers re-tested (2026-12-06)
+
+- Live P3 scorer, builder and gates: no read of `Geography`, `Development_Status` or `Investment_Universe` (log 3491 still holds).
+- P2 macro OLS: both columns choose the VIF-protected regional factors (`macro_sensitivity._GEO_FORCE_KEEP` / `_DEV_STATUS_FORCE_KEEP`), so a changed value moves that fund's betas. The betas reach P3 only through `MACRO_LEGS_*`, permanently OFF (FND-0479). The plan's P2 refit of changed ISINs covers this.
+- Monthly report: displays `Geography`, masking `default` / `wrong_doc` as "not determined". PIT studies (`pit_macro`, `pit_p35a_prep` D6, `pit_p37_snapshot`) read today's value: research only.
+
+## Exit metric baseline
+
+In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-only, G1), default 393, mandate 269, name 136, wrong_doc 4. **Backed by evidence (not `default`, not benchmark-only): 997 of 1,832 = 54.4 %.** The precision side is measured on holdout A in Phase 2 (before and after).
+
 ## Cost log
 
 | Phase | Documents read | Sessions | Defects found |
 |---|---|---|---|
-| 0 — Q0 | 30 factsheet PDFs | 1 (shared with FND-0481) | 0 parser defects; 2 design inputs (ISO codes, domicile guard) |
+| 0 | 30 factsheet PDFs | 1 (shared with FND-0481) | 0 parser defects; 3 design inputs (ISO codes, `Namibia` = NA, domicile guard) |
