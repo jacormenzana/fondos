@@ -627,6 +627,12 @@ FACTSHEET_M1_FEE_ENABLED: bool = True
 # OUTSIDE the declared focus's sectors. Renta Variable only, only when the documentary chain gives the final value. Never writes the focus (M2 forbidden).
 # ON since 2026-12-06 by the owner's order (FND-0484 log 3610) with the materiality at 0.9 (about 18 of 312). Rollback = False.
 FACTSHEET_M1_SECTOR_ENABLED: bool = True
+
+# FND-0484 slice 8: the M1 cross-check of Investment_Focus (IFOC_SRC_DIVERGENCE, INFO) against the factsheet sector breakdown: a fund declared 'Broad'
+# whose largest GICS sector share is above the materiality (0.9, owner ruling log 3610) reads as a sector fund. Renta Variable only. 'Broad' is the
+# no-theme default, judged only under the registered exception EXC-IFOC-BROAD. Never writes the focus (M2 forbidden). Ships OFF; ON = owner order.
+# Rollback = False.
+FACTSHEET_M1_IFOCUS_ENABLED: bool = False
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last

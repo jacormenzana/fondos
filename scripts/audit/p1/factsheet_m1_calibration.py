@@ -110,6 +110,7 @@ def main(argv=None) -> int:
     _nature(args.sample)
     _fee(args.sample)
     _sector(args.sample)
+    _ifocus(args.sample)
     return RC_OK
 
 
@@ -335,6 +336,45 @@ def _sector(sample: int) -> None:
     for line in cal.render("Sector_Focus", cal.distribution(dists), cal.propose_numeric(dists, floor=0.75), note="largest GICS share outside the focus"):
         print(line)
     for t in (0.5, 0.6, 0.75, 0.9):
+        print(f"above {t:.2f}: {cal.rate_above(dists, t)[0]} of {len(dists)}")
+    for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
+        print(f"  {j.isin}: {d:.2f}; {j.primary_value} vs {str(j.secondary_value)[:60]} (as_of {j.as_of})")
+    print()
+
+
+def _ifocus(sample: int) -> None:
+    """Investment_Focus: every universe fund's stored Investment_Focus against its latest sector edition, judged by source_m1.ifocus_judgement ('Broad'
+    through EXC-IFOC-BROAD), with the documentary chain re-run on the stored KIID text and name."""
+    from shared.db import get_connection
+    from shared import source_policy as sp
+    from shared.factsheet_evidence import calibrate as cal
+    from shared.factsheet_evidence import divergence as dv
+    from proyecto1.core import source_m1 as m1
+    conn = get_connection()
+    try:
+        ctx = m1.load_ifocus_context(conn)
+        rows = conn.execute("SELECT m.isin, m.investment_focus, m.fund_nature, m.fund_name, k.raw_kiid_text FROM silver.fund_master m "
+                            "LEFT JOIN bronze.fund_kiid_metadata k ON k.isin = m.isin AND k.kiid_class = 1 "
+                            "WHERE m.in_current_universe = 1 AND m.investment_focus IS NOT NULL ORDER BY m.isin").fetchall()
+        conn.rollback()
+    finally:
+        conn.close()
+    counts: dict = {}
+    dists, bad = [], []
+    for isin, final, nature, name, text in rows:
+        theme, documentary = m1.ifocus_documentary(name, text, nature)
+        j = m1.ifocus_judgement(isin, final=final, documentary=documentary, theme=theme, nature=nature, edition=ctx["sector"].get(isin))
+        k = j.outcome if j.outcome != dv.SKIPPED else j.reason
+        counts[k] = counts.get(k, 0) + 1
+        if j.distance is not None:
+            dists.append(j.distance)
+            if j.distance >= 0.75:
+                bad.append((j.distance, j))
+    print(f"## Investment_Focus (materiality in the registry: {sp.policy('Investment_Focus').materiality})")
+    print("outcomes / skip reasons: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
+    for line in cal.render("Investment_Focus", cal.distribution(dists), cal.propose_numeric(dists, floor=0.9), note="largest GICS share of a Broad fund"):
+        print(line)
+    for t in (0.6, 0.75, 0.9, 0.95):
         print(f"above {t:.2f}: {cal.rate_above(dists, t)[0]} of {len(dists)}")
     for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
         print(f"  {j.isin}: {d:.2f}; {j.primary_value} vs {str(j.secondary_value)[:60]} (as_of {j.as_of})")

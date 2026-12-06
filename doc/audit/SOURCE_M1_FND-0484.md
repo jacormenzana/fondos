@@ -23,7 +23,7 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Fund_Nature` | **ON** (`enforced:FACTSHEET_M1_NATURE_ENABLED`, 2026-12-06) | `NAT_SRC_DIVERGENCE` | contradicting share of known assets above **0.75** (owner, log 3608), RV and RF / Monetario only, the documentary vote only | yes (17 of 2,094 at 0.75; 24 at 0.5) |
 | `One_Off_Fees` (entry fee) | **ON** (`enforced:FACTSHEET_M1_FEE_ENABLED`, 2026-12-06) | `FEE_SRC_DIVERGENCE` | any applied excess over the KID maximum (registry `0`), PRIIPs KID only, the pass's extraction only | yes (1 of 2,157) |
 | `Sector_Focus` | **ON** (`enforced:FACTSHEET_M1_SECTOR_ENABLED`, 2026-12-06) | `SECT_SRC_DIVERGENCE` | largest GICS share outside the focus above **0.9** (owner, log 3610), RV only, the documentary chain only | yes (18 of 312 at 0.9; 23 at 0.75) |
-| `Investment_Focus` | planned:FND-0484 | none yet | measured, **held for the owner's ruling** (see slice 7) | 30 RV `Broad` funds above 0.9 in one sector |
+| `Investment_Focus` | dormant:`FACTSHEET_M1_IFOCUS_ENABLED` (built, OFF) | `IFOC_SRC_DIVERGENCE` | largest GICS share of a `Broad` fund above **0.9** (owner ruling, log 3610), RV only, through `EXC-IFOC-BROAD` | yes (30 of 1,187) |
 | `Class_Access_KID` | planned:FND-0484 | none yet | planned | session 3 |
 | `Geography` | planned:FND-0484 (moved from FND-0482 when that ticket closed, 2026-12-06) | `GEO_SRC_DIVERGENCE` | planned | sessions 2 and 3, after the FND-0442 calibration of its tier |
 
@@ -205,7 +205,7 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 - **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 38 live funds, in one transaction rolled back at the end:
   1 INFO divergence (IE00B3Q8M574) and 27 SOURCE_M1 lines, all parsed by `parse_record`; every fund went through the stored-format fallback.
 
-## Slice 7: Sector_Focus built, switch OFF; Investment_Focus measured and held (2026-12-06, owner's choice of the next check)
+## Slice 7: Sector_Focus built, ON at 0.9 by the owner's order; Investment_Focus measured (2026-12-06, log 3610)
 
 - **Built.** Switch `FACTSHEET_M1_SECTOR_ENABLED` (OFF), code `SECT_SRC_DIVERGENCE` (INFO). It never writes the focus: M2 stays forbidden.
   - The secondary: the GICS shares of the latest sector edition (`source_m1.sector_shares`); the edition abstains when less than half of its printed
@@ -224,6 +224,28 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
   LU1273508926). Judging them needs the owner's ruling (a registered exception for the `Broad` sentinel), so no emitter was built.
 - **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 40 live Sector-focus funds, in one transaction rolled back at the end:
   5 INFO divergences (3 biotech / medtech, 2 industrials-heavy DWS classes) and 31 SOURCE_M1 lines, all parsed by `parse_record`.
+
+## Theme fix and refresh (2026-12-06, owner's order, log 3610)
+
+- **Fix (9d2b9ae, receipt PASS 9,339):** `classify_utils.match_theme_signal`: a name signal inside a longer matching signal yields to it (`tech` inside `biotech` /
+  `medtech`), and the longer signal takes its place in the map order. `detect_theme` and `detect_theme_extended` both use it; `medtech` maps to Healthcare.
+  Measured old vs new over 3,775 names: 20 names move (10 to Biotechnology, 10 to Healthcare), plus 4 ROBOTECH names to Robotics (same Sector_Focus).
+- **Refresh (R-2 step 3):** FORCE_REFRESH and P1 nature-first on the 18 universe funds (RC 0, no ERROR). Theme: Healthcare 10, Biotechnology 8; Sector_Focus:
+  Healthcare & Life Sciences 18 of 18; KIID_Status back to OK. The Sector_Focus calibration after the refresh: 312 judged, **0** above 0.9 (18 before).
+
+## Slice 8: Investment_Focus built, switch OFF (2026-12-06, owner ruling log 3610)
+
+- **Built.** Switch `FACTSHEET_M1_IFOCUS_ENABLED` (OFF), code `IFOC_SRC_DIVERGENCE` (INFO), materiality 0.9. It never writes the focus: M2 stays forbidden.
+  - The secondary: the same GICS shares as Sector_Focus (`sector_shares`, same edition and abstention).
+  - The distance (`ifocus_distance`): the largest GICS share of a fund declared `Broad`; Renta Variable only. `Sector` and `Thematic` abstain (the
+    Sector_Focus check judges them).
+  - The primary state (`ifocus_state`): `Broad` from the no-theme default is a DEFAULT (norm section 5). It is judged only through the registered
+    exception **`EXC-IFOC-BROAD`** (registry and norm section 7, dormant with the switch); the record names it as the primary source.
+- **Calibration:** 1,187 judged (1,157 converged, 30 diverged); above 0.60 / 0.75 / 0.90 / 0.95: 67 / 42 / 30 / 28. The 30 read as sector funds the theme
+  detector misses: Health Care (10, e.g. Wellington Global Healthcare IE00BF2ZVB54), Financials (10, e.g. Fidelity Global Financial Services LU1273508926),
+  Real Estate (4, e.g. Janus Pan-European Property LU0088927925), Materials (5), Information Technology (1).
+- **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 40 live funds, in one rolled-back transaction: 3 INFO divergences (the three
+  named funds) and 12 SOURCE_M1 lines, all parsed by `parse_record`.
 
 ## Contract gap: ruled 2026-12-06
 
@@ -255,8 +277,8 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 
 - Sector_Focus was ruled 2026-12-06 (log 3610): ON at 0.9 (about 18 rows, most of them the biotech / medtech defect, fixed in 9d2b9ae; they converge once refreshed).
 - Fund_Nature (ON at 0.75, about 17 rows) and One_Off_Fees (ON, about 1 row) were ruled 2026-12-06 (log 3608; 0.75 corrects the 0.5 of log 3605).
-- **Ruling needed for Investment_Focus:** may M1 judge the `Broad` sentinel (a default, section 5) against a dominant sector? About 30 INFO rows at 0.9.
-- **Fix to order (classifier, R-2):** the `biotech` / `medtech` substring defect in `detect_theme_extended` (18 funds).
+- **Order needed:** `FACTSHEET_M1_IFOCUS_ENABLED` ON (built at 0.9 under `EXC-IFOC-BROAD`, about 30 INFO rows) once its receipt passes.
+- The `biotech` / `medtech` theme defect was fixed (9d2b9ae) and the 18 funds refreshed (log 3611).
 - Ongoing_Charge was ruled 2026-12-06 (log 3604): ON at 0.10 (about 54 INFO rows).
 - SRRI was ruled 2026-12-06 (log 3593): ON at 2+ steps. A 1-step gap is time-lag noise between monthly editions, so only structural
   discrepancies are emitted, such as the three LU33 classes. No impact on P3 selection. Rollback of either check = its switch back to False, plus its status back to `dormant:` in the registry and section 7, in the same commit.

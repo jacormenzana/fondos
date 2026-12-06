@@ -57,6 +57,8 @@ FEE_SAME_DOCUMENT = "PRIIPS_KID"
 SECTOR_SWITCH = "FACTSHEET_M1_SECTOR_ENABLED"
 SECTOR_MIN_KNOWN_SHARE = 0.50                  # the sector edition must give a GICS sector to at least half of its printed total
 SECTOR_NATURES = frozenset({"Renta Variable"})
+IFOCUS_SWITCH = "FACTSHEET_M1_IFOCUS_ENABLED"
+IFOCUS_EXCEPTION = "EXC-IFOC-BROAD"             # the registered exception that lets M1 judge the no-theme default 'Broad' (owner, log 3610)
 NATURE_MIN_KNOWN_SHARE = 0.50                  # the asset edition must give a class to at least half of its printed total
 FX_ATTRIBUTES = ("Fund_Currency", "Hedging_Policy", "Asset_Currency")
 ACY_MIN_KNOWN_SHARE = 0.50                     # the currency edition must map at least half of its printed total to ISO codes
@@ -438,6 +440,60 @@ def sector_documentary(name: Optional[str], kiid_text: Optional[str], nature: Op
     return documentary_focus((name or "").lower(), kiid_text, nature)[2]
 
 
+# ── slice 8: Investment_Focus (FACTSHEET_M1_IFOCUS_ENABLED, ships OFF; 'Broad' judged under EXC-IFOC-BROAD) ─────────────────────────────────────────
+def ifocus_state(final: Optional[str], documentary: Optional[str], theme: Optional[str]) -> str:
+    """EVIDENCED when the documentary chain gives the final value from a detected theme; DEFAULT for a 'Broad' the chain gives because no theme was
+    detected (norm section 5: a sentinel set by a rule); UNREPRODUCED when the chain does not give the final value."""
+    if not final:
+        return sp.NOT_DISCOVERED
+    if documentary != final:
+        return sp.UNREPRODUCED
+    if final == "Broad" and theme in (None, "Core/General"):
+        return sp.DEFAULT
+    return sp.EVIDENCED
+
+
+def ifocus_distance(nature: Optional[str]):
+    """The largest GICS sector share of a fund declared 'Broad'; abstains (None) off Renta Variable and for 'Sector' / 'Thematic' (the Sector_Focus check
+    judges those)."""
+    def distance(primary, secondary) -> Optional[float]:
+        if nature not in SECTOR_NATURES or primary != "Broad" or not secondary:
+            return None
+        return max(secondary.values(), default=0.0)
+    return distance
+
+
+def ifocus_judgement(isin: str, *, final: Optional[str], documentary: Optional[str], theme: Optional[str], nature: Optional[str],
+                     edition: Optional[dict]):
+    """The Investment_Focus M1 judgement of one fund: this pass's final value against the latest sector edition. A DEFAULT 'Broad' is judged only through
+    EXC-IFOC-BROAD (its record names the exception as the primary source); any other DEFAULT is skipped by dv.judge. Pure."""
+    ed = edition or {}
+    state = ifocus_state(final, documentary, theme)
+    by_exception = state == sp.DEFAULT and final == "Broad"
+    shares = sector_shares(edition)
+    top = max(shares.items(), key=lambda kv: kv[1]) if shares else None
+    printed = ";".join(f"{b}:{w}" for b, w in sorted(shares.items(), key=lambda kv: (-kv[1], kv[0]))) if shares else None   # one record value
+    measure = ifocus_distance(nature)
+    return dv.judge(isin, "Investment_Focus", primary_value=final,
+                    primary_source=f"default ({IFOCUS_EXCEPTION})" if by_exception else "documentary",
+                    primary_state=sp.EVIDENCED if by_exception else state,
+                    secondary_value=printed, distance=lambda primary, _printed: measure(primary, shares),
+                    materiality=sp.materiality_threshold("Investment_Focus"),
+                    as_of=ed.get("data_as_of") or ed.get("as_of"),
+                    rule=f"largest GICS share of a Broad fund, RV only (top {top[0]} {top[1]})" if top else "largest GICS share of a Broad fund, RV only",
+                    extractor_version=None)
+
+
+def ifocus_documentary(name: Optional[str], kiid_text: Optional[str], nature: Optional[str]) -> tuple:
+    """(theme, Investment_Focus) the documentary chain gives for this pass (fund_characterizer.documentary_focus: P#11, the characterizer's own chain)."""
+    try:
+        from core.fund_characterizer import documentary_focus
+    except ImportError:
+        from proyecto1.core.fund_characterizer import documentary_focus
+    theme, focus, _sector = documentary_focus((name or "").lower(), kiid_text, nature)
+    return theme, focus
+
+
 # ── the one bulk reader (claimed as a loader of the FX policies) ────────────────────────────────────────────────────────────────────────────
 _Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version, risk_level, ogc_pct, ogc_date FROM silver.fund_factsheet_profile "
               "WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) ORDER BY isin, as_of DESC")
@@ -479,6 +535,11 @@ def load_sector_context(conn, isins=None) -> dict:
     """{'sector': {isin: latest sector edition}}: one read-only bulk query through the framework's edition reader (FND-0482)."""
     wanted = sorted({str(i) for i in isins}) if isins is not None else None
     return {"sector": {isin: eds[0] for isin, eds in load_editions(conn, "sector", wanted, n=1).items() if eds}}
+
+
+def load_ifocus_context(conn, isins=None) -> dict:
+    """The Investment_Focus context: the same latest sector editions as Sector_Focus (load_sector_context)."""
+    return load_sector_context(conn, isins)
 
 
 def load_ogc_context(conn, isins=None) -> dict:

@@ -154,6 +154,7 @@ _FE_STORE = "shared/factsheet_evidence/store.py::load_editions"   # FND-0482: th
 _FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context", _FE_STORE)
 _SRRI_LOADERS = (f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_srri_m1_context")
 _SECT_LOADERS = (f"{_SM1}::load_sector_context", f"{_PL}::_sector_m1_context")
+_IFOC_LOADERS = (f"{_SM1}::load_ifocus_context", f"{_PL}::_ifocus_m1_context")
 _FEE_LOADERS = (f"{_SM1}::load_fee_context", f"{_PL}::_fee_m1_context")
 _NAT_LOADERS = (f"{_SM1}::load_nature_context", f"{_PL}::_nature_m1_context")
 _OGC_LOADERS = (f"{_SM1}::load_ogc_context", f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_ogc_m1_context")
@@ -265,10 +266,14 @@ POLICIES: tuple = (
         controls=("config:FACTSHEET_M1_FEE_ENABLED",), columns=("entry_fee_pct", "exit_fee_pct")),
     SourcePolicy(
         attribute="Investment_Focus", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
-        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
-        conflict_rule="the characterizer on KIID text and name; the factsheet asset / sector breakdowns are exposure, a cross-check of the declared focus",
-        code_sources=(f"{_FC}::detect_investment_focus",), columns=("investment_focus",)),
+        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_IFOCUS_ENABLED", m2_status="forbidden",
+        divergence_code="IFOC_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.9", derived_attributes=(),   # owner ruling, log 3610
+        conflict_rule="the characterizer on KIID text and name; the factsheet sector breakdown is exposure, a cross-check of the declared focus. "
+                      "M1: the largest GICS share of a fund declared 'Broad' (the no-theme default, judged only through EXC-IFOC-BROAD), Renta Variable only",
+        code_sources=(f"{_FC}::detect_investment_focus", f"{_FC}::documentary_focus", f"{_SM1}::ifocus_judgement", f"{_SM1}::ifocus_distance",
+                      f"{_SM1}::ifocus_state", f"{_SM1}::ifocus_documentary"),
+        feeders=_IFOC_LOADERS + (f"{_PL}::_ifocus_m1_issues", f"{_PL}::run_block"), loaders=_IFOC_LOADERS,
+        controls=("config:FACTSHEET_M1_IFOCUS_ENABLED",), columns=("investment_focus",)),
     SourcePolicy(
         attribute="Sector_Focus", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
         allowed_states=(), source_column=None, m1_status="enforced:FACTSHEET_M1_SECTOR_ENABLED", m2_status="forbidden",
@@ -322,6 +327,15 @@ EXCEPTIONS: tuple = (
         feeders=("proyecto1/harvest/p1_factsheet_sync.py::factsheet_hedge_evidence", f"{_PL}::run_block"),
         loaders=("proyecto1/harvest/p1_factsheet_sync.py::factsheet_hedge_evidence",),
         controls=("config:HEDGING_RETRACTION_ENABLED",)),
+    SourceException(
+        id="EXC-IFOC-BROAD", attribute="Investment_Focus",
+        rule="M1 judges the no-theme default 'Broad' (a DEFAULT, which norm section 5 leaves unjudged) against the factsheet's largest GICS sector share; "
+             "an INFO row only, it never writes the focus",
+        owner_decision="owner ruling 2026-12-06, FND-0484 log 3610 (judge Broad at 0.9; measured: about 30 RV Broad funds above 0.9 in one sector)",
+        status="dormant:FACTSHEET_M1_IFOCUS_ENABLED",
+        code_sources=(f"{_SM1}::ifocus_judgement", f"{_SM1}::ifocus_state"),
+        feeders=_IFOC_LOADERS + (f"{_PL}::_ifocus_m1_issues", f"{_PL}::run_block"), loaders=_IFOC_LOADERS,
+        controls=("config:FACTSHEET_M1_IFOCUS_ENABLED",)),
     SourceException(
         id="EXC-NAT-ARB1", attribute="Fund_Nature",
         rule="a KIID nature vote that no other signal backs yields to two independent signals (name / KIID benchmark / Morningstar asset_class) agreeing on another nature, "

@@ -149,7 +149,8 @@ def test_the_pipeline_reads_each_switch_by_its_literal_name():
     change would select the cycle end-to-end tests); this keeps the literals equal to source_m1's constants."""
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
-    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH, m1.NATURE_SWITCH, m1.FEE_SWITCH, m1.SECTOR_SWITCH):
+    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH, m1.NATURE_SWITCH, m1.FEE_SWITCH, m1.SECTOR_SWITCH,
+               m1.IFOCUS_SWITCH):
         assert text.count(f'getattr(_cfg_m1, "{sw}", False)') == 2, sw
     assert "getattr(_cfg_m1, _m1." not in text
 
@@ -490,3 +491,52 @@ def test_documentary_focus_is_the_characterizer_chain():
     assert detect_theme_documentary("acme global equity fund", None, "Monetario") is None
     theme, focus, sector = documentary_focus("acme global financials fund", None, "Renta Variable")
     assert focus in ("Broad", "Sector", "Thematic") and m1.sector_documentary("ACME GLOBAL FINANCIALS FUND", None, "Renta Variable") == sector
+
+
+# ── slice 8: Investment_Focus (FACTSHEET_M1_IFOCUS_ENABLED, ships OFF; EXC-IFOC-BROAD) ───────────────────────────────────────────────────────────────
+def ifoc(final="Broad", documentary="Broad", theme="Core/General", nature="Renta Variable", edition=BIOTECH_ED):
+    return m1.ifocus_judgement("LU0000000001", final=final, documentary=documentary, theme=theme, nature=nature, edition=edition)
+
+
+def test_ifocus_ships_off_dormant_info_at_nine_tenths():
+    assert cfg.FACTSHEET_M1_IFOCUS_ENABLED is False
+    p = sp.policy("Investment_Focus")
+    assert p.m1_status == f"dormant:{m1.IFOCUS_SWITCH}" and p.divergence_code == "IFOC_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert sp.materiality_threshold("Investment_Focus") == pytest.approx(0.9) and p.m2_status == "forbidden"
+    assert not sp.m1_may_emit("Investment_Focus") and sp.m1_may_emit("Investment_Focus", {m1.IFOCUS_SWITCH: True})
+    assert [e.id for e in sp.active_exceptions("Investment_Focus")] == []
+    assert [e.id for e in sp.active_exceptions("Investment_Focus", {m1.IFOCUS_SWITCH: True})] == [m1.IFOCUS_EXCEPTION]
+
+
+def test_a_broad_fund_dominated_by_one_sector_diverges_through_the_exception():
+    out = ifoc()                                              # a 'Broad' default whose factsheet is all Health Care
+    assert out.outcome == dv.DIVERGED and out.distance == pytest.approx(1.0) and out.primary_source == "default (EXC-IFOC-BROAD)"
+    code, level, _, msg = dv.dq_issue(out)
+    rec = dv.parse_record(msg)
+    assert (code, level) == ("IFOC_SRC_DIVERGENCE", "INFO") and rec["primary"] == "Broad" and rec["secondary"] == "Health Care:1.0"
+    assert ifoc(edition=AI_ED).outcome == dv.CONVERGED        # a broad fund spread over sectors: 0.4 is below 0.9
+    assert ifoc(theme=None).outcome == dv.DIVERGED            # the no-theme default with no theme at all is the same DEFAULT
+
+
+def test_ifocus_abstains_off_equity_for_sector_and_thematic_and_when_unreproduced():
+    assert ifoc(nature="Renta Fija Flexible").reason == "distance_abstains"
+    assert ifoc(final="Sector", documentary="Sector", theme="Biotechnology").reason == "distance_abstains"
+    assert ifoc(final="Thematic", documentary="Thematic", theme="Artificial Intelligence").reason == "distance_abstains"
+    assert ifoc(documentary="Sector").reason == "primary_unreproduced"
+    assert ifoc(edition=None).reason == "no_secondary"
+    assert m1.ifocus_state(None, None, None) == sp.NOT_DISCOVERED
+    assert m1.ifocus_state("Broad", "Broad", "Core/General") == sp.DEFAULT
+    assert m1.ifocus_state("Sector", "Sector", "Biotechnology") == sp.EVIDENCED
+
+
+def test_ifocus_emits_only_with_its_switch():
+    out = ifoc()
+    assert dv.emitted([out]) == ([], [])
+    issues, logs = dv.emitted([out], {m1.IFOCUS_SWITCH: True})
+    assert [i[0] for i in issues] == ["IFOC_SRC_DIVERGENCE"] and len(logs) == 1
+
+
+def test_ifocus_documentary_is_the_characterizer_chain():
+    from core.fund_characterizer import documentary_focus
+    theme, focus, _ = documentary_focus("acme global equity fund", None, "Renta Variable")
+    assert m1.ifocus_documentary("ACME GLOBAL EQUITY FUND", None, "Renta Variable") == (theme, focus) == ("Core/General", "Broad")
