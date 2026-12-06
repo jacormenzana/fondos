@@ -49,7 +49,10 @@ In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-
   `GEO_KIID_BENCHMARK_GUARD_ENABLED` ON, a benchmark entry of the Global list returns None (route `benchmark_guarded`), with no fall-through. OFF: 0 diffs
   against the previous extractor over 3,775 KIID texts.
 - **Groups re-measured at the draw** (PREREG section 10): G1 430, G2 231, G3 187, G4 182 of 1,030 in-universe kiid-Global funds.
-- **Next:** draw and seal the samples, label dev (document first), the owner's blind inter-rater check on 20 sealed dev rows (kappa >= 0.8).
+- **Samples drawn and sealed** (`doc/audit/geo_kiid_global/SAMPLES.md`, sha256 per list): holdout A 125 (G1 64, G2 33, G3 28), reserve A 100, holdout B 80
+  (bonds 49, mixed 17, equity 14), reserve B **72** (the usable `default` population is 152, so the reserve is short of 100), dev 60 (15 per group).
+  Populations after the exclusions (358 ISINs): A 773, B 152, G1 393, G2 208, G3 172, G4 172.
+- **Next:** label dev (document first, blind to the factsheet), then the owner's blind inter-rater check on 20 sealed dev rows (kappa >= 0.8).
 
 ## Cost log
 
