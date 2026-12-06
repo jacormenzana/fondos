@@ -242,9 +242,9 @@ def run_risk(eng: Engine, pdx: dict, W_off: pd.DataFrame, caps=T.CAP_LEVELS, gam
             W = W.reindex(columns=W.columns.union(Wd.columns))
             W.loc[dates] = Wd.reindex(columns=W.columns).to_numpy()
             hits = breaches(W)
-        out[f"d1_cap{cap:.2f}"] = {"oracle": "-", "sign": "-", "channel": "d1", "param": cap, "passes": passes,
+        out[f"d1_cap{cap:.3f}"] = {"oracle": "-", "sign": "-", "channel": "d1", "param": cap, "passes": passes,
                                    "residual_breach_dates": sorted(str(t.date()) for t in hits), **eng.evaluate(W)}
-        log(f"  d1 cap {cap}: passes {passes}, real {out[f'd1_cap{cap:.2f}']['metrics']['real_ann']:.4f}")
+        log(f"  d1 cap {cap}: passes {passes}, real {out[f'd1_cap{cap:.3f}']['metrics']['real_ann']:.4f}")
     return out
 
 

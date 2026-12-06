@@ -249,6 +249,9 @@ ROLLING_PCTILE_HORIZON: str = "rolling_3y"
 # MACRO_LEGS_ACTIVE_FAMILIES act (crisis = HY + VIX legs, inflation = oil + rate legs); a family left out gives 1.0. MACRO_LEGS_SHADOW_ENABLED only records the
 # would-be multiplier in fund_scores.score_detail (passive monitoring; never reads the R6 forward-shadow fields). Both ship OFF: the flips are owner orders
 # after the PIT gate (PASS per family). Rollback = False. The parameters live here, NOT in proyecto3/config/scorer_params.yaml (sha256 frozen for FND-0299).
+# VERDICT 2026-12-06 (owner, Option A; doc/decisiones/RESULT_FND-0479_TRANSMISSION.md): the gate FAILED both families and the transmission study found no
+# channel at the mandate floor, so FND-0479 is REJECTED and every MACRO_LEGS_* switch stays OFF PERMANENTLY. Turning one on needs a NEW pre-registration
+# and new out-of-sample evidence (FND-0299 holdout), never a flip. The only macro channel in production is the regime allocation (REGIME_WEIGHTS).
 MACRO_LEGS_CALIBRATED_ENABLED: bool = False
 MACRO_LEGS_SHADOW_ENABLED: bool = False
 MACRO_LEGS_ACTIVE_FAMILIES: tuple = ("crisis", "inflation")

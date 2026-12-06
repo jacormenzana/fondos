@@ -1,14 +1,24 @@
 # RESULT — FND-0479 macro transmission study (one page, rewritten in place)
 
 Specification: `doc/decisiones/PREREG_FND-0479.md` section 10, entry of 2026-12-06 (T1-T9). Outputs: `out/audit/fnd0479_macro/transmission/` (local).
-State: **S0 and S1 done (2026-12-06). CHECKPOINT 1: owner Go/No-Go pending.** S1 run `out/audit/fnd0479_macro/transmission/20261206_110001` (code bec31ce).
+State: **CLOSED — verdict REJECTED (2026-12-06).** S0 and S1 done; S2-S6 not run (owner: Option C rejected). S1 run `out/audit/fnd0479_macro/transmission/20261206_110001` (code bec31ce); d1 re-check run `20261206_112540` (code dcb2112 + label fix).
 
-## Checkpoint 1 — decision needed
+## Verdict
 
-**No channel meets the T2 floor in any of its 22 configurations.** By T9, FND-0479 closes REJECTED and macro stays for monitoring and reporting, **unless the owner orders otherwise**. One arm was not actually tested: the S1(d1) caps (5/10/15 % scenario loss) were never reached, because the OFF portfolio's worst scenario loss over 263 months is −2.3 % (rates +100 bp), −1.5 % (HY +300 bp) and −0.7 % (oil ±30 %) (`s1_off_scenario_losses.csv`). The grid was frozen without measuring that scale (agent's miss). Options:
-- **A** — accept: close FND-0479 REJECTED citing this page; the live regime-driven allocation stays the macro channel; no S2/S3.
-- **B (agent's recommendation)** — first re-run only d1 with caps calibrated return-free on that distribution (e.g. 1.0 / 1.5 / 2.0 % of the worst scenario; +3 trials; about 10 min), then A unless d1 meets the floor. The closest arm, the continuous penalty d2, improves the adverse drawdown measures by 0.2-0.6 pp but costs 0.30-0.41 pp/yr, so d1 is unlikely to pass.
-- **C** — override T9 and run S2+S3 (Stage M on 1970-2026, the fund panel) anyway: they can only produce candidates for the holdout, since S1 shows no exploitable effect on 2005-2026.
+**No channel meets the T2 floor in any of its 25 configurations (22 in S1, plus 3 recalibrated d1 caps).** Owner decision at CP1 (2026-12-06, log 3538): Option B with automatic fallback to Option A, no S2/S3. The d1 re-check failed, so Option A applies:
+- FND-0479 closes **REJECTED**, citing this page.
+- Every `MACRO_LEGS_*` switch stays **OFF permanently** (`shared/config.py`). Turning one on again needs a new pre-registration and new out-of-sample evidence (FND-0299 holdout), not a flip.
+- The live regime-driven allocation (`REGIME_WEIGHTS`, S0 row 1) stays the **only macro channel** in production. Macro inside a Fund_Nature is for monitoring and reporting only.
+
+**Option B result: d1 re-check with recalibrated caps** (`20261206_112540/s1_configs.csv`). The caps were frozen in PREREG §10 and log 3538 before the run. Δ is measured against OFF.
+
+| Cap on aggregate scenario loss | Δ real pp/yr | Δ adverse CDaR90 pp | Δ worst adverse 12m DD pp | Turnover/yr | Meets T2 |
+|---|---|---|---|---|---|
+| 1.0 % | −0.21 | −0.33 | +0.62 | 4.36 | no |
+| 1.5 % | −0.01 | −0.22 | −0.02 | 3.81 | no |
+| 2.0 % | −0.01 | 0.00 | 0.00 | 3.72 | no |
+
+The tightest cap buys 0.6 pp of 12-month drawdown and loses 0.3 pp of CDaR90. The floor requires 2 pp. A first d1 run (`20261206_111856`) lost its 1.0 % row because the labels collided (`d1_cap{:.2f}` maps 0.010 and 0.015 to the same key). The label was fixed and the check re-run. The ledger counts both runs: 2 + 3 trials.
 
 ## Verdict per hypothesis
 
@@ -32,7 +42,7 @@ The one cell at its floor: the nature-level tilt with the fixed signs under perf
 | b within nature | O1_ii_b | −0.32 | −0.79 | +0.24 | 7.93 | no |
 | c within PIT cluster | O1_ii_c | −0.23 | −0.19 | +1.16 | 7.96 | no |
 | d2 continuous risk penalty | γ 0.10 | −0.30 | +0.33 | +0.52 | 3.97 | no |
-| d1 aggregate cap | 5/10/15 % | 0 | 0 | 0 | 3.68 | not tested (never binding) |
+| d1 aggregate cap | 5/10/15 % (never binding); recalibrated 1.0 % | 0 / −0.21 | 0 / −0.33 | 0 / +0.62 | 3.68 / 4.36 | no (see Verdict) |
 
 Full table: `s1_configs.csv`; cells and MDE: `s1_cells.csv`; Stage M coefficients: `s1_summary.json`.
 
@@ -52,4 +62,5 @@ Full table: `s1_configs.csv`; cells and MDE: `s1_cells.csv`; Stage M coefficient
 Side fact (not this study; FND-0158 / P3-7 AC arm): in the same study the 10 % hysteresis band gave Sharpe 0.682 with 15.8 % monthly turnover, against 0.544 with 29.8 % at band 0. The live flag is OFF, so the live turnover is about 360 %/yr.
 
 ## Checkpoint log
-- 2026-12-06 CP1 reached: no channel kept; d1 not tested (non-binding grid). Owner decision pending (A / B / C above).
+- 2026-12-06 CP1 reached: no channel kept; the d1 caps never bound, so d1 was untested. Options A / B / C were put to the owner.
+- 2026-12-06 Owner: Option B with fallback to A, no S2/S3 (log 3538). The d1 re-check failed the floor, so Option A applies: REJECTED, `MACRO_LEGS_*` permanently OFF, regime allocation is the only macro channel.
