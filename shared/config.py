@@ -607,9 +607,9 @@ FACTSHEET_M1_FX_ENABLED: bool = True
 FACTSHEET_M1_CQ_ENABLED: bool = True
 # FND-0484 slice 3: the M1 cross-check of SRRI (SRRI_SRC_DIVERGENCE, INFO) against the factsheet profile's risk_level. Judged only on a PRIIPs KID (the factsheet prints
 # the PRIIPs SRI; a UCITS KIID's SRRI is another scale: 63 of 78 such pairs differ) and only when this pass extracted the SRRI (status MATCH / TEXT_ONLY /
-# VISUAL_ONLY; CONFLICT abstains); materiality 'exact' (doc/audit/SOURCE_M1_FND-0484.md: about 105 of 2,626, 7 of them by 2+ steps). Ships OFF; ON = owner
-# order. Rollback = False.
-FACTSHEET_M1_SRRI_ENABLED: bool = False
+# VISUAL_ONLY; CONFLICT abstains). ON since 2026-12-06 by the owner's order (FND-0484 log 3593) with the materiality at 2+ SRI steps (about 7 of 2,626; a 1-step
+# gap is time-lag noise between monthly editions). Rollback = False.
+FACTSHEET_M1_SRRI_ENABLED: bool = True
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last

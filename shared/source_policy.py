@@ -228,9 +228,9 @@ POLICIES: tuple = (
         controls=("config:FACTSHEET_M1_FX_ENABLED",), columns=("fund_currency",)),
     SourcePolicy(
         attribute="SRRI", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_SRRI_ENABLED", m2_status="forbidden",
-        divergence_code="SRRI_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="exact", derived_attributes=(),
-        conflict_rule="the KID / KIID risk indicator; srri_nav (P2) never sets it. M1 vs factsheet profile.risk_level in SRI steps, exact, only on a "
+        allowed_states=(), source_column=None, m1_status="enforced:FACTSHEET_M1_SRRI_ENABLED", m2_status="forbidden",
+        divergence_code="SRRI_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="1", derived_attributes=(),   # 2+ steps: owner, log 3593
+        conflict_rule="the KID / KIID risk indicator; srri_nav (P2) never sets it. M1 vs factsheet profile.risk_level in SRI steps, 2+ steps, only on a "
                       "PRIIPs KID (a UCITS SRRI is another scale) and only when this pass extracted the value (CONFLICT abstains)",
         code_sources=("proyecto1/core/srri_text.py::extract_srri", f"{_SM1}::srri_judgement", f"{_SM1}::srri_distance", f"{_SM1}::srri_state"),
         feeders=_SRRI_LOADERS + (f"{_PL}::_srri_m1_issues", f"{_PL}::run_block"), loaders=_SRRI_LOADERS,

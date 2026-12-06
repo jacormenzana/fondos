@@ -18,7 +18,7 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Hedging_Policy` | **ON** (same switch) | `HDG_SRC_DIVERGENCE` | `exact`, present marker only | yes (14 of 195) |
 | `Asset_Currency` | switch ON, silent (no materiality) | `ACY_SRC_DIVERGENCE` | **uncalibrated**: it never emits | blocked by a primary defect (below) |
 | `Credit_Quality` | **ON** (`enforced:FACTSHEET_M1_CQ_ENABLED`, 2026-12-06) | `CQ_SRC_DIVERGENCE` | `exact`, ordinal steps IG < Mixed < High Yield | yes (3 of 92) |
-| `SRRI` | dormant:`FACTSHEET_M1_SRRI_ENABLED` | `SRRI_SRC_DIVERGENCE` | `exact` SRI steps, PRIIPs KID only, the pass's extraction only | yes (105 of 2,626; 7 by 2+ steps) |
+| `SRRI` | **ON** (`enforced:FACTSHEET_M1_SRRI_ENABLED`, 2026-12-06) | `SRRI_SRC_DIVERGENCE` | **2+ SRI steps** (registry `1`), PRIIPs KID only, the pass's extraction only | yes (7 of 2,626 at 2+ steps; 105 at exact) |
 | `Fund_Nature`, `Ongoing_Charge`, `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
 | `Geography` | planned:FND-0484 (moved from FND-0482 when that ticket closed, 2026-12-06) | `GEO_SRC_DIVERGENCE` | planned | sessions 2 and 3, after the FND-0442 calibration of its tier |
 
@@ -166,7 +166,8 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 
 ## Owner actions
 
-- **Optional:** order `FACTSHEET_M1_SRRI_ENABLED` ON (about 105 INFO rows at `exact`). Or ask for the 2-step materiality instead (about 7 rows). Rollback of either check = its switch back to False, plus its status back to `dormant:` in the registry and section 7, in the same commit.
+- **None.** SRRI was ruled 2026-12-06 (log 3593): ON at 2+ steps. A 1-step gap is time-lag noise between monthly editions, so only structural
+  discrepancies are emitted, such as the three LU33 classes. No impact on P3 selection. Rollback of either check = its switch back to False, plus its status back to `dormant:` in the registry and section 7, in the same commit.
 
 ## Cost log
 

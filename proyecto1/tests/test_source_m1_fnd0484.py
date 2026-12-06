@@ -201,10 +201,10 @@ def srri(final=4, extracted=4, status="MATCH", kid="PRIIPS_KID", profile=SPROF):
     return m1.srri_judgement("LU0000000001", final=final, extracted=extracted, validation_status=status, kid_format=kid, profile=profile)
 
 
-def test_srri_ships_off_dormant_info_exact():
-    assert cfg.FACTSHEET_M1_SRRI_ENABLED is False
+def test_srri_is_on_by_owner_order_at_two_steps():
+    assert cfg.FACTSHEET_M1_SRRI_ENABLED is True                              # owner order 2026-12-06, FND-0484 log 3593
     p = sp.policy("SRRI")
-    assert p.m1_status == f"dormant:{m1.SRRI_SWITCH}" and p.divergence_code == "SRRI_SRC_DIVERGENCE" and p.materiality == "exact"
+    assert p.m1_status == f"enforced:{m1.SRRI_SWITCH}" and p.divergence_code == "SRRI_SRC_DIVERGENCE" and sp.materiality_threshold("SRRI") == 1.0
     assert p.m2_status == "forbidden" and p.divergence_level == "INFO"
     assert not sp.m1_may_emit("SRRI") and sp.m1_may_emit("SRRI", {m1.SRRI_SWITCH: True})
 
@@ -219,14 +219,17 @@ def test_srri_state_is_this_pass_extraction(status, extracted, state):
     assert m1.srri_state(4 if state != sp.NOT_DISCOVERED else None, extracted, status) == state
 
 
-def test_srri_diverges_by_one_step_on_the_same_scale_and_converges_when_equal():
+def test_srri_diverges_from_two_steps_and_a_one_step_gap_is_time_lag_noise():
     out = srri(final=5)
     assert out.outcome == dv.SKIPPED                           # 5 is not the extraction (4): unreproduced
-    out = srri(final=5, extracted=5)
-    assert out.outcome == dv.DIVERGED and out.distance == 1.0 and out.secondary_value == 4
+    one = srri(final=5, extracted=5)
+    assert one.outcome == dv.CONVERGED and one.distance == 1.0 and dv.dq_issue(one) is None      # 1 step: no DQ row, a converged history line
+    assert dv.log_row(one)[3].startswith("[SRRI_SRC_CONVERGED]")
+    out = srri(final=6, extracted=6)
+    assert out.outcome == dv.DIVERGED and out.distance == 2.0 and out.secondary_value == 4
     code, level, _, msg = dv.dq_issue(out)
-    assert (code, level) == ("SRRI_SRC_DIVERGENCE", "INFO") and dv.parse_record(msg)["primary"] == 5
-    assert srri().outcome == dv.CONVERGED and dv.log_row(srri())[3].startswith("[SRRI_SRC_CONVERGED]")
+    assert (code, level) == ("SRRI_SRC_DIVERGENCE", "INFO") and dv.parse_record(msg)["primary"] == 6 and dv.parse_record(msg)["materiality"] == 1.0
+    assert srri().outcome == dv.CONVERGED
 
 
 def test_srri_abstains_off_the_factsheet_scale_without_a_profile_and_on_conflict():
