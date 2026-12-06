@@ -267,8 +267,8 @@ POLICIES: tuple = (
         controls=("config:FACTSHEET_M1_FEE_ENABLED",), columns=("entry_fee_pct", "exit_fee_pct")),
     SourcePolicy(
         attribute="Investment_Focus", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_IFOCUS_ENABLED", m2_status="forbidden",
-        divergence_code="IFOC_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.9", derived_attributes=(),   # owner ruling, log 3610
+        allowed_states=(), source_column=None, m1_status="enforced:FACTSHEET_M1_IFOCUS_ENABLED", m2_status="forbidden",
+        divergence_code="IFOC_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.9", derived_attributes=(),   # owner ruling log 3610, ON log 3613
         conflict_rule="the characterizer on KIID text and name; the factsheet sector breakdown is exposure, a cross-check of the declared focus. "
                       "M1: the largest GICS share of a fund declared 'Broad' (the no-theme default, judged only through EXC-IFOC-BROAD), Renta Variable only",
         code_sources=(f"{_FC}::detect_investment_focus", f"{_FC}::documentary_focus", f"{_SM1}::ifocus_judgement", f"{_SM1}::ifocus_distance",
@@ -287,8 +287,8 @@ POLICIES: tuple = (
         controls=("config:FACTSHEET_M1_SECTOR_ENABLED",), columns=("sector_focus",)),
     SourcePolicy(
         attribute="Class_Access_KID", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_ACCESS_ENABLED", m2_status="forbidden",
-        divergence_code="ACC_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.5", derived_attributes=(),
+        allowed_states=(), source_column=None, m1_status="enforced:FACTSHEET_M1_ACCESS_ENABLED", m2_status="forbidden",
+        divergence_code="ACC_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.5", derived_attributes=(),   # owner, log 3613
         conflict_rule="the KID's investor restriction and minimum (FND-0475 S3); the DB terms' min_initial is a different fact (what the distributor "
                       "requires), compared, never merged. M1: the relative gap between the minimum this pass's KID text states and DB's latest "
                       "minimum, same unit only (the restriction has no DB counterpart)",
@@ -337,7 +337,7 @@ EXCEPTIONS: tuple = (
         rule="M1 judges the no-theme default 'Broad' (a DEFAULT, which norm section 5 leaves unjudged) against the factsheet's largest GICS sector share; "
              "an INFO row only, it never writes the focus",
         owner_decision="owner ruling 2026-12-06, FND-0484 log 3610 (judge Broad at 0.9; measured: about 30 RV Broad funds above 0.9 in one sector)",
-        status="dormant:FACTSHEET_M1_IFOCUS_ENABLED",
+        status="enforced:FACTSHEET_M1_IFOCUS_ENABLED",
         code_sources=(f"{_SM1}::ifocus_judgement", f"{_SM1}::ifocus_state"),
         feeders=_IFOC_LOADERS + (f"{_PL}::_ifocus_m1_issues", f"{_PL}::run_block"), loaders=_IFOC_LOADERS,
         controls=("config:FACTSHEET_M1_IFOCUS_ENABLED",)),

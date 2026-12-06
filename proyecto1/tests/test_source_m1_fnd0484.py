@@ -498,10 +498,10 @@ def ifoc(final="Broad", documentary="Broad", theme="Core/General", nature="Renta
     return m1.ifocus_judgement("LU0000000001", final=final, documentary=documentary, theme=theme, nature=nature, edition=edition)
 
 
-def test_ifocus_ships_off_dormant_info_at_nine_tenths():
-    assert cfg.FACTSHEET_M1_IFOCUS_ENABLED is False
+def test_ifocus_is_on_by_owner_order_at_nine_tenths():
+    assert cfg.FACTSHEET_M1_IFOCUS_ENABLED is True                            # owner order 2026-12-06, FND-0484 log 3613
     p = sp.policy("Investment_Focus")
-    assert p.m1_status == f"dormant:{m1.IFOCUS_SWITCH}" and p.divergence_code == "IFOC_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert p.m1_status == f"enforced:{m1.IFOCUS_SWITCH}" and p.divergence_code == "IFOC_SRC_DIVERGENCE" and p.divergence_level == "INFO"
     assert sp.materiality_threshold("Investment_Focus") == pytest.approx(0.9) and p.m2_status == "forbidden"
     assert not sp.m1_may_emit("Investment_Focus") and sp.m1_may_emit("Investment_Focus", {m1.IFOCUS_SWITCH: True})
     assert [e.id for e in sp.active_exceptions("Investment_Focus")] == []
@@ -551,10 +551,10 @@ def acc(text=KID_MIN, terms=None):
     return m1.access_judgement("LU0000000001", kiid_text=text, terms=terms)
 
 
-def test_access_ships_off_dormant_info():
-    assert cfg.FACTSHEET_M1_ACCESS_ENABLED is False
+def test_access_is_on_by_owner_order_at_one_half():
+    assert cfg.FACTSHEET_M1_ACCESS_ENABLED is True                            # owner order 2026-12-06, FND-0484 log 3613
     p = sp.policy("Class_Access_KID")
-    assert p.m1_status == f"dormant:{m1.ACCESS_SWITCH}" and p.divergence_code == "ACC_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert p.m1_status == f"enforced:{m1.ACCESS_SWITCH}" and p.divergence_code == "ACC_SRC_DIVERGENCE" and p.divergence_level == "INFO"
     assert sp.materiality_threshold("Class_Access_KID") == pytest.approx(0.5) and p.m2_status == "forbidden"
     assert not sp.m1_may_emit("Class_Access_KID") and sp.m1_may_emit("Class_Access_KID", {m1.ACCESS_SWITCH: True})
 

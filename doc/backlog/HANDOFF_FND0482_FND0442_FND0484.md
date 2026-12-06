@@ -32,16 +32,14 @@ STATE (verified 2026-12-06; re-verify)
   - replay: COALESCE-faithful, all switch combinations, one CSV text per combination, versus().
 - FND-0484: 10 of 12 policies built (all but Asset_Currency calibration and Geography). Record: doc/audit/SOURCE_M1_FND-0484.md (status table at the top).
   - ON by owner order (2026-12-06): FX trio (FCY, HDG; ACY silent), CQ, SRRI at 2+ steps, OGC at 0.10, NAT at 0.75, FEE (any excess), SECT at 0.9
-    (logs 3586, 3593, 3604, 3608, 3610).
-  - Built, OFF, awaiting the owner's ON order: FACTSHEET_M1_IFOCUS_ENABLED (0.9 by ruling, EXC-IFOC-BROAD, 30 rows; 82be73e),
-    FACTSHEET_M1_ACCESS_ENABLED (0.5 proposed, 8 rows).
+    IFOC at 0.9 (EXC-IFOC-BROAD, 30 rows), ACC at 0.5 (8 rows) (logs 3586, 3593, 3604, 3608, 3610, 3613).
   - Theme fix 9d2b9ae (tech inside biotech / medtech) PASS; the 18 funds refreshed (log 3611); Sector_Focus now 0 rows at 0.9.
   - Divergence history = ingestion_log, step SOURCE_M1, key=value record (divergence.parse_record). No DDL.
 - After the next P1 pass: check the INFO rows per code against the record's calibrated counts and the SOURCE_M1 lines.
 - ACY is blocked by the primary defect logged on FND-0325 (log 3577). Recalibrate it after that fix.
 
 SEQUENCE
-S1 (Refs: FND-0484) remaining: the ON orders above; Geography after the FND-0442 tier calibration; then retire NORM-021 (p1_factsheet_sync.kid_audit)
+S1 (Refs: FND-0484) remaining: Geography after the FND-0442 tier calibration; then retire NORM-021 (p1_factsheet_sync.kid_audit)
    once every pair it counts has a per-fund emitter (risk_level, ogc, entry fee and the KID minimum now do; check mgmt_fee_le_kid_cost, share_type, horizon).
 S2 (Refs: FND-0442) once FND-0482 is CLOSED and backlog_links --for FND-0442 is clean:
    - Phase 2a: the KIID benchmark guard;

@@ -634,15 +634,15 @@ FACTSHEET_M1_SECTOR_ENABLED: bool = True
 
 # FND-0484 slice 8: the M1 cross-check of Investment_Focus (IFOC_SRC_DIVERGENCE, INFO) against the factsheet sector breakdown: a fund declared 'Broad'
 # whose largest GICS sector share is above the materiality (0.9, owner ruling log 3610) reads as a sector fund. Renta Variable only. 'Broad' is the
-# no-theme default, judged only under the registered exception EXC-IFOC-BROAD. Never writes the focus (M2 forbidden). Ships OFF; ON = owner order.
-# Rollback = False.
-FACTSHEET_M1_IFOCUS_ENABLED: bool = False
+# no-theme default, judged only under the registered exception EXC-IFOC-BROAD. Never writes the focus (M2 forbidden).
+# ON since 2026-12-06 by the owner's order (FND-0484 log 3613) at 0.9 (about 30 of 1,187). Rollback = False.
+FACTSHEET_M1_IFOCUS_ENABLED: bool = True
 
 # FND-0484 slice 9: the M1 cross-check of Class_Access_KID (ACC_SRC_DIVERGENCE, INFO): the minimum initial investment this pass's KID text states
 # (kid_access_terms) against DB's latest factsheet minimum (fund_distributor_terms.min_initial), relative gap, same unit only. Two different facts
-# (what the manager sets, what the distributor requires): compared, never merged; never writes a value (M2 forbidden). Ships OFF; ON = owner order.
-# Materiality in the registry (doc/audit/SOURCE_M1_FND-0484.md). Rollback = False.
-FACTSHEET_M1_ACCESS_ENABLED: bool = False
+# (what the manager sets, what the distributor requires): compared, never merged; never writes a value (M2 forbidden).
+# ON since 2026-12-06 by the owner's order (FND-0484 log 3613) at materiality 0.5 (8 of 257). Rollback = False.
+FACTSHEET_M1_ACCESS_ENABLED: bool = True
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last
