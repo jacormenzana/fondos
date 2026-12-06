@@ -94,6 +94,7 @@ POLICY_TESTS = (
     "tests/test_entrypoints_smoke.py",                                                 # every entry point starts and parses its arguments
     "tests/test_sql_explain_sweep_pg.py",                                              # every SQL statement production code executes is valid on Postgres (runs in the PG container)
     "tests/test_fee_state.py::test_the_write_switch_has_exactly_one_name_and_is_on",   # Package H: ONE name for the pair-write switch across code and documents
+    "tests/test_source_policy.py",                                                     # every non-KIID source read is declared (NORMAS_FUENTES_EVIDENCIA.md, FND-0482)
 )
 
 

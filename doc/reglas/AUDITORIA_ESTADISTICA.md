@@ -602,6 +602,10 @@ Cuatro catálogos Python (diccionarios, no YAML — ver §7, hallazgo N), mismo 
   (`silver.fund_factsheet_profile`), solo en clases EUR (P2 mide en EUR, la ficha en la divisa de la clase); viola cuando difieren más de 2 pp **y** un factor 2
   (`tolerances.py`, clase 4: 29 de 2.199 clases EUR). `PLAUSIBILITY` = MAJOR: se lista para revisión, nunca bloquea ni abre incidente. El runner añade la columna
   siempre (`_with_factsheet_volatility`), así que una tabla ausente es un skip `NOT_APPLICABLE` (check `FACTSHEET_VOLATILITY`, opcional), nunca un `MISSING` que dejaría la corrida INCOMPLETE.
+  **Contraste entre fuentes (FND-0482):** una regla que compare una fuente no KIID con el valor primario sigue `NORMAS_FUENTES_EVIDENCIA.md` §4: materialidad
+  calibrada, historia en `control.audit_finding` (`value` = primario, `reference_value` = secundario, `evidence` = fuentes y `as_of`), nunca corrige un valor;
+  su severidad de auditoría es la suya (aquí MAJOR), y la fila DQ de P1 que pueda emitir va siempre a nivel `INFO`. `FACTSHEET_VOL_AGREES` está declarada en
+  `CONTROL_ALLOWLIST` de `tests/test_source_policy.py`.
 
 ---
 

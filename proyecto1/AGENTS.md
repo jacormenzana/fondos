@@ -35,6 +35,10 @@ Each block exposes `classify_fund(name, kiid_text, ...)` and `get_universe_isins
 > nature worse. Explicit-rule natures (Estructurado, Alternativo, Monetario) and the RF Corto/Flexible
 > split are never arbitrated. Any change to a nature rule: measure old-vs-new over the whole universe first.
 
+**Which source may set an attribute** (KIID primary; DB factsheet, Morningstar and P2 realised are secondary; divergences at `INFO`; ARB-1 and the
+`srri_nav` veto are registered exceptions `EXC-NAT-ARB1` / `EXC-NAT-SRRI-NAV`): `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`. A new read of a non-KIID
+source in P1 is declared in `shared/source_policy.py`, or `tests/test_source_policy.py` fails.
+
 ### KIID_Status state machine
 
 | Status | Meaning |

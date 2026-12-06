@@ -1,0 +1,263 @@
+# NORMAS_FUENTES_EVIDENCIA — Jerarquía de fuentes, evidencia documental y divergencias
+
+**Canónico para:** qué fuente puede fijar el valor de un atributo de un fondo, en qué estado de evidencia, y qué produce un desacuerdo entre fuentes.
+**Espejo máquina:** `shared/source_policy.py` (registro por atributo). `tests/test_source_policy.py` mantiene iguales este documento y el registro, y además
+recorre `proyecto1/` y `shared/` para exigir que todo uso en producción de una fuente no KIID esté declarado.
+**Origen:** requisito del propietario (2026-12-06) y plan aprobado de FND-0482 (contrato del marco de evidencia de fichas). Tickets: FND-0482, FND-0483.
+
+---
+
+## §0. Ámbito, rango y lectura obligatoria
+
+**Rango.** D-0 → P#1–P#11 → esta norma → R-1..R-8. `MODELO_SEMANTICO.md` sigue siendo canónico para **qué significa** un valor; esta norma lo es para
+**quién puede fijarlo**. Ninguna de las dos repite a la otra: se citan.
+
+**Lectura obligatoria** antes de tocar: extracción de documentos, clasificación de atributos, reconciliación entre fuentes, controles de calidad (DQ),
+auditorías estadísticas y procesos de gobierno del dato. Un cambio que añada o mueva el uso de una fuente no KIID sigue la lista de §8.
+
+**Fuera de ámbito** (un puntero cada uno):
+- pertenencia al universo (cuarentena por NAV): `AGENTS.md`, "Second bounded P1 ← P2 read";
+- costes (arbitraje PRIIPs / UCITS): `proyecto1/core/cost_arbitration.py` y `AUDITORIA_ESTADISTICA.md`;
+- hechos que el KIID no contiene por naturaleza: las condiciones de comercialización de DB (mínimo de inversión en DB, comisiones aplicadas por DB). Su
+  única fuente es la ficha DB (`silver.fund_distributor_terms`, FND-0475) y P3 los usa tras `P3_CLASS_ACCESS_ENABLED`. No hay jerarquía que aplicar.
+
+---
+
+## §1. Catálogo de fuentes y modos de uso
+
+| Fuente (registro) | Autoridad | Qué describe | Cadencia | Almacén y linaje |
+|---|---|---|---|---|
+| `kiid_text` | **primaria** | el mandato declarado | por versión del KIID | `bronze.fund_kiid_metadata.raw_kiid_text`; el PDF nunca se borra |
+| `fund_name` | primaria (impresa en el mismo documento) | señales del mandato en el nombre oficial | con el catálogo / KIID | `silver.fund_master` (`fund_name`, `official_fund_name`) |
+| `kiid_benchmark` | primaria (impresa en el KIID) | el índice declarado | por versión del KIID | `fund_master.benchmark_declared`; fila `source='KIID'` de `fund_benchmarks` |
+| `factsheet_db` | **secundaria** | la **exposición observada** (cartera, divisas, ratings) y las condiciones de DB | mensual (FMDB) | `silver.fund_factsheet_profile` / `_breakdown` / `_holding`, texto en `bronze.fund_factsheet_text` (una fila por SHA del PDF), estado en `control.factsheet_sources` |
+| `morningstar` | secundaria | la asignación del fondo según Morningstar | con la carga de benchmarks | fila `source='MORNINGSTAR'` de `fund_benchmarks` |
+| `p2_realized` | secundaria (lectura acotada P1 ← P2) | el comportamiento realizado (banda de volatilidad) | cada corrida de P2 | `fund_metrics.srri_nav` |
+| `default`, `regulatory` | **no es evidencia** | un valor puesto por una regla (por naturaleza o por norma regulatoria) | cada pase | la columna `*_source` lo dice |
+
+La ficha de la gestora (`FGES`) no se descarga: solo sirve para validar a mano.
+
+**Semántica del atributo** (`semantics` del registro). `DECLARED`: el atributo describe el mandato declarado, así que el KIID responde mejor.
+`EFFECTIVE`: describe la exposición efectiva, así que una fuente de exposición puede responder mejor y esa diferencia se registra como excepción con
+decisión del propietario (§6). `UNDECIDED`: el propietario aún no lo ha decidido; mientras tanto no hay escritura secundaria.
+
+**Dos modos de uso de una fuente secundaria, desacoplados:**
+- **M1, validación cruzada.** Activo cuando el valor primario está `EVIDENCED`. Compara y, si la diferencia supera la materialidad del atributo, registra una
+  divergencia (§4). **Nunca escribe el atributo.**
+- **M2, clasificación secundaria.** Activo solo en los estados que la política del atributo admite (`allowed_states`) y solo si la fuente es usable (§3).
+  Escribe el valor con su propia fuente en la columna `*_source`.
+
+---
+
+## §2. Estados de evidencia (definición formal de "falta de evidencia")
+
+| Estado | Significado | ¿Se guarda? |
+|---|---|---|
+| `EVIDENCED` | una señal primaria reproduce el valor | sí |
+| `DEFAULT` | el valor lo puso una regla (por naturaleza, por defecto): **no es evidencia** | sí |
+| `INDETERMINATE` | se leyó la fuente primaria y sus señales se contradicen o no dicen nada específico | **no**: es un estado **en memoria** de un pase; antes de persistir se convierte en `default` o en NULL |
+| `NOT_DISCOVERED` | NULL (P#10: "no descubierto") | sí (NULL) |
+| `UNREPRODUCED` | un valor guardado que ninguna señal actual reproduce (reglas antiguas) | sí |
+| `SECONDARY_HELD` | un valor guardado que escribió una fuente secundaria (M2) | sí |
+| `WRONG_DOC` | el documento no es del fondo | sí |
+
+- Un centinela de P#10 (`Global`, `MCY`, `Broad`) es `EVIDENCED` solo si lo produjo una señal; si lo puso una regla es `DEFAULT`.
+- **Regla de construcción:** M2 no actúa nunca en `EVIDENCED` ni en `WRONG_DOC`. Actúa en `UNREPRODUCED` solo donde la política lo lista.
+- **Transición de `SECONDARY_HELD`:** el valor se retiene sin revertir en silencio mientras la fuente primaria no esté `EVIDENCED`. Cuando un KIID aporta
+  evidencia, el valor primario sustituye al secundario en el mismo pase, con su propia fuente; esa sustitución no es una divergencia. M1 corre después en el
+  mismo pase y registra divergencia solo si la edición utilizable de la ficha discrepa del nuevo valor primario.
+
+**Equivalencia exacta con las columnas existentes** (`SOURCE_VALUE_STATE` en el registro; el test la compara con las listas `CHECK` de `db/pg/20_silver.sql`):
+
+| Columna | Literal → estado |
+|---|---|
+| `geography_source` | `kiid`, `name`, `mandate`, `index` → `EVIDENCED`; `default` → `DEFAULT`; `unreproduced` → `UNREPRODUCED`; `wrong_doc` → `WRONG_DOC`; NULL → `NOT_DISCOVERED`. El literal `factsheet` (→ `SECONDARY_HELD`) llegará con la DDL de FND-0442 |
+| `credit_quality_source` | `kiid`, `name` → `EVIDENCED`; `regulatory`, `not_applicable` → `EVIDENCED` (estructural: ninguna secundaria actúa); `default` → `DEFAULT`; `factsheet` → `SECONDARY_HELD`; NULL → `NOT_DISCOVERED` |
+
+---
+
+## §3. Jerarquía y regla general (principios 1 y 2)
+
+1. **La fuente primaria manda.** El KIID/KID, con lo que imprime (texto, nombre oficial, benchmark), es la fuente autorizada de todo atributo que cubre.
+2. **Una fuente secundaria nunca sobrescribe un valor `EVIDENCED`**, salvo una excepción registrada con decisión del propietario (§6, §7).
+3. **Cuándo actúa una secundaria (M2):** solo en un estado admitido por la política del atributo (`DEFAULT`, `NOT_DISCOVERED`, `INDETERMINATE`,
+   `SECONDARY_HELD` para reevaluar su propio valor) y solo si es **usable**. El orden de evaluación es el de la plantilla de FND-0482:
+   validez de la edición → `min_consecutive_editions` → frescura → retención sin reversión silenciosa → umbral con histéresis → si nada aplica, el valor primario.
+4. **Precedencia entre secundarias:** el orden de `secondary_sources` de la política. Actúa la primera candidata usable en un estado admitido.
+5. **Atributo nuevo:** se añade como configuración y calibración sobre el marco de FND-0482, **nunca como una capa nueva a medida**.
+6. **Sin columna `*_source` no hay M2** (§5).
+
+**Geography, escrito explícitamente:**
+- M1 está siempre activo cuando el KIID está `EVIDENCED`: registra `GEO_SRC_DIVERGENCE` si la diferencia supera la materialidad, sin tocar el valor.
+- M2 actúa solo en `NOT_DISCOVERED`, `INDETERMINATE` o `DEFAULT` (hoy 393 fondos `default` en el universo), con `min_consecutive_editions = 2` y un límite de
+  frescura. Con una sola edición es sombra: evidencia que no escribe. La escritura secundaria guarda `geography_source = 'factsheet'`.
+
+---
+
+## §4. Divergencias entre fuentes (principio 3)
+
+**Regla.** Si las dos fuentes aportan valor y difieren más allá de la materialidad del atributo, **se persiste el valor primario** y la divergencia se registra.
+
+**Catálogo cerrado de códigos** (derivado del registro, `DIVERGENCE_CODES`; también en `NORMAS_IMPLEMENTACION.md` §4.13):
+
+| Código | Nivel | Atributo | Estado |
+|---|---|---|---|
+| `CQ_SRC_DIVERGENCE` | INFO | `Credit_Quality` | planificado: lo emite el módulo `divergence` de FND-0482 cuando su materialidad esté calibrada |
+| `GEO_SRC_DIVERGENCE` | INFO | `Geography` | planificado: idem |
+
+- `Hedging_Policy`, `Asset_Currency` y `Fund_Nature` no tienen código todavía: se añadirá cuando exista su emisor, nunca antes.
+- `asset_class` del benchmark: un desacuerdo KIID frente a Morningstar **no es un defecto** (decisión del propietario 2026-09-26); no hay código, las reglas
+  SC-H ponderan ambas señales.
+
+**Nivel `INFO`, nunca `WARN`.** Toda incidencia DQ eleva `Data_Quality_Flag` a su nivel máximo (`DATA_QUALITY_SEVERITY`: `WARN` = 2, `INFO` no tiene rango)
+y `fund_family_builder` usa un `Data_Quality_Flag` `WARN` para arbitrar el `Fund_Nature` de una familia, que llega a los grupos de pares y límites de P3.
+Una divergencia a `WARN` movería la selección por un camino oculto. Pasar un código a `WARN` es una decisión del propietario tras medir el recuento y el
+efecto en el constructor de familias.
+
+**Materialidad.** Mandato declarado no es exposición: un fondo "Europa" con un 10 % en EE. UU. no es un defecto. Cada código tiene un umbral calibrado por
+el módulo `calibrate` de FND-0482. Mientras no esté calibrado, el código está planificado y no se emite.
+
+**Ciclo de vida.**
+- `silver.fund_data_quality_issues` es estado **actual**, reconstruido en cada ciclo (borrado e inserción por ISIN, barrido de filas antiguas): la fila
+  `(isin, código)` dice que la divergencia existe **ahora**. Su mensaje lleva los dos valores, las dos fuentes, el `as_of` de la edición, la regla y la versión
+  del extractor.
+- Una nueva edición divergente reescribe la fila actual. Una edición convergente no deja fila (contrato de la tabla) y escribe una línea
+  `<PREFIJO>_SRC_CONVERGED` en `ingestion_log`.
+- **Historia, sin DDL:** `control.audit_finding` (por corrida de la auditoría estadística: `isin`, `rule_id`, `value` = primario, `reference_value` =
+  secundario, `evidence` = fuentes y `as_of`) con su índice `control.audit_finding_isin`, más la línea por ciclo en `ingestion_log`, que es solo de inserción.
+  "Resuelta" se deriva de esa historia; **nada de la historia se borra**.
+- El informe muestra la fuente junto al valor.
+
+**Acciones automáticas prohibidas:**
+- escribir un valor de la ficha sobre un valor `EVIDENCED` (fuera de una excepción registrada);
+- corregir con SQL a mano (P#7);
+- revertir en silencio un valor `SECONDARY_HELD`;
+- borrar historia de `ingestion_log` o de `control.audit_finding`;
+- usar una divergencia en P3 sin ticket propio y evidencia PIT;
+- derivar `Fund_Nature` de la ficha;
+- una escritura M2 en un atributo sin columna `*_source`.
+
+---
+
+## §5. Trazabilidad (principio 4)
+
+Toda decisión debe poder reconstruirse a partir de seis elementos. Cobertura a 2026-12-06:
+
+| Elemento | `Credit_Quality` | `Geography` | `Hedging_Policy` | `Asset_Currency` | `Fund_Nature` |
+|---|---|---|---|---|---|
+| Fuente usada | `credit_quality_source` | `geography_source` | falta (FND-0483) | falta (FND-0483) | falta (FND-0483) |
+| Evidencia documental | texto KIID / edición de la ficha | texto KIID / nombre / mandato / índice | texto KIID / nombre | texto KIID / nombre | texto KIID / nombre / benchmark |
+| Fecha de la evidencia | KIID: `fund_kiid_metadata`; ficha: `as_of` / `data_as_of` de la edición | KIID | KIID; ficha `as_of` en el log `BL66_HP_RETRACT` | KIID | KIID; `srri_nav` por corrida de P2 |
+| Regla que clasificó | mensaje DQ `CQ_FACTSHEET*` / `ingestion_log` | `ingestion_log` | `BL66_HP_RETRACT` | `ingestion_log` | `NATURE_*` en `ingestion_log` |
+| Confianza | no se guarda (FND-0482) | no se guarda (FND-0482) | no se guarda | no se guarda | `NATURE_LOW_CONFIDENCE` |
+| Divergencias | `CQ_SRC_DIVERGENCE` (planificado, FND-0482) | `GEO_SRC_DIVERGENCE` (planificado, FND-0482) | sin código | sin código | sin código |
+
+Línea base del 2026-12-06 (universo, 2.942 fondos):
+- `geography_source`: `kiid` 1.602, `name` 608, `default` 393, `mandate` 309, `index` 15, `unreproduced` 8, `wrong_doc` 5, NULL 2.
+- `credit_quality_source`: `not_applicable` 2.070, `default` 695, `name` 95, `regulatory` 60, `kiid` 17; hay 5 valores sin fuente.
+
+**Regla operativa sin columna `*_source`:**
+1. El estado de evidencia se calcula **en memoria, en el mismo pase**, reevaluando las señales primarias de ese pase (texto KIID, nombre, benchmark KIID) antes
+   de que actúe ninguna secundaria. Nunca se infiere del valor guardado.
+2. **M2 está prohibido** hasta que exista la columna (FND-0483): la retención y la "no reversión silenciosa" necesitan saber que un valor guardado vino de
+   una secundaria. M1 (solo divergencia) está permitido.
+3. El test lo impone: una política con M2 activo o latente debe nombrar una columna `*_source` que exista en `20_silver.sql`.
+
+**Atributos derivados.** Un atributo calculado a partir de otro hereda el estado de evidencia de su padre (`derived_attributes` del registro). Ejemplo:
+`Investment_Universe` y `Development_Status` dependen de `Geography` (INTER-20, INTER-10); un relleno secundario de `Geography` hace secundarios también a
+sus derivados.
+
+---
+
+## §6. Configuración por atributo (principio 5)
+
+Cada atributo es una `SourcePolicy` en `shared/source_policy.py`, sin tocar el núcleo del marco:
+- `semantics`;
+- `primary`;
+- `secondary_sources` (ordenadas);
+- `allowed_states`;
+- `source_column`;
+- `m1_status` / `m2_status`;
+- `divergence_code` / `divergence_level` / `materiality`;
+- `derived_attributes`;
+- `conflict_rule`;
+- `code_sources`: las funciones **de decisión**, puras, nunca un envoltorio de una consulta SQL; el test lo comprueba;
+- `feeders` / `loaders`: las funciones que leen la fuente y se la pasan a la decisión;
+- `controls`: los interruptores de configuración y las reglas de auditoría de la política.
+
+**Estados:**
+- `enforced`;
+- `enforced:<SWITCH>` (vivo, interruptor ON);
+- `dormant:<SWITCH>` (construido, interruptor OFF);
+- `planned:FND-nnnn`;
+- `forbidden`;
+- `not_a_defect`.
+
+El test comprueba que el interruptor de un estado conmutado está como dice el estado. Cambiar el interruptor sin cambiar el estado en el mismo commit falla.
+
+**Funciones auxiliares:**
+- `secondary_may_act(atributo, estado, fuente_candidata, switches=...)` gobierna **solo** el flujo ordinario de M2. Con el interruptor omitido, un M2
+  conmutado está OFF (falla segura).
+- `active_exceptions(atributo, switches)` devuelve las excepciones vivas. El marco las evalúa aparte de M2 y deja registrado en el log cuál actuó.
+
+**Excepción nueva:** solo con una decisión del propietario (fecha y ticket o log) escrita en §7, en el mismo commit que su entrada `SourceException`.
+
+---
+
+## §7. Tablas de políticas y excepciones (iguales al registro)
+
+**Políticas** (columnas comparadas por el test: semántica, columna de fuente, M1, M2, código):
+
+| Atributo | Semántica | Primaria | Secundarias (orden) | M2 admitido en | Columna de fuente | M1 | M2 | Código de divergencia | Derivados |
+|---|---|---|---|---|---|---|---|---|---|
+| `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | planned:FND-0482 | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — |
+| `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | planned:FND-0482 | planned:FND-0442 | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status |
+| `Hedging_Policy` | DECLARED | KIID, nombre | ficha | — | — | planned:FND-0482 | planned:FND-0483 | — | — |
+| `Asset_Currency` | UNDECIDED | KIID, nombre | ficha | — | — | planned:FND-0482 | planned:FND-0483 | — | — |
+| `Fund_Nature` | DECLARED | KIID, nombre, benchmark KIID | Morningstar, P2 realizado | — | — | planned:FND-0482 | forbidden | — | — |
+| `Benchmark_Asset_Class` | EFFECTIVE | benchmark KIID | Morningstar | — | — | not_a_defect | forbidden | — | — |
+
+**Excepciones registradas** (columnas comparadas por el test: atributo y estado):
+
+| Id | Atributo | Estado | Regla | Decisión del propietario |
+|---|---|---|---|---|
+| `EXC-CQ-PRUDENTIAL` | Credit_Quality | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | la ficha sube a `High Yield` un `Investment Grade` o `Mixed` derivado del nombre (HY_rated ≥ T_hy, con histéresis); un High Yield de nombre o KIID nunca baja | 2026-12-05, FND-0402: `Credit_Quality` = exposición efectiva, prudencial (filtro duro High Yield de Defensiva) |
+| `EXC-HDG-KEEP` | Hedging_Policy | enforced:HEDGING_RETRACTION_ENABLED | la marca de cobertura de la propia clase en la ficha **conserva** un `Hedged` guardado que ninguna señal KIID / nombre / caracterizador reproduce; nunca crea ni cambia un valor | orden del 2026-12-05, FND-0325 (commit 404aad0; logs 3488-3489) |
+| `EXC-NAT-ARB1` | Fund_Nature | enforced | un voto KIID que ninguna otra señal respalda cede ante dos señales independientes (nombre / benchmark KIID / `asset_class` de Morningstar) que coinciden en otra naturaleza, salvo que la volatilidad realizada encaje peor | FND-0288 (ARB-1), medido sobre todo el universo antes de adoptarlo |
+| `EXC-NAT-SRRI-NAV` | Fund_Nature | enforced | P1 lee la banda de volatilidad realizada de P2 (`srri_nav`) para vetar o arbitrar `Fund_Nature`, nunca para derivarla; sin NAV, clasificación solo ex ante | aceptada 2026-07-17 (`AGENTS.md`, excepción acotada P1 ← P2; ámbito de P#6) |
+| `EXC-BM-MORNINGSTAR` | Benchmark_Asset_Class | enforced | con las dos filas de `fund_benchmarks`, prevalece el `asset_class` de Morningstar (salvo que sea NULL) | 2026-09-26 (`MODELO_SEMANTICO.md` §7: las dos etiquetas responden a preguntas distintas) |
+
+---
+
+## §8. Cumplimiento, P3 / PIT y métrica de salida
+
+**Al añadir o mover el uso de una fuente no KIID:**
+1. Leer esta norma y la política del atributo en `shared/source_policy.py`.
+2. Si decide un atributo: añadir la función de decisión a `code_sources` y sus lectores a `feeders` / `loaders`. Si solo ingiere, persiste, audita o informa:
+   añadir una entrada razonada a `INGESTION_ALLOWLIST` de `tests/test_source_policy.py`.
+3. Un interruptor o regla de auditoría de la familia de la ficha va en `controls` o en `CONTROL_ALLOWLIST`.
+4. Si contradice §3, no se registra por cuenta propia: se informa al propietario, y solo una decisión suya crea una excepción.
+5. Un código DQ nuevo o un cambio de nivel: rastrear antes a sus consumidores (`Data_Quality_Flag`, constructor de familias, informe mensual).
+
+**Qué comprueba el test** (`tests/test_source_policy.py`):
+- el escáner: todo uso de una fuente no KIID en `proyecto1/` y `shared/` está declarado. Incluye las constantes SQL de módulo y los llamantes de un
+  `loader`, a un salto;
+- las declaraciones nombran funciones que existen;
+- las funciones de decisión son puras;
+- el estado de cada interruptor;
+- las listas `CHECK` de las columnas `*_source`;
+- el nivel `INFO` y que `INFO` sigue sin rango;
+- la igualdad de este documento con el registro.
+
+**Cláusula P3 / PIT.** El backtest PIT usa los atributos estáticos de hoy en todas las fechas, una anticipación documentada (`pit_inputs.py`). Un relleno
+secundario es exposición observada el mes pasado aplicada a todo el pasado, así que agranda esa anticipación. Un estudio PIT que use un atributo con valores
+M2 debe:
+- informar de la proporción de valores rellenados por la secundaria;
+- correr el marco de sensibilidad con el interruptor OFF;
+- extender esa sensibilidad a todos sus `derived_attributes`, informando aparte del efecto en la elegibilidad de `Investment_Universe`.
+
+Un uso de una divergencia en P3 necesita su propio ticket y evidencia PIT (lección de FND-0479).
+
+**Métrica de salida de esta norma:**
+- 0 usos no declarados de fuentes no KIID (el test del escáner);
+- toda política con M2 activo o latente tiene columna `*_source`.

@@ -4,6 +4,9 @@ description: Statistical distribution audit of every cost attribute in `fund_mas
 ---
 
 # Skill: auditStatisticalDataDistributionCostAttributes
+
+> **Read first for any cross-source comparison:** `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md` §4 (KIID value persists; divergence recorded, never corrected).
+
 **Description:** Statistical distribution audit of every cost attribute in `fund_master` and `fund_cost_schedule` — distributions, cross-component equality, shape moments, robust outliers, structural invariants and plausibility bounds. Detects systemic extraction failures that per-column inspection cannot surface. Produces evidence-gated root-cause fixes, never value patches.
 
 ---

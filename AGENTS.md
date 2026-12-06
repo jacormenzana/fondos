@@ -21,6 +21,7 @@ for their respective domains; this file must not duplicate their content — it 
 | `NORMAS_BATCH.md` | *how to write a `.bat` launcher* | The single criterion for every `.bat`: skeleton, no hard-coded paths/versions, own exit codes 100-199, single instance, standby/codepage restore, `cmd.exe` pitfalls; reference implementation `scripts/launch/lib/common.bat` + `P1P2_runCycle.bat`, template `_template.bat` |
 | `NORMAS_BACKLOG.md` | *how action points are recorded and related* | `gestion.backlog` domains and state machine, the relationship vocabulary (DEPENDS_ON / OVERLAPS / ...), the create/start/close procedure, the Scope Absorption Protocol, link discovery and review (`scripts/gov/backlog/backlog_links.py`), the automatic-incident overlap policy and its calibration gate |
 | `GOBIERNO_CONTROLES.md` | *which controls gate a deployment or a promotion* | The two-pillar control catalogue (`T-*` technical, `D-*` data, `G-*` orchestration: owner, criterion, consequence), the PASS / PASS_WITH_WARNINGS / FAIL / INCOMPLETE states, the CODE_DEPLOY vs PORTFOLIO_PROMOTION decision matrix and the precision policy; machine mirror `shared/governance/controls.py` |
+| `NORMAS_FUENTES_EVIDENCIA.md` | *which source may set a fund attribute* | The source hierarchy (KIID/KID primary, DB factsheet / Morningstar / P2 realised secondary), the formal evidence states ("lack of evidence"), M1 cross-validation vs M2 secondary classification, the divergence policy (level `INFO`, closed code catalogue), traceability, the per-attribute policies and the registered exceptions (`EXC-*`); machine mirror `shared/source_policy.py`, guarded by `tests/test_source_policy.py` (a scanner claims every non-KIID read) |
 
 | Backlog registers | Answers | Canonical for |
 |---|---|---|
@@ -31,6 +32,7 @@ for their respective domains; this file must not duplicate their content — it 
 verify your change against `RESTRICCIONES_ARQUITECTURA.md` (R-1..R-8) and the pre-commit checklist.
 Creating or editing a `.bat`: read `NORMAS_BATCH.md` first and start from `scripts/launch/_template.bat`.
 Opening, starting or closing a backlog ticket: read `NORMAS_BACKLOG.md` (check related tickets first).
+Document extraction, attribute classification, source reconciliation, DQ controls or statistical audits: read `NORMAS_FUENTES_EVIDENCIA.md` first (a new use of a non-KIID source is declared in `shared/source_policy.py`).
 Continuing from a summary, a stored plan or a long idle -- and before any commit, push, live write, launcher or ticket -- run the
 read-only pre-flight first (`python scripts/gov/repo/preflight_check.py --mine <your files>`, skill `preflightCheck`): several sessions share
 this repo, and another one's uncommitted files or long jobs are never yours to touch.

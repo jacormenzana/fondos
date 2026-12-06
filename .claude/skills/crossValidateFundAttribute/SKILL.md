@@ -5,6 +5,8 @@ description: Add or audit a dual-signal (fund name + KIID text) cross-validated 
 
 # Cross-Validate a fund_master Attribute (name + KIID text)
 
+> **Read first:** `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md` (which source may set the attribute, evidence states, divergence at `INFO`); a new non-KIID read is declared in `shared/source_policy.py`.
+
 ## Core Principle
 
 **Investigate real corpus text before writing any pattern.** The retired `Portfolio_Currency` attribute failed (98.7% NULL) because its extraction patterns were literal phrasings guessed in advance, never verified against real KIID text. Every pattern in this procedure must be built FROM observed corpus text, not designed first and tested second.

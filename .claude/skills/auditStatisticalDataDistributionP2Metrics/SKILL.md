@@ -4,6 +4,9 @@ description: Statistical distribution audit of every quantitative metric and ind
 ---
 
 # Skill: auditStatisticalDataDistributionP2Metrics
+
+> **Read first for any cross-source comparison:** `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md` §4 (KIID value persists; divergence recorded, never corrected).
+
 **Description:** Statistical distribution audit of every quantitative metric and indicator in `fund_metrics` and `fund_metric_timeseries` — distributions, cross-series equality, shape moments, robust outliers, structural invariants, and plausibility bounds. Detects systemic calculation and binding failures that per-metric range checks cannot surface. Produces evidence-gated root-cause fixes + forced recompute, never ad-hoc value patches.
 
 ---

@@ -283,6 +283,18 @@ condiciones retenida por el canario, 4 rechazada (demasiados huérfanos o demasi
 
 Pruebas: `proyecto1/tests/test_factsheet_text.py`, `proyecto1/tests/test_factsheet_sync.py` y `test_factsheet_sync_pg.py` (las `*_pg` con `run_pg_tests.py`).
 
+### §4.13 Divergencias entre fuentes (`*_SRC_DIVERGENCE`, FND-0482)
+
+Norma canónica: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md` §4 (catálogo cerrado, derivado de `shared/source_policy.DIVERGENCE_CODES`; el test compara las tres listas).
+Nivel **`INFO`** siempre: `INFO` no tiene rango en `DATA_QUALITY_SEVERITY`, así que una divergencia nunca eleva `Data_Quality_Flag` (que el constructor de
+familias usa para arbitrar `Fund_Nature`). Se persiste el valor primario; la fila de `fund_data_quality_issues` es el estado actual y una edición convergente
+escribe `<PREFIJO>_SRC_CONVERGED` (INFO) en `ingestion_log`.
+
+| Código | Nivel | Cuándo |
+|---|---|---|
+| `CQ_SRC_DIVERGENCE` (planificado, FND-0482) | INFO | El valor primario de `Credit_Quality` y la edición utilizable de la ficha difieren más allá de la materialidad calibrada; mensaje: los dos valores, las dos fuentes, `as_of`, regla, versión del extractor |
+| `GEO_SRC_DIVERGENCE` (planificado, FND-0482) | INFO | Igual para `Geography` (mandato declarado frente a exposición observada, más allá de la materialidad calibrada) |
+
 ## §5. Convenciones de codificación DQ (`check_code`)
 
 Los códigos en `fund_data_quality_issues.check_code` siguen estas convenciones.

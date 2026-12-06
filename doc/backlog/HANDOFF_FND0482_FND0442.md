@@ -6,6 +6,9 @@ One page, rewritten in place. Written 2026-12-06 after Phase 0 of the FND-0442 p
 Continue the FND-0442 package (plan rev. 5, approved 2026-12-06), Phase 1: build the generic DB-factsheet evidence framework (FND-0482) and port the Credit_Quality tier onto it.
 
 READ FIRST (in order)
+- doc/reglas/NORMAS_FUENTES_EVIDENCIA.md   the framework's contract (2026-12-06): evidence states, M1 / M2, divergence at INFO, EXC-*;
+                                           the attribute config IS shared/source_policy.py (secondary_may_act, active_exceptions);
+                                           tests/test_source_policy.py fails on any undeclared non-KIID read
 - doc/decisiones/PREREG_FND-0442.md        the frozen specification (never edited for results)
 - doc/audit/GEO_KIID_GLOBAL_FND-0442.md    the decision record: Phase 0 results and the design inputs
 - the approved plan, sections 4 (Phase 1) and 7 (verification): C:\Users\jacor\.claude\plans\create-plan-binary-hummingbird-of-47a45151-f4ad-402d-b715-d21bb22a91c3.md

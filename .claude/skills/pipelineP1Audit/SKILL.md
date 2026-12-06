@@ -4,6 +4,9 @@ description: Full diagnostic audit of a P1 classification pipeline run — log t
 ---
 
 # Skill: pipelineP1Audit
+
+> **Read first:** `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md` (source hierarchy and evidence states); a fix that reads a non-KIID source is declared in `shared/source_policy.py`.
+
 **Description:** Full diagnostic audit of a P1 classification pipeline run — log triage, DQ issue analysis, process-efficiency pass, benchmark-consistency audit (B1–B7), root-cause fixes, and regression tests. Produces permanent code-level fixes (never symptomatic patches). Also invoked as `pipelineP1Audit`.
 
 ---

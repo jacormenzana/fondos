@@ -292,6 +292,7 @@ High Yield de Defensiva, así que es prudencial. Cada valor lleva su fuente (`Cr
 Una edición solo cuenta si es válida (ningún peso < −10 %, suma impresa 80–110 %) y su peso calificado es ≥ 50 %; sin edición utilizable, un valor
 guardado de la ficha se conserva con DQ WARN `CQ_FACTSHEET_RETAINED` (nunca se revierte en silencio). Los códigos sin leyenda (850, 852, 995,
 997, `Other`) son peso desconocido. Valor cuando IG no se confirma: el de la cadena por naturaleza, con fuente `default`.
+Quién puede fijar el valor y la subida prudencial sobre un valor de nombre (excepción registrada `EXC-CQ-PRUDENTIAL`): `NORMAS_FUENTES_EVIDENCIA.md` §7.
 
 **Alineamiento industrial:**
 - Los valores de `Credit_Quality` (`Investment Grade`, `High Yield`, `Mixed`, `Not Applicable`)
@@ -503,6 +504,7 @@ representativo; un indice de bonos en euros es una divisa, no una region). Un `G
 
 **`Geography_Source` (FND-0441):** registra que señal reproduce el valor guardado: `kiid`, `name`, `mandate`, `index`; `default` = `Global` sin ninguna señal (no es evidencia);
 `unreproduced` = otro valor que ninguna señal reproduce (reglas antiguas, o un `Global` que una señal contradice); `wrong_doc` = el documento no es del fondo.
+Estados de evidencia de cada literal y uso de la ficha DB (M1 divergencia, M2 solo sin evidencia y con dos ediciones): `NORMAS_FUENTES_EVIDENCIA.md` §2-§3.
 
 **Precedencia:** `Geography` gana. Es derivada de señales positivas explícitas en el nombre y
 texto KIID del fondo; `Investment_Universe` puede ser una inferencia por defecto (BL-33).
@@ -551,6 +553,7 @@ invoca):
   un lado (mayoritariamente Morningstar rellenando un hueco KIID) y 252 son conflictos reales no
   nulos, de los cuales 209 son Morningstar `Mixed` frente a una clase única del benchmark KIID y 34
   son `Fixed Income` frente a `Rate` (granularidad). La excepción de arriba afecta a 5 ISINs.
+- Registrada como `EXC-BM-MORNINGSTAR` (desacuerdo = `not_a_defect`, sin código de divergencia): `NORMAS_FUENTES_EVIDENCIA.md` §7.
 
 **Vocabulario centralizado (R-1):** todos los mapas de polos de crédito, geografía y sector
 del benchmark viven en `classify_utils.py` (`BMK_CONSISTENT`, `BMK_TOLERATED`,
