@@ -7904,6 +7904,89 @@ def _cq_months_old(d, today) -> Optional[int]:
     return months_old(d, today)
 
 
+# FND-0482 S1: the tier above as a configuration of the framework's template. Each step reads the case only; `ctx` carries nature and today.
+def _cq_mandate_mixed(case) -> bool:
+    return case.source in ("name", "kiid") and case.value == "Mixed"
+
+
+def _cq_no_threshold(case):
+    """Structural: a nature without a threshold (not_applicable / regulatory natures, a fund whose nature left RF) keeps the S1 pair."""
+    return case.keep if case.params["t_hy"].get(case.ctx["nature"]) is None else None
+
+
+def _cq_hy_mandate(case):
+    """Structural: a name / KIID High Yield mandate is never overridden."""
+    return case.keep if case.source in ("name", "kiid") and case.value == "High Yield" else None
+
+
+def _cq_usable(edition, params) -> bool:
+    return bool(edition) and bool(edition.get("valid")) and edition.get("HY_rated") is not None \
+        and (edition.get("rated_share") or 0.0) >= params["usable_min_rated_share"]
+
+
+def _cq_retention(case, edition, mode):
+    """A stored factsheet value with no usable edition is kept with a DQ WARN (no silent revert); a name / KIID Mixed mandate wins over a retained IG / Mixed."""
+    if _cq_mandate_mixed(case) and case.stored_value != "High Yield":
+        return case.keep
+    why = "no credit edition" if not edition else (f"invalid edition ({edition.get('invalid_reason')})" if not edition.get("valid")
+                                                   else f"rated share {edition.get('rated_share') or 0:.0%} below the floor")
+    age = _cq_months_old(edition.get("data_as_of"), case.ctx["today"]) if edition else None
+    code = CQ_DQ_RETAINED_STALE if age is not None and age > case.params["retained_stale_months"] else CQ_DQ_RETAINED
+    return case.stored_value, "factsheet", (code, "WARN", "WARN", f"Credit_Quality '{case.stored_value}' (factsheet) retained: {why}")
+
+
+def _cq_applied(case, edition, new_value, rule) -> tuple:
+    dq = None if new_value == case.value else (CQ_DQ_APPLIED, "INFERRED", "INFO",
+                                               f"Credit_Quality {case.value}->{new_value} ({rule}; factsheet HY {edition['HY_rated']:.1%} of rated, "
+                                               f"data to {edition.get('data_as_of')})")
+    return new_value, "factsheet", dq
+
+
+def _cq_rule2(case, edition):
+    """Rule 2: HY_rated >= T_hy -> High Yield."""
+    t_hy = case.params["t_hy"][case.ctx["nature"]]
+    return _cq_applied(case, edition, "High Yield", f"rule 2, T_hy {t_hy:.0%}") if edition["HY_rated"] >= t_hy else None
+
+
+def _cq_hysteresis(case, edition):
+    """A stored ('High Yield', 'factsheet') stays while HY_rated >= T_hy - band."""
+    exit_at = case.params["t_hy"][case.ctx["nature"]] - case.params["band"]
+    if case.stored_value == "High Yield" and case.stored_source == "factsheet" and edition["HY_rated"] >= exit_at:
+        return _cq_applied(case, edition, "High Yield", f"hysteresis, exit below {exit_at:.0%}")
+    return None
+
+
+def _cq_rule3_ig(case, edition):
+    """Rule 3: IG when no HY / Mixed mandate AND HY_upper < T_ig AND rated share >= the cap AND data_as_of within the window."""
+    p, hy_up, share = case.params, edition.get("HY_upper"), edition.get("rated_share") or 0.0
+    age = _cq_months_old(edition.get("data_as_of"), case.ctx["today"])
+    if (not _cq_mandate_mixed(case) and hy_up is not None and hy_up < p["t_ig"] and share >= p["ig_min_rated_share"]
+            and age is not None and age <= p["ig_window_months"]):
+        return _cq_applied(case, edition, "Investment Grade", f"rule 3, HY_upper {hy_up:.1%} < {p['t_ig']:.0%}")
+    return None
+
+
+def _cq_rule3_mid(case, edition):
+    """Rule 3 mid-band: T_ig <= HY_rated < T_hy -> Mixed (a name / KIID Mixed keeps its own source)."""
+    t_ig, t_hy = case.params["t_ig"], case.params["t_hy"][case.ctx["nature"]]
+    if t_ig <= edition["HY_rated"] < t_hy:
+        return case.keep if _cq_mandate_mixed(case) else _cq_applied(case, edition, "Mixed", f"rule 3 mid-band {t_ig:.0%}-{t_hy:.0%}")
+    return None
+
+
+_CQ_TIER = None
+
+
+def credit_quality_tier():
+    """The Credit_Quality factsheet tier (FND-0402 S3) as a TierSpec of the framework (built once)."""
+    global _CQ_TIER
+    if _CQ_TIER is None:
+        from shared.factsheet_evidence.tier import TierSpec
+        _CQ_TIER = TierSpec(name="Credit_Quality", secondary_source="factsheet", usable=_cq_usable, structural=(_cq_no_threshold, _cq_hy_mandate),
+                            retention=_cq_retention, rules=(_cq_rule2, _cq_hysteresis, _cq_rule3_ig, _cq_rule3_mid), min_consecutive_editions=1)
+    return _CQ_TIER
+
+
 def resolve_credit_quality_factsheet(value, source, *, nature, edition, stored_value=None, stored_source=None, today=None, params) -> tuple:
     """(Credit_Quality, source, dq) after the factsheet tier, given the S1 pair of this pass (FND-0402 plan v3.2 S3). Pure.
 
@@ -7917,47 +8000,13 @@ def resolve_credit_quality_factsheet(value, source, *, nature, edition, stored_v
       3. rule 2: HY_rated >= T_hy -> High Yield; hysteresis: a stored ('High Yield', 'factsheet') stays while HY_rated >= T_hy - band (short circuit);
       4. rule 3: IG when no HY / Mixed mandate AND HY_upper < T_ig AND rated share >= the cap AND data_as_of within the window; T_ig <= HY_rated < T_hy -> Mixed
          (a name / KIID Mixed keeps its own source);
-      5. otherwise the S1 pair (source 'default' = IG not confirmed)."""
-    t_hy = params["t_hy"].get(nature)
-    if t_hy is None:
-        return value, source, None
-    if source in ("name", "kiid") and value == "High Yield":
-        return value, source, None
-    mandate_mixed = source in ("name", "kiid") and value == "Mixed"
-    usable = bool(edition) and bool(edition.get("valid")) and edition.get("HY_rated") is not None \
-        and (edition.get("rated_share") or 0.0) >= params["usable_min_rated_share"]
-
-    if stored_source == "factsheet" and stored_value and not usable:
-        if mandate_mixed and stored_value != "High Yield":
-            return value, source, None                     # the mandate is a higher layer: it wins over a retained IG / Mixed
-        why = "no credit edition" if not edition else (f"invalid edition ({edition.get('invalid_reason')})" if not edition.get("valid")
-                                                       else f"rated share {edition.get('rated_share') or 0:.0%} below the floor")
-        age = _cq_months_old(edition.get("data_as_of"), today) if edition else None
-        code = CQ_DQ_RETAINED_STALE if age is not None and age > params["retained_stale_months"] else CQ_DQ_RETAINED
-        return stored_value, "factsheet", (code, "WARN", "WARN", f"Credit_Quality '{stored_value}' (factsheet) retained: {why}")
-
-    if not usable:
-        return value, source, None
-    hy, hy_up, share = edition["HY_rated"], edition.get("HY_upper"), edition.get("rated_share") or 0.0
-
-    def applied(new_value, rule):
-        dq = None if new_value == value else (CQ_DQ_APPLIED, "INFERRED", "INFO",
-                                              f"Credit_Quality {value}->{new_value} ({rule}; factsheet HY {hy:.1%} of rated, data to {edition.get('data_as_of')})")
-        return new_value, "factsheet", dq
-
-    if hy >= t_hy:
-        return applied("High Yield", f"rule 2, T_hy {t_hy:.0%}")
-    if stored_value == "High Yield" and stored_source == "factsheet" and hy >= t_hy - params["band"]:
-        return applied("High Yield", f"hysteresis, exit below {t_hy - params['band']:.0%}")
-    age = _cq_months_old(edition.get("data_as_of"), today)
-    if (not mandate_mixed and hy_up is not None and hy_up < params["t_ig"] and share >= params["ig_min_rated_share"]
-            and age is not None and age <= params["ig_window_months"]):
-        return applied("Investment Grade", f"rule 3, HY_upper {hy_up:.1%} < {params['t_ig']:.0%}")
-    if params["t_ig"] <= hy < t_hy:
-        if mandate_mixed:
-            return value, source, None
-        return applied("Mixed", f"rule 3 mid-band {params['t_ig']:.0%}-{t_hy:.0%}")
-    return value, source, None
+      5. otherwise the S1 pair (source 'default' = IG not confirmed).
+    FND-0482: the evaluation order is the framework's tier template (shared/factsheet_evidence/tier.py); this tier is its configuration,
+    credit_quality_tier() (min_consecutive_editions = 1), and the identity replay scripts/audit/p1/credit_quality_port_replay.py proves 0 diffs."""
+    from shared.factsheet_evidence.tier import TierCase, resolve
+    case = TierCase(value, source, editions=(edition,) if edition else (), stored_value=stored_value, stored_source=stored_source, params=params,
+                    ctx={"nature": nature, "today": today})
+    return resolve(credit_quality_tier(), case).triple
 
 
 def derive_liquidity_profile(name_l):

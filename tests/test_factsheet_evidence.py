@@ -224,9 +224,91 @@ def test_render_is_a_markdown_table():
     assert lines[4].count("|") == 13 and "1 of 2 (50 %)" in lines[4]
 
 
+# ── tier template (FND-0482 S1) ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+from shared.factsheet_evidence import tier as tr  # noqa: E402
+
+
+def _toy(n):
+    """A Geography-like toy: 'Europe' when the share >= 0.7, hysteresis down to 0.6 for a stored factsheet value; Monetario is structural."""
+    def no_scope(case):
+        return case.keep if case.ctx.get("nature") == "Monetario" else None
+
+    def threshold(case, e):
+        return ("Europe", "factsheet", ("GEO_FACTSHEET", "INFERRED", "INFO", "x")) if e["share"] >= 0.7 else None
+
+    def band(case, e):
+        held = case.stored_value == "Europe" and case.stored_source == "factsheet"
+        return ("Europe", "factsheet", None) if held and e["share"] >= 0.6 else None
+
+    def retention(case, edition, mode):
+        return case.stored_value, "factsheet", ("GEO_FACTSHEET_RETAINED", "WARN", "WARN", mode)
+
+    return tr.TierSpec(name="toy", secondary_source="factsheet", usable=lambda e, p: e.get("valid", False), structural=(no_scope,),
+                       retention=retention, rules=(threshold, band), min_consecutive_editions=n)
+
+
+def _ted(day, share, valid=True):
+    return {"as_of": date(2026, day, 1), "share": share, "valid": valid}
+
+
+def _tcase(eds, stored=(None, None), nature="Renta Variable"):
+    return tr.TierCase("Global", "default", editions=eds, stored_value=stored[0], stored_source=stored[1], ctx={"nature": nature})
+
+
+def test_tier_n1_writes_on_the_latest_edition_only():
+    r = tr.resolve(_toy(1), _tcase([_ted(10, 0.2), _ted(11, 0.8)]))
+    assert (r.value, r.source, r.evidence, r.step) == ("Europe", "factsheet", tr.WRITE, "rule:threshold")
+
+
+def test_tier_n2_one_edition_is_shadow_evidence_and_writes_nothing():
+    r = tr.resolve(_toy(2), _tcase([_ted(11, 0.8)]))
+    assert r.triple == ("Global", "default", None) and r.evidence == tr.SHADOW and r.shadow[:2] == ("Europe", "factsheet")
+
+
+def test_tier_n2_two_agreeing_editions_write_and_older_editions_are_ignored():
+    r = tr.resolve(_toy(2), _tcase([_ted(9, 0.1, valid=False), _ted(10, 0.75), _ted(11, 0.9)]))
+    assert (r.value, r.evidence) == ("Europe", tr.WRITE)
+
+
+def test_tier_n2_disagreeing_editions_write_nothing_and_a_stored_factsheet_value_is_retained():
+    eds = [_ted(10, 0.2), _ted(11, 0.9)]
+    assert tr.resolve(_toy(2), _tcase(eds)).triple == ("Global", "default", None)
+    r = tr.resolve(_toy(2), _tcase(eds, stored=("Europe", "factsheet")))
+    assert r.step == "retention" and r.value == "Europe" and r.dq[0] == "GEO_FACTSHEET_RETAINED" and r.evidence == tr.DISAGREE
+
+
+def test_tier_an_unusable_or_missing_edition_goes_to_retention_never_a_silent_revert():
+    r = tr.resolve(_toy(2), _tcase([_ted(10, 0.9), _ted(11, 0.9, valid=False)], stored=("Europe", "factsheet")))
+    assert (r.step, r.evidence, r.value) == ("retention", tr.UNUSABLE, "Europe")
+    r = tr.resolve(_toy(1), _tcase([], stored=("Europe", "factsheet")))
+    assert (r.step, r.evidence, r.dq[3]) == ("retention", tr.NONE, tr.NONE)
+    assert tr.resolve(_toy(1), _tcase([], stored=("Europe", "kiid"))).step == "fallthrough"     # not this tier's value: no memory
+
+
+def test_tier_hysteresis_reads_the_stored_pair_and_structural_steps_come_first():
+    held = ("Europe", "factsheet")
+    assert tr.resolve(_toy(1), _tcase([_ted(11, 0.65)], stored=held)).step == "rule:band"
+    assert tr.resolve(_toy(1), _tcase([_ted(11, 0.65)])).step == "rules:none"
+    r = tr.resolve(_toy(1), _tcase([_ted(11, 0.95)], stored=held, nature="Monetario"))
+    assert r.step == "structural:no_scope" and r.evidence is None and r.triple == ("Global", "default", None)
+
+
+def test_tier_spec_refuses_zero_editions():
+    with pytest.raises(ValueError):
+        tr.TierSpec(name="x", secondary_source="factsheet", usable=lambda e, p: True, min_consecutive_editions=0)
+
+
+def test_credit_quality_is_a_configuration_of_the_template():
+    sys.path.insert(0, str(_ROOT / "proyecto1"))
+    from core import classify_utils as cu
+    spec = cu.credit_quality_tier()
+    assert isinstance(spec, tr.TierSpec) and spec.min_consecutive_editions == 1 and spec.secondary_source == "factsheet"
+    assert [f.__name__ for f in spec.rules] == ["_cq_rule2", "_cq_hysteresis", "_cq_rule3_ig", "_cq_rule3_mid"]
+
+
 def test_the_framework_is_pure():
     import ast
-    for name in ("measures", "divergence", "calibrate"):
+    for name in ("measures", "divergence", "calibrate", "tier"):
         tree = ast.parse((_ROOT / "shared" / "factsheet_evidence" / f"{name}.py").read_text(encoding="utf-8"))
         imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         imported |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
