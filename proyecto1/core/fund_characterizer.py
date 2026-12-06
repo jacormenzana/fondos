@@ -231,6 +231,21 @@ def detect_theme_extended(name_l: str) -> Optional[str]:
     return None
 
 
+def detect_theme_documentary(name_l: str, kiid_text: Optional[str], fund_nature: Optional[str]) -> Optional[str]:
+    """The theme from the documentary signals alone: the name, then the KIID text; no theme -> 'Core/General' (not thematic), except for the liquidity
+    natures (None). characterize_fund applies a block's pre-value first; source_m1 (FND-0484) re-derives the focus with this same chain."""
+    theme = detect_theme_extended(name_l or "") or detect_theme_from_kiid(kiid_text)
+    if theme is None and fund_nature not in _LIQUIDITY_NATURES:
+        theme = "Core/General"
+    return theme
+
+
+def documentary_focus(name_l: str, kiid_text: Optional[str], fund_nature: Optional[str]) -> tuple:
+    """(Theme, Investment_Focus, Sector_Focus) from the documentary signals alone, the chain characterize_fund runs when no block pre-value applies."""
+    theme = detect_theme_documentary(name_l, kiid_text, fund_nature)
+    return theme, detect_investment_focus(fund_nature, theme), detect_sector_focus(name_l or "", kiid_text, theme=theme)
+
+
 def detect_theme_from_kiid(kiid_text: Optional[str]) -> Optional[str]:
     """Detecta tema desde texto objetivo del KIID. Segunda capa tras nombre."""
     if not kiid_text:
@@ -880,13 +895,7 @@ def characterize_fund(
     # ── 2. Theme (base para IF y Sector_Focus) ───────────────────
     #    v17: si no hay tema → "Core/General" (no temático confirmado)
     #         NULL queda para "no procesado"
-    detected_theme = (
-        pre.get("Theme")
-        or detect_theme_extended(name_l)
-        or detect_theme_from_kiid(kiid_text)
-    )
-    if detected_theme is None and fund_nature not in _LIQUIDITY_NATURES:
-        detected_theme = "Core/General"
+    detected_theme = pre.get("Theme") or detect_theme_documentary(name_l, kiid_text, fund_nature)
     result["Theme"] = detected_theme
 
     # ── 3. Investment_Universe (v17 — solo geográfico) ───────────

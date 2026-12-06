@@ -26,6 +26,9 @@ documentary vote (resolve_nature_evidence's primary: name-dominant, KIID, name) 
 Slice 6, One_Off_Fees (the entry fee) vs DB's applied entry fee (silver.fund_distributor_terms.entry_applied_pct), behind FACTSHEET_M1_FEE_ENABLED (ships
 OFF): the KID prints a MAXIMUM and DB charges at most that, so only an applied fee ABOVE the maximum contradicts it (one-sided excess in percentage points;
 DB applies 0 % on almost every class). Judged only on a PRIIPs KID and only when this pass extracted the entry fee. The factsheet prints no exit fee.
+Slice 7, Sector_Focus vs the sector breakdown, behind FACTSHEET_M1_SECTOR_ENABLED (ships OFF): the largest share, among the GICS sectors of the edition, of a
+sector OUTSIDE the declared focus's sectors (a dominant foreign sector contradicts the focus; a thematic fund spread over several sectors does not). Renta
+Variable only (a bond fund's sector breakdown is not GICS), and only when the documentary chain (fund_characterizer.documentary_focus) gives the final value.
 """
 from __future__ import annotations
 
@@ -51,6 +54,9 @@ OGC_SAME_DOCUMENT = "PRIIPS_KID"
 NATURE_SWITCH = "FACTSHEET_M1_NATURE_ENABLED"
 FEE_SWITCH = "FACTSHEET_M1_FEE_ENABLED"
 FEE_SAME_DOCUMENT = "PRIIPS_KID"
+SECTOR_SWITCH = "FACTSHEET_M1_SECTOR_ENABLED"
+SECTOR_MIN_KNOWN_SHARE = 0.50                  # the sector edition must give a GICS sector to at least half of its printed total
+SECTOR_NATURES = frozenset({"Renta Variable"})
 NATURE_MIN_KNOWN_SHARE = 0.50                  # the asset edition must give a class to at least half of its printed total
 FX_ATTRIBUTES = ("Fund_Currency", "Hedging_Policy", "Asset_Currency")
 ACY_MIN_KNOWN_SHARE = 0.50                     # the currency edition must map at least half of its printed total to ISO codes
@@ -361,6 +367,77 @@ def fee_judgement(isin: str, *, extracted, kid_format: Optional[str], terms: Opt
                     rule=f"applied entry fee above the KID maximum, pp, PRIIPs KID only ({kid_format or 'unknown format'})", extractor_version=None)
 
 
+# ── slice 7: Sector_Focus (FACTSHEET_M1_SECTOR_ENABLED, ships OFF) ──────────────────────────────────────────────────────────────────
+GICS_SECTORS = frozenset({"Information Technology", "Telecommunications", "Health Care", "Financials", "Energy", "Materials", "Utilities", "Real Estate",
+                          "Consumer Discretionary", "Consumer Staples", "Industrials"})
+SECTOR_FOCUS_GICS = {                          # the GICS sectors each declared focus covers (a sector outside it contradicts the focus)
+    "Technology & Innovation": frozenset({"Information Technology", "Telecommunications"}),
+    "Healthcare & Life Sciences": frozenset({"Health Care"}),
+    "Financial Services": frozenset({"Financials"}),
+    "Energy & Resources": frozenset({"Energy", "Materials"}),
+    "Materials & Mining": frozenset({"Materials"}),
+    "Utilities & Environment": frozenset({"Utilities", "Industrials"}),
+    "Real Assets": frozenset({"Real Estate", "Utilities"}),
+    "Consumer": frozenset({"Consumer Discretionary", "Consumer Staples"}),
+}
+SECTOR_SPEC = ms.EditionSpec(bucket=lambda label: label if label in GICS_SECTORS else "UNKNOWN", min_weight=0.0, sum_min=80.0, sum_max=120.0,
+                             drop_nonpositive=True)
+
+
+def sector_shares(edition: Optional[dict]) -> Optional[dict]:
+    """{GICS sector: share of the GICS-classed total}, rounded to 4 places; None when the edition is missing or invalid, or classes less than
+    SECTOR_MIN_KNOWN_SHARE of its printed total."""
+    if not edition:
+        return None
+    m = ms.measure_edition(edition.get("rows") or (), SECTOR_SPEC)
+    known = sum(w for b, w in m["buckets"].items() if b != "UNKNOWN")
+    if not m["valid"] or m["total"] <= 0 or known <= 0 or known / m["total"] < SECTOR_MIN_KNOWN_SHARE:
+        return None
+    return {b: round(w / known, 4) for b, w in m["buckets"].items() if b != "UNKNOWN"}
+
+
+def sector_state(final: Optional[str], documentary: Optional[str]) -> str:
+    """EVIDENCED when the documentary chain gives the final Sector_Focus; a held or block-set value it does not reproduce is UNREPRODUCED."""
+    if not final:
+        return sp.NOT_DISCOVERED
+    return sp.EVIDENCED if documentary == final else sp.UNREPRODUCED
+
+
+def sector_distance(nature: Optional[str]):
+    """The largest share of a GICS sector outside the declared focus's sectors; abstains (None) off Renta Variable or for a focus without a GICS mapping
+    (Inflation-Linked, Multi-Theme)."""
+    def distance(primary, secondary) -> Optional[float]:
+        covered = SECTOR_FOCUS_GICS.get(primary or "")
+        if nature not in SECTOR_NATURES or covered is None or not secondary:
+            return None
+        return max((w for b, w in secondary.items() if b not in covered), default=0.0)
+    return distance
+
+
+def sector_judgement(isin: str, *, final: Optional[str], documentary: Optional[str], nature: Optional[str], edition: Optional[dict]):
+    """The Sector_Focus M1 judgement of one fund: this pass's final Sector_Focus against the latest sector edition. Pure."""
+    ed = edition or {}
+    shares = sector_shares(edition)
+    top = max(shares.items(), key=lambda kv: kv[1]) if shares else None
+    printed = ";".join(f"{b}:{w}" for b, w in sorted(shares.items(), key=lambda kv: (-kv[1], kv[0]))) if shares else None   # one record value
+    measure = sector_distance(nature)
+    return dv.judge(isin, "Sector_Focus", primary_value=final, primary_source="documentary", primary_state=sector_state(final, documentary),
+                    secondary_value=printed, distance=lambda primary, _printed: measure(primary, shares),
+                    materiality=sp.materiality_threshold("Sector_Focus"),
+                    as_of=ed.get("data_as_of") or ed.get("as_of"),
+                    rule=f"largest GICS share outside the focus, RV only (top {top[0]} {top[1]})" if top else "largest GICS share outside the focus, RV only",
+                    extractor_version=None)
+
+
+def sector_documentary(name: Optional[str], kiid_text: Optional[str], nature: Optional[str]) -> Optional[str]:
+    """The Sector_Focus the documentary chain gives for this pass (fund_characterizer.documentary_focus: P#11, the characterizer's own chain)."""
+    try:
+        from core.fund_characterizer import documentary_focus
+    except ImportError:
+        from proyecto1.core.fund_characterizer import documentary_focus
+    return documentary_focus((name or "").lower(), kiid_text, nature)[2]
+
+
 # ── the one bulk reader (claimed as a loader of the FX policies) ────────────────────────────────────────────────────────────────────────────
 _Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version, risk_level, ogc_pct, ogc_date FROM silver.fund_factsheet_profile "
               "WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) ORDER BY isin, as_of DESC")
@@ -396,6 +473,12 @@ def load_fee_context(conn, isins=None) -> dict:
     terms = {r[0]: {"as_of": r[1], "entry_applied_pct": r[2]} for r in conn.execute(_Q_TERMS, (wanted, wanted)).fetchall()}
     kid = {r[0]: r[1] for r in conn.execute(_Q_KID_FORMAT, (wanted, wanted)).fetchall()}
     return {"terms": terms, "kid_format": kid}
+
+
+def load_sector_context(conn, isins=None) -> dict:
+    """{'sector': {isin: latest sector edition}}: one read-only bulk query through the framework's edition reader (FND-0482)."""
+    wanted = sorted({str(i) for i in isins}) if isins is not None else None
+    return {"sector": {isin: eds[0] for isin, eds in load_editions(conn, "sector", wanted, n=1).items() if eds}}
 
 
 def load_ogc_context(conn, isins=None) -> dict:

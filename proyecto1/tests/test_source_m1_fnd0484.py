@@ -149,7 +149,7 @@ def test_the_pipeline_reads_each_switch_by_its_literal_name():
     change would select the cycle end-to-end tests); this keeps the literals equal to source_m1's constants."""
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
-    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH, m1.NATURE_SWITCH, m1.FEE_SWITCH):
+    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH, m1.NATURE_SWITCH, m1.FEE_SWITCH, m1.SECTOR_SWITCH):
         assert text.count(f'getattr(_cfg_m1, "{sw}", False)') == 2, sw
     assert "getattr(_cfg_m1, _m1." not in text
 
@@ -427,3 +427,66 @@ def test_fee_emits_only_with_its_switch():
     assert dv.emitted([out]) == ([], [])
     issues, logs = dv.emitted([out], {m1.FEE_SWITCH: True})
     assert [i[0] for i in issues] == ["FEE_SRC_DIVERGENCE"] and len(logs) == 1
+
+
+
+# ── slice 7: Sector_Focus (FACTSHEET_M1_SECTOR_ENABLED, ships OFF) ──────────────────────────────────────────────────────────────────────
+def sector_ed(*rows):
+    return {"as_of": AS_OF, "data_as_of": AS_OF, "rows": list(rows)}
+
+
+BIOTECH_ED = sector_ed(("Health Care", 98.0), ("Not available", 2.0))
+TECH_ED = sector_ed(("Information Technology", 70.0), ("Telecommunications", 20.0), ("Consumer Discretionary", 10.0))
+AI_ED = sector_ed(("Information Technology", 40.0), ("Industrials", 30.0), ("Consumer Discretionary", 30.0))
+
+
+def sect(final="Technology & Innovation", documentary="Technology & Innovation", nature="Renta Variable", edition=TECH_ED):
+    return m1.sector_judgement("LU0000000001", final=final, documentary=documentary, nature=nature, edition=edition)
+
+
+def test_sector_ships_off_dormant_info():
+    assert cfg.FACTSHEET_M1_SECTOR_ENABLED is False
+    p = sp.policy("Sector_Focus")
+    assert p.m1_status == f"dormant:{m1.SECTOR_SWITCH}" and p.divergence_code == "SECT_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert sp.materiality_threshold("Sector_Focus") == pytest.approx(0.75) and p.m2_status == "forbidden"
+    assert not sp.m1_may_emit("Sector_Focus") and sp.m1_may_emit("Sector_Focus", {m1.SECTOR_SWITCH: True})
+
+
+def test_sector_shares_keep_only_gics_sectors_and_abstain_on_an_unclassed_edition():
+    assert m1.sector_shares(BIOTECH_ED) == {"Health Care": 1.0}
+    assert m1.sector_shares(sector_ed(("Government", 70.0), ("Financials", 30.0))) is None       # a bond fund: 30 % GICS-classed
+    assert m1.sector_shares(None) is None
+
+
+def test_a_dominant_foreign_sector_diverges_and_a_spread_thematic_fund_does_not():
+    assert sect().outcome == dv.CONVERGED and sect().distance == pytest.approx(0.1)
+    biotech = sect(edition=BIOTECH_ED)                        # a biotech fund labelled Technology & Innovation (the theme-detector defect, log 3609)
+    assert biotech.outcome == dv.DIVERGED and biotech.distance == pytest.approx(1.0)
+    assert sect(edition=AI_ED).outcome == dv.CONVERGED        # an AI fund spread over IT, industrials and consumer: no foreign sector dominates
+    code, level, _, msg = dv.dq_issue(biotech)
+    rec = dv.parse_record(msg)
+    assert (code, level) == ("SECT_SRC_DIVERGENCE", "INFO") and rec["primary"] == "Technology & Innovation" and rec["secondary"] == "Health Care:1.0"
+    assert sect(final="Energy & Resources", documentary="Energy & Resources", edition=sector_ed(("Materials", 60.0), ("Energy", 40.0))).outcome == dv.CONVERGED
+
+
+def test_sector_abstains_off_equity_for_unmapped_focus_and_when_unreproduced():
+    assert sect(nature="Renta Fija Flexible", edition=BIOTECH_ED).reason == "distance_abstains"
+    assert sect(final="Multi-Theme", documentary="Multi-Theme", edition=BIOTECH_ED).reason == "distance_abstains"
+    assert sect(documentary="Healthcare & Life Sciences", edition=BIOTECH_ED).reason == "primary_unreproduced"
+    assert sect(edition=None).reason == "no_secondary"
+    assert m1.sector_state(None, None) == sp.NOT_DISCOVERED
+
+
+def test_sector_emits_only_with_its_switch():
+    out = sect(edition=BIOTECH_ED)
+    assert dv.emitted([out]) == ([], [])
+    issues, logs = dv.emitted([out], {m1.SECTOR_SWITCH: True})
+    assert [i[0] for i in issues] == ["SECT_SRC_DIVERGENCE"] and len(logs) == 1
+
+
+def test_documentary_focus_is_the_characterizer_chain():
+    from core.fund_characterizer import documentary_focus, detect_theme_documentary
+    assert detect_theme_documentary("acme global equity fund", None, "Renta Variable") == "Core/General"
+    assert detect_theme_documentary("acme global equity fund", None, "Monetario") is None
+    theme, focus, sector = documentary_focus("acme global financials fund", None, "Renta Variable")
+    assert focus in ("Broad", "Sector", "Thematic") and m1.sector_documentary("ACME GLOBAL FINANCIALS FUND", None, "Renta Variable") == sector

@@ -153,6 +153,7 @@ _M1FX = "enforced:FACTSHEET_M1_FX_ENABLED"   # FND-0484 slice 1: the FX trio's M
 _FE_STORE = "shared/factsheet_evidence/store.py::load_editions"   # FND-0482: the framework's one edition reader
 _FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context", _FE_STORE)
 _SRRI_LOADERS = (f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_srri_m1_context")
+_SECT_LOADERS = (f"{_SM1}::load_sector_context", f"{_PL}::_sector_m1_context")
 _FEE_LOADERS = (f"{_SM1}::load_fee_context", f"{_PL}::_fee_m1_context")
 _NAT_LOADERS = (f"{_SM1}::load_nature_context", f"{_PL}::_nature_m1_context")
 _OGC_LOADERS = (f"{_SM1}::load_ogc_context", f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_ogc_m1_context")
@@ -270,10 +271,14 @@ POLICIES: tuple = (
         code_sources=(f"{_FC}::detect_investment_focus",), columns=("investment_focus",)),
     SourcePolicy(
         attribute="Sector_Focus", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
-        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
-        conflict_rule="the characterizer, only for Investment_Focus = 'Sector' (NULL otherwise by design); the factsheet sector breakdown is a cross-check",
-        code_sources=(f"{_FC}::detect_sector_focus",), columns=("sector_focus",)),
+        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_SECTOR_ENABLED", m2_status="forbidden",
+        divergence_code="SECT_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.75", derived_attributes=(),
+        conflict_rule="the characterizer, only for Investment_Focus = 'Sector' (NULL otherwise by design); the factsheet sector breakdown is a cross-check. "
+                      "M1: the largest GICS share outside the focus's sectors, Renta Variable only, only when the documentary chain gives the final value",
+        code_sources=(f"{_FC}::detect_sector_focus", f"{_FC}::documentary_focus", f"{_FC}::detect_theme_documentary", f"{_SM1}::sector_judgement",
+                      f"{_SM1}::sector_distance", f"{_SM1}::sector_state", f"{_SM1}::sector_shares", f"{_SM1}::sector_documentary"),
+        feeders=_SECT_LOADERS + (f"{_PL}::_sector_m1_issues", f"{_PL}::run_block"), loaders=_SECT_LOADERS,
+        controls=("config:FACTSHEET_M1_SECTOR_ENABLED",), columns=("sector_focus",)),
     SourcePolicy(
         attribute="Class_Access_KID", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
         allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
