@@ -619,6 +619,10 @@ FACTSHEET_M1_OGC_ENABLED: bool = True
 # Estructurado and Restantes abstain. Judged only when the classifier's documentary vote gives the final nature. Never writes the nature (M2 forbidden).
 # Materiality in the registry (doc/audit/SOURCE_M1_FND-0484.md). Ships OFF; ON = owner order. Rollback = False.
 FACTSHEET_M1_NATURE_ENABLED: bool = False
+# FND-0484 slice 6: the M1 cross-check of One_Off_Fees (FEE_SRC_DIVERGENCE, INFO): DB's applied entry fee (fund_distributor_terms.entry_applied_pct) above the
+# KID's maximum entry fee, in percentage points (the KID prints a maximum; DB charging less is never a divergence). PRIIPs KID only, this pass's extraction only.
+# Ships OFF; ON = owner order. Rollback = False.
+FACTSHEET_M1_FEE_ENABLED: bool = False
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last

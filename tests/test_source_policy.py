@@ -331,7 +331,7 @@ def test_source_value_state_matches_the_column_check_lists():
 
 def test_divergence_rows_are_info_and_info_is_unranked():
     assert sp.DIVERGENCE_CODES == {c: "INFO" for c in ("CQ_SRC_DIVERGENCE", "GEO_SRC_DIVERGENCE", "FCY_SRC_DIVERGENCE", "HDG_SRC_DIVERGENCE",
-                                                       "ACY_SRC_DIVERGENCE", "SRRI_SRC_DIVERGENCE", "OGC_SRC_DIVERGENCE", "NAT_SRC_DIVERGENCE")}
+                                                       "ACY_SRC_DIVERGENCE", "SRRI_SRC_DIVERGENCE", "OGC_SRC_DIVERGENCE", "NAT_SRC_DIVERGENCE", "FEE_SRC_DIVERGENCE")}
     for p in sp.POLICIES:
         assert p.divergence_level in (None, "INFO"), f"{p.attribute}: divergence level {p.divergence_level!r}"
     sev = _config_values()["DATA_QUALITY_SEVERITY"]

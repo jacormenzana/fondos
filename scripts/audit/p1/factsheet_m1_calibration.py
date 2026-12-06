@@ -108,6 +108,7 @@ def main(argv=None) -> int:
     _srri(args.sample)
     _ogc(args.sample)
     _nature(args.sample)
+    _fee(args.sample)
     return RC_OK
 
 
@@ -262,6 +263,41 @@ def _nature(sample: int) -> None:
         print(f"above {t:.2f}: " + ", ".join(f"{n} {cal.rate_above(v, t)[0]} of {len(v)}" for n, v in sorted(by_nature.items())))
     for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
         print(f"  {j.isin}: {d:.2f}; {j.primary_value} vs equity share {j.secondary_value} (as_of {j.as_of})")
+    print()
+
+
+
+def _fee(sample: int) -> None:
+    """One_Off_Fees (entry fee): every universe fund's STORED KID maximum entry fee against DB's latest applied entry fee, judged by source_m1.fee_judgement
+    (PRIIPs KID only, one-sided excess in percentage points)."""
+    from shared.db import get_connection
+    from shared import source_policy as sp
+    from shared.factsheet_evidence import calibrate as cal
+    from shared.factsheet_evidence import divergence as dv
+    from proyecto1.core import source_m1 as m1
+    conn = get_connection()
+    try:
+        ctx = m1.load_fee_context(conn)
+        rows = conn.execute("SELECT isin, entry_fee_pct_max FROM silver.fund_master WHERE in_current_universe = 1 ORDER BY isin").fetchall()
+        conn.rollback()
+    finally:
+        conn.close()
+    counts: dict = {}
+    dists, bad = [], []
+    for isin, value in rows:
+        j = m1.fee_judgement(isin, extracted=value, kid_format=ctx["kid_format"].get(isin), terms=ctx["terms"].get(isin))
+        k = j.outcome if j.outcome != dv.SKIPPED else j.reason
+        counts[k] = counts.get(k, 0) + 1
+        if j.distance is not None:
+            dists.append(j.distance)
+            if j.distance:
+                bad.append((j.distance, j))
+    print(f"## One_Off_Fees, entry fee (materiality in the registry: {sp.policy('One_Off_Fees').materiality})")
+    print("outcomes / skip reasons: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
+    for line in cal.render("One_Off_Fees", cal.distribution(dists), cal.propose_exact(dists), note="applied entry fee above the KID maximum, pp"):
+        print(line)
+    for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
+        print(f"  {j.isin}: +{d:.2f} pp; KID max {j.primary_value} vs DB applied {j.secondary_value} (as_of {j.as_of})")
     print()
 
 

@@ -500,6 +500,32 @@ def _nature_m1_issues(conn, isin, record, kiid_text, fund_name, ctx) -> list:
     return issues
 
 
+def _fee_m1_context(conn):
+    """FND-0484 slice 6: None while FACTSHEET_M1_FEE_ENABLED is OFF (nothing is read). ON: DB's latest terms row and the stored kid_format of every fund,
+    one bulk read per run (source_m1.load_fee_context). A failed read raises."""
+    from shared import config as _cfg_m1
+    if not getattr(_cfg_m1, "FACTSHEET_M1_FEE_ENABLED", False):
+        return None
+    from core import source_m1 as _m1
+    ctx = _m1.load_fee_context(conn)
+    print(f"[M1-FEE] ON: {len(ctx['terms'])} DB terms rows loaded")
+    return ctx
+
+
+def _fee_m1_issues(conn, isin, record, kid_format, ctx) -> list:
+    """FND-0484 slice 6: the One_Off_Fees M1 row of one fund (source_m1.fee_judgement on this pass's extracted maximum entry fee); INFO DQ tuples returned,
+    the SOURCE_M1 history line written to ingestion_log. The KID format is this pass's detection, else the stored one (R-4)."""
+    from shared import config as _cfg_m1
+    from shared.factsheet_evidence import divergence as _dv
+    from core import source_m1 as _m1
+    j = _m1.fee_judgement(isin, extracted=record.get("Entry_Fee_Pct_Max"), kid_format=kid_format or ctx["kid_format"].get(isin),
+                          terms=ctx["terms"].get(isin))
+    issues, logs = _dv.emitted([j], {_m1.FEE_SWITCH: bool(getattr(_cfg_m1, "FACTSHEET_M1_FEE_ENABLED", False))})   # literal: test_impact
+    for _isin, step, status, message in logs:
+        log_ingestion(conn, _isin, step, status, message)
+    return issues
+
+
 def _geo_mandate_fallback_enabled() -> bool:
     """FND-0441: lee GEO_MANDATE_FALLBACK_ENABLED en runtime (config = dependency leaf). OFF por defecto."""
     try:
@@ -1014,6 +1040,7 @@ def run_block(
     _m1_srri = _srri_m1_context(conn)             # FND-0484: None while FACTSHEET_M1_SRRI_ENABLED is OFF
     _m1_ogc = _ogc_m1_context(conn)               # FND-0484: None while FACTSHEET_M1_OGC_ENABLED is OFF
     _m1_nature = _nature_m1_context(conn)         # FND-0484: None while FACTSHEET_M1_NATURE_ENABLED is OFF
+    _m1_fee = _fee_m1_context(conn)               # FND-0484: None while FACTSHEET_M1_FEE_ENABLED is OFF
 
     for idx, isin in enumerate(isins, 1):
         _t_fund_start = time.perf_counter()
@@ -3253,6 +3280,8 @@ def run_block(
                 _dq_issues.extend(_ogc_m1_issues(conn, isin, _oc_value, _oc_source, _oc_fmt, _m1_ogc))
             if _m1_nature is not None:
                 _dq_issues.extend(_nature_m1_issues(conn, isin, fund_master_record, kiid_text, fund_name, _m1_nature))
+            if _m1_fee is not None:
+                _dq_issues.extend(_fee_m1_issues(conn, isin, fund_master_record, _oc_fmt, _m1_fee))
 
             # FIX-DQ-1: rollup final de Data_Quality_Flag -- único punto de
             # escritura, tras acumular todos los issues detectados durante

@@ -149,7 +149,7 @@ def test_the_pipeline_reads_each_switch_by_its_literal_name():
     change would select the cycle end-to-end tests); this keeps the literals equal to source_m1's constants."""
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
-    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH, m1.NATURE_SWITCH):
+    for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH, m1.NATURE_SWITCH, m1.FEE_SWITCH):
         assert text.count(f'getattr(_cfg_m1, "{sw}", False)') == 2, sw
     assert "getattr(_cfg_m1, _m1." not in text
 
@@ -381,3 +381,49 @@ def test_nature_documentary_vote_is_the_classifier_primary():
     from core.classify_utils import resolve_nature_evidence
     text = "The fund invests at least 75% of its assets in equities of European companies."
     assert m1.nature_documentary_vote(text, "Acme European Equity Fund A") == resolve_nature_evidence("acme european equity fund a", text)[2]["primary"]
+
+
+
+# ── slice 6: One_Off_Fees, the entry fee (FACTSHEET_M1_FEE_ENABLED, ships OFF) ───────────────────────────────────────────────────────────
+TERMS = {"as_of": date(2026, 11, 11), "entry_applied_pct": 0.0}
+
+
+def fee(extracted=3.0, kid="PRIIPS_KID", terms=TERMS):
+    return m1.fee_judgement("LU0000000001", extracted=extracted, kid_format=kid, terms=terms)
+
+
+def test_fee_ships_off_dormant_info_any_excess():
+    assert cfg.FACTSHEET_M1_FEE_ENABLED is False
+    p = sp.policy("One_Off_Fees")
+    assert p.m1_status == f"dormant:{m1.FEE_SWITCH}" and p.divergence_code == "FEE_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert sp.materiality_threshold("One_Off_Fees") == 0.0 and p.m2_status == "forbidden"
+    assert not sp.m1_may_emit("One_Off_Fees") and sp.m1_may_emit("One_Off_Fees", {m1.FEE_SWITCH: True})
+
+
+def test_fee_charging_less_than_the_kid_maximum_never_diverges():
+    assert fee().outcome == dv.CONVERGED and fee().distance == 0.0                     # DB applies 0 % against a 3 % maximum: the usual case
+    assert fee(terms={**TERMS, "entry_applied_pct": 3.0}).outcome == dv.CONVERGED       # the maximum itself
+    assert fee(extracted=0.0, terms={**TERMS, "entry_applied_pct": 0.0}).outcome == dv.CONVERGED
+
+
+def test_fee_above_the_kid_maximum_diverges_in_percentage_points():
+    out = fee(terms={**TERMS, "entry_applied_pct": 5.0})
+    assert out.outcome == dv.DIVERGED and out.distance == pytest.approx(2.0)
+    code, level, _, msg = dv.dq_issue(out)
+    rec = dv.parse_record(msg)
+    assert (code, level) == ("FEE_SRC_DIVERGENCE", "INFO") and rec["primary"] == 3.0 and rec["secondary"] == 5.0 and rec["as_of"] == "2026-11-11"
+
+
+def test_fee_abstains_off_priips_without_terms_and_without_this_pass_extraction():
+    assert fee(kid="UCITS_KIID", terms={**TERMS, "entry_applied_pct": 5.0}).reason == "distance_abstains"
+    assert fee(terms=None).reason == "no_secondary"
+    assert fee(terms={**TERMS, "entry_applied_pct": None}).reason == "no_secondary"
+    assert fee(extracted=None).reason == "primary_not_discovered"                     # a CACHED pass: COALESCE keeps the stored maximum
+    assert m1.fee_state(None) == sp.NOT_DISCOVERED and m1.fee_state(0.0) == sp.EVIDENCED
+
+
+def test_fee_emits_only_with_its_switch():
+    out = fee(terms={**TERMS, "entry_applied_pct": 5.0})
+    assert dv.emitted([out]) == ([], [])
+    issues, logs = dv.emitted([out], {m1.FEE_SWITCH: True})
+    assert [i[0] for i in issues] == ["FEE_SRC_DIVERGENCE"] and len(logs) == 1

@@ -21,7 +21,8 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `SRRI` | **ON** (`enforced:FACTSHEET_M1_SRRI_ENABLED`, 2026-12-06) | `SRRI_SRC_DIVERGENCE` | **2+ SRI steps** (registry `1`), PRIIPs KID only, the pass's extraction only | yes (7 of 2,626 at 2+ steps; 105 at exact) |
 | `Ongoing_Charge` | **ON** (`enforced:FACTSHEET_M1_OGC_ENABLED`, 2026-12-06) | `OGC_SRC_DIVERGENCE` | relative gap above **0.10** (owner, log 3604), PRIIPs KID only, the pass's resolution only | yes (54 of 2,835 at 0.10; 12 at 0.25; 2 at 0.50) |
 | `Fund_Nature` | dormant:`FACTSHEET_M1_NATURE_ENABLED` | `NAT_SRC_DIVERGENCE` | contradicting share of known assets above **0.5** (proposed; registry `0.5`), RV and RF / Monetario only, the documentary vote only | yes (24 of 2,094 at 0.5) |
-| `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
+| `One_Off_Fees` (entry fee) | dormant:`FACTSHEET_M1_FEE_ENABLED` | `FEE_SRC_DIVERGENCE` | any applied excess over the KID maximum (registry `0`), PRIIPs KID only, the pass's extraction only | yes (1 of 2,157) |
+| `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
 | `Geography` | planned:FND-0484 (moved from FND-0482 when that ticket closed, 2026-12-06) | `GEO_SRC_DIVERGENCE` | planned | sessions 2 and 3, after the FND-0442 calibration of its tier |
 
 NORM-021 (`p1_factsheet_sync.kid_audit`): still live. It is retired when every pair it counts has a per-fund M1 emitter. `currency` is done; `risk_level`, `ogc`, `mgmt_fee_le_kid_cost`, `share_type` and `horizon` are not.
@@ -189,6 +190,19 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 - **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 40 live funds, in one transaction rolled back at the end:
   3 INFO divergences (the three seeded known cases) and 29 SOURCE_M1 lines, all parsed by `parse_record`.
 
+## Slice 6: One_Off_Fees (entry fee) built, switch OFF (2026-12-06, owner's choice of the next check)
+
+- **Built.** Switch `FACTSHEET_M1_FEE_ENABLED` (OFF), code `FEE_SRC_DIVERGENCE` (INFO).
+  - The secondary: DB's latest applied entry fee (`silver.fund_distributor_terms.entry_applied_pct`, `source_m1.load_fee_context`).
+  - The distance (`fee_distance`): the applied fee's excess over the KID maximum, in percentage points. The KID prints a MAXIMUM, so DB charging less
+    is never a divergence. The exit fee has no secondary: the factsheet prints none.
+  - The primary state (`fee_state`): EVIDENCED only when this pass extracted the maximum (`Entry_Fee_Pct_Max` in the record); a CACHED pass abstains.
+  - The pipeline hook: `_fee_m1_context` / `_fee_m1_issues`, after the Fund_Nature hook. The KID format is the pass's detection, else the stored one (R-4).
+- **Calibration** (the stored maximum): DB applies 0 % on 2,156 of the 2,157 PRIIPs pairs. One divergence: IE00B3Q8M574 (GAM, KID maximum 3 %,
+  DB applied 5 %, terms of 2026-11-11). 695 funds have no stored maximum, 87 no DB terms, 3 are not PRIIPs. Materiality `0`: any excess.
+- **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 38 live funds, in one transaction rolled back at the end:
+  1 INFO divergence (IE00B3Q8M574) and 27 SOURCE_M1 lines, all parsed by `parse_record`; every fund went through the stored-format fallback.
+
 ## Contract gap: ruled 2026-12-06
 
 **The gap.** Section 4 of the norm named `control.audit_finding` as part of the divergence history. That table cannot hold it without DDL:
@@ -217,7 +231,7 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 
 ## Owner actions
 
-- **Optional:** order `FACTSHEET_M1_NATURE_ENABLED` ON, with a materiality: 0.5 (about 24 INFO rows, the registry's value), 0.75 (about 17) or 0.9 (about 15).
+- **Optional:** order `FACTSHEET_M1_FEE_ENABLED` ON (about 1 INFO row: IE00B3Q8M574).
 - Ongoing_Charge was ruled 2026-12-06 (log 3604): ON at 0.10 (about 54 INFO rows).
 - SRRI was ruled 2026-12-06 (log 3593): ON at 2+ steps. A 1-step gap is time-lag noise between monthly editions, so only structural
   discrepancies are emitted, such as the three LU33 classes. No impact on P3 selection. Rollback of either check = its switch back to False, plus its status back to `dormant:` in the registry and section 7, in the same commit.

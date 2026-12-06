@@ -23,6 +23,9 @@ Slice 5, Fund_Nature vs the asset breakdown, behind FACTSHEET_M1_NATURE_ENABLED 
 cash; derivatives, funds and other rows carry no class). Renta Variable is judged on 1 - share, the fixed-income natures (RF Flexible, RF Corto Plazo,
 Monetario) on the share; Mixtos, Alternativo, Estructurado and Restantes abstain (a breakdown cannot refute them). EVIDENCED only when the classifier's
 documentary vote (resolve_nature_evidence's primary: name-dominant, KIID, name) gives the final nature's coarse class. Never a value: M2 is forbidden.
+Slice 6, One_Off_Fees (the entry fee) vs DB's applied entry fee (silver.fund_distributor_terms.entry_applied_pct), behind FACTSHEET_M1_FEE_ENABLED (ships
+OFF): the KID prints a MAXIMUM and DB charges at most that, so only an applied fee ABOVE the maximum contradicts it (one-sided excess in percentage points;
+DB applies 0 % on almost every class). Judged only on a PRIIPs KID and only when this pass extracted the entry fee. The factsheet prints no exit fee.
 """
 from __future__ import annotations
 
@@ -46,6 +49,8 @@ SRRI_SAME_SCALE = "PRIIPS_KID"
 OGC_SWITCH = "FACTSHEET_M1_OGC_ENABLED"
 OGC_SAME_DOCUMENT = "PRIIPS_KID"
 NATURE_SWITCH = "FACTSHEET_M1_NATURE_ENABLED"
+FEE_SWITCH = "FACTSHEET_M1_FEE_ENABLED"
+FEE_SAME_DOCUMENT = "PRIIPS_KID"
 NATURE_MIN_KNOWN_SHARE = 0.50                  # the asset edition must give a class to at least half of its printed total
 FX_ATTRIBUTES = ("Fund_Currency", "Hedging_Policy", "Asset_Currency")
 ACY_MIN_KNOWN_SHARE = 0.50                     # the currency edition must map at least half of its printed total to ISO codes
@@ -329,6 +334,33 @@ def nature_judgement(isin: str, *, final: Optional[str], documentary: Optional[s
                     extractor_version=None)
 
 
+# ── slice 6: One_Off_Fees, the entry fee (FACTSHEET_M1_FEE_ENABLED, ships OFF) ───────────────────────────────────────────────────────────
+def fee_state(extracted) -> str:
+    """EVIDENCED when this pass extracted the KID's maximum entry fee (the record holds it); a pass that extracted none (a CACHED pass, no cost row) leaves
+    the stored value to COALESCE: NOT_DISCOVERED for this pass."""
+    return sp.EVIDENCED if _ratio(extracted) is not None else sp.NOT_DISCOVERED
+
+
+def fee_distance(kid_format: Optional[str]):
+    """The applied entry fee's excess over the KID maximum, in percentage points (0 when DB charges the maximum or less); abstains (None) unless the KID is
+    a PRIIPs KID, or on a negative value."""
+    def distance(primary, secondary) -> Optional[float]:
+        a, b = _ratio(primary), _ratio(secondary)
+        if kid_format != FEE_SAME_DOCUMENT or a is None or b is None or a < 0 or b < 0:
+            return None
+        return round(max(0.0, b - a), 4)
+    return distance
+
+
+def fee_judgement(isin: str, *, extracted, kid_format: Optional[str], terms: Optional[dict]):
+    """The One_Off_Fees M1 judgement of one fund: this pass's KID maximum entry fee against DB's latest applied entry fee. Pure."""
+    t = terms or {}
+    return dv.judge(isin, "One_Off_Fees", primary_value=_ratio(extracted), primary_source="kiid_entry_max", primary_state=fee_state(extracted),
+                    secondary_value=_ratio(t.get("entry_applied_pct")), distance=fee_distance(kid_format),
+                    materiality=sp.materiality_threshold("One_Off_Fees"), as_of=t.get("as_of"),
+                    rule=f"applied entry fee above the KID maximum, pp, PRIIPs KID only ({kid_format or 'unknown format'})", extractor_version=None)
+
+
 # ── the one bulk reader (claimed as a loader of the FX policies) ────────────────────────────────────────────────────────────────────────────
 _Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version, risk_level, ogc_pct, ogc_date FROM silver.fund_factsheet_profile "
               "WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) ORDER BY isin, as_of DESC")
@@ -352,6 +384,18 @@ def load_nature_context(conn, isins=None) -> dict:
     """{'asset': {isin: latest asset edition}}: one read-only bulk query through the framework's edition reader (FND-0482)."""
     wanted = sorted({str(i) for i in isins}) if isins is not None else None
     return {"asset": {isin: eds[0] for isin, eds in load_editions(conn, "asset", wanted, n=1).items() if eds}}
+
+
+_Q_TERMS = ("SELECT DISTINCT ON (isin) isin, as_of, entry_applied_pct FROM silver.fund_distributor_terms "
+            "WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) ORDER BY isin, as_of DESC NULLS LAST")
+
+
+def load_fee_context(conn, isins=None) -> dict:
+    """{'terms': {isin: {as_of, entry_applied_pct}} of DB's latest terms row, 'kid_format': {isin: stored kid_format}}: two read-only bulk queries."""
+    wanted = sorted({str(i) for i in isins}) if isins is not None else None
+    terms = {r[0]: {"as_of": r[1], "entry_applied_pct": r[2]} for r in conn.execute(_Q_TERMS, (wanted, wanted)).fetchall()}
+    kid = {r[0]: r[1] for r in conn.execute(_Q_KID_FORMAT, (wanted, wanted)).fetchall()}
+    return {"terms": terms, "kid_format": kid}
 
 
 def load_ogc_context(conn, isins=None) -> dict:
