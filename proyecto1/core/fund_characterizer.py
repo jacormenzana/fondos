@@ -93,6 +93,7 @@ try:
         map_theme_to_sector_focus,   # BL-54: mapa canónico Theme→Sector_Focus
         detect_currency_hedged_from_kiid,  # BL-49/DRY: patrones KIID centralizados
         HEDGED_CLASS_CODE_RE,              # FND-0244: codigos de clase que acaban en H
+        match_theme_signal,                # FND-0484 log 3609: a signal inside a longer one yields to it
     )
 except ImportError:
     from core.classify_utils import (
@@ -106,6 +107,7 @@ except ImportError:
         map_theme_to_sector_focus,   # BL-54: mapa canónico Theme→Sector_Focus
         detect_currency_hedged_from_kiid,  # BL-49/DRY: patrones KIID centralizados
         HEDGED_CLASS_CODE_RE,              # FND-0244: codigos de clase que acaban en H
+        match_theme_signal,                # FND-0484 log 3609: a signal inside a longer one yields to it
     )
 
 
@@ -224,11 +226,9 @@ THEMATIC_MAP_EXTENDED: Dict[str, str] = {
 
 
 def detect_theme_extended(name_l: str) -> Optional[str]:
-    """Detecta tema usando THEMATIC_MAP_EXTENDED (sobre nombre del fondo)."""
-    for signal, theme in THEMATIC_MAP_EXTENDED.items():
-        if signal in name_l:
-            return theme
-    return None
+    """Detecta tema usando THEMATIC_MAP_EXTENDED (sobre nombre del fondo). Una señal contenida en otra más larga cede ante ella ('tech' dentro de
+    'biotech' / 'medtech'): classify_utils.match_theme_signal (FND-0484 log 3609)."""
+    return match_theme_signal(name_l, THEMATIC_MAP_EXTENDED)
 
 
 def detect_theme_documentary(name_l: str, kiid_text: Optional[str], fund_nature: Optional[str]) -> Optional[str]:

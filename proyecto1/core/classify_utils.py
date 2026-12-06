@@ -5172,6 +5172,7 @@ THEMATIC_MAP: dict = {
     " ai ": "Artificial Intelligence",
     "digital": "Digital", "robotics": "Robotics", "robotech": "Robotics",
     "healthcare": "Healthcare", "health": "Healthcare", "wellcare": "Healthcare",
+    "medtech": "Healthcare",                                 # FND-0484 log 3609: shadows 'tech' (match_theme_signal)
     "biotec": "Biotechnology", "biotech": "Biotechnology",
     "climate": "Climate / Clean Energy", "clean energy": "Climate / Clean Energy",
     "renewable": "Climate / Clean Energy",
@@ -5388,12 +5389,42 @@ FAMILY_TRANSLATION_MAP: dict = {
 }
 
 
-def detect_theme(name_l: str) -> Optional[str]:
-    """Detecta temática solo desde el nombre del fondo (canónico v2)."""
-    for keyword, theme in THEMATIC_MAP.items():
-        if keyword in name_l:
-            return theme
+def match_theme_signal(name_l: str, signal_map: dict) -> Optional[str]:
+    """The theme of the first signal, in `signal_map` order, found in `name_l`; a signal whose every occurrence lies inside a LONGER signal also found
+    there yields to that signal, which takes its place in the order: 'tech' inside 'biotech' / 'medtech' / 'robotech' gives that signal's theme
+    (FND-0484 log 3609: biotech and medtech funds got Theme=Technology), never the next signal down the map. Otherwise the map order decides, as before.
+    Generic (P#5); the one matcher of detect_theme and fund_characterizer.detect_theme_extended (P#11)."""
+    if not name_l:
+        return None
+    spans = []
+    for signal in signal_map:
+        start = name_l.find(signal)
+        while start != -1:
+            spans.append((start, start + len(signal), signal))
+            start = name_l.find(signal, start + 1)
+    if not spans:
+        return None
+
+    def _longer_cover(a: int, b: int) -> Optional[str]:
+        covers = [(o_b - o_a, o_s) for o_a, o_b, o_s in spans if o_a <= a and b <= o_b and (o_b - o_a) > (b - a)]
+        return max(covers)[1] if covers else None
+
+    found: dict = {}                                   # signal -> None (a free occurrence) or the longer signal covering its first occurrence
+    for a, b, signal in spans:
+        cover = _longer_cover(a, b)
+        if cover is None:
+            found[signal] = None
+        else:
+            found.setdefault(signal, cover)
+    for signal, theme in signal_map.items():
+        if signal in found:
+            return theme if found[signal] is None else signal_map[found[signal]]
     return None
+
+
+def detect_theme(name_l: str) -> Optional[str]:
+    """Detecta temática solo desde el nombre del fondo (canónico v2). Una señal contenida en otra más larga cede ante ella (match_theme_signal)."""
+    return match_theme_signal(name_l, THEMATIC_MAP)
 
 
 _ESG_NAME_KEYWORDS = [
