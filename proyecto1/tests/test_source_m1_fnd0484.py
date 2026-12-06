@@ -256,10 +256,10 @@ def ogc(value=0.015, source="management_fee", kid="PRIIPS_KID", profile=OPROF):
     return m1.ogc_judgement("LU0000000001", value=value, source=source, kid_format=kid, profile=profile)
 
 
-def test_ogc_ships_off_dormant_info_relative():
-    assert cfg.FACTSHEET_M1_OGC_ENABLED is False
+def test_ogc_is_on_by_owner_order_at_a_tenth():
+    assert cfg.FACTSHEET_M1_OGC_ENABLED is True                               # owner order 2026-12-06, FND-0484 log 3604
     p = sp.policy("Ongoing_Charge")
-    assert p.m1_status == f"dormant:{m1.OGC_SWITCH}" and p.divergence_code == "OGC_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert p.m1_status == f"enforced:{m1.OGC_SWITCH}" and p.divergence_code == "OGC_SRC_DIVERGENCE" and p.divergence_level == "INFO"
     assert sp.materiality_threshold("Ongoing_Charge") == pytest.approx(0.10) and p.m2_status == "forbidden"
     assert not sp.m1_may_emit("Ongoing_Charge") and sp.m1_may_emit("Ongoing_Charge", {m1.OGC_SWITCH: True})
 

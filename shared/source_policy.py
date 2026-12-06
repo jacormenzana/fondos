@@ -238,8 +238,8 @@ POLICIES: tuple = (
         controls=("config:FACTSHEET_M1_SRRI_ENABLED",), columns=("srri",)),
     SourcePolicy(
         attribute="Ongoing_Charge", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_OGC_ENABLED", m2_status="forbidden",
-        divergence_code="OGC_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.10", derived_attributes=(),
+        allowed_states=(), source_column=None, m1_status="enforced:FACTSHEET_M1_OGC_ENABLED", m2_status="forbidden",
+        divergence_code="OGC_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.10", derived_attributes=(),   # owner, log 3604
         conflict_rule="the KID cost table (decimal ratio, cost_scale.resolve_ongoing_charge). M1 vs factsheet profile.ogc_pct / 100: relative gap "
                       "|a - b| / max(a, b) above the materiality, only on a PRIIPs KID (a UCITS OCF is an older document) and only when this pass resolved "
                       "the value (source not 'none')",

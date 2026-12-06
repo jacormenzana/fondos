@@ -19,7 +19,7 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Asset_Currency` | switch ON, silent (no materiality) | `ACY_SRC_DIVERGENCE` | **uncalibrated**: it never emits | blocked by a primary defect (below) |
 | `Credit_Quality` | **ON** (`enforced:FACTSHEET_M1_CQ_ENABLED`, 2026-12-06) | `CQ_SRC_DIVERGENCE` | `exact`, ordinal steps IG < Mixed < High Yield | yes (3 of 92) |
 | `SRRI` | **ON** (`enforced:FACTSHEET_M1_SRRI_ENABLED`, 2026-12-06) | `SRRI_SRC_DIVERGENCE` | **2+ SRI steps** (registry `1`), PRIIPs KID only, the pass's extraction only | yes (7 of 2,626 at 2+ steps; 105 at exact) |
-| `Ongoing_Charge` | dormant:`FACTSHEET_M1_OGC_ENABLED` | `OGC_SRC_DIVERGENCE` | relative gap above **0.10** (proposed; registry `0.10`), PRIIPs KID only, the pass's resolution only | yes (54 of 2,835 at 0.10; 12 at 0.25; 2 at 0.50) |
+| `Ongoing_Charge` | **ON** (`enforced:FACTSHEET_M1_OGC_ENABLED`, 2026-12-06) | `OGC_SRC_DIVERGENCE` | relative gap above **0.10** (owner, log 3604), PRIIPs KID only, the pass's resolution only | yes (54 of 2,835 at 0.10; 12 at 0.25; 2 at 0.50) |
 | `Fund_Nature`, `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
 | `Geography` | planned:FND-0484 (moved from FND-0482 when that ticket closed, 2026-12-06) | `GEO_SRC_DIVERGENCE` | planned | sessions 2 and 3, after the FND-0442 calibration of its tier |
 
@@ -139,7 +139,7 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 
 **Side finding.** About 80 universe funds still hold a UCITS KIID (pre-2023 format) while their factsheet reflects a current PRIIPs KID. Their primary document looks stale. That is a KIID-refresh question, not an M1 one; it is logged on FND-0484.
 
-## Slice 4: Ongoing_Charge built, switch OFF (2026-12-06)
+## Slice 4: Ongoing_Charge built, ON at 0.10 by the owner's order (2026-12-06, log 3604)
 
 - **Built.** Switch `FACTSHEET_M1_OGC_ENABLED` (OFF), code `OGC_SRC_DIVERGENCE` (INFO).
   - The judgement: `source_m1.ogc_judgement`, `ogc_state` and `ogc_distance`. The distance is the relative gap abs(a - b) / max(a, b) between the pass's
@@ -189,7 +189,7 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 
 ## Owner actions
 
-- **Optional:** order `FACTSHEET_M1_OGC_ENABLED` ON, with a materiality: 0.10 (about 54 INFO rows, the registry's value), 0.25 (about 12) or 0.50 (about 2).
+- **None.** Ongoing_Charge was ruled 2026-12-06 (log 3604): ON at 0.10 (about 54 INFO rows).
 - SRRI was ruled 2026-12-06 (log 3593): ON at 2+ steps. A 1-step gap is time-lag noise between monthly editions, so only structural
   discrepancies are emitted, such as the three LU33 classes. No impact on P3 selection. Rollback of either check = its switch back to False, plus its status back to `dormant:` in the registry and section 7, in the same commit.
 

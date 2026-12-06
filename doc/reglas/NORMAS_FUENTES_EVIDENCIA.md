@@ -114,7 +114,7 @@ decisión del propietario (§6). `UNDECIDED`: el propietario aún no lo ha decid
 | `HDG_SRC_DIVERGENCE` | INFO | `Hedging_Policy` | construido, mismo interruptor; materialidad `exact` sobre la marca de cobertura de la propia clase presente (calibrada: 14 de 195) |
 | `ACY_SRC_DIVERGENCE` | INFO | `Asset_Currency` | construido, mismo interruptor; materialidad **sin calibrar** (no emite): el primario del nombre devuelve la divisa de la clase (registro de FND-0484) |
 | `SRRI_SRC_DIVERGENCE` | INFO | `SRRI` | construido (FND-0484), tras `FACTSHEET_M1_SRRI_ENABLED` (ON desde 2026-12-06, orden del propietario); materialidad **2 o más pasos** del SRI (un paso es ruido de desfase entre ediciones mensuales), solo con un KID PRIIPs (la ficha imprime el SRI; un SRRI UCITS es otra escala) y con el SRRI extraído en el pase (CONFLICT se abstiene); medido: 7 de 2.626 |
-| `OGC_SRC_DIVERGENCE` | INFO | `Ongoing_Charge` | construido (FND-0484), tras `FACTSHEET_M1_OGC_ENABLED` (OFF); distancia relativa abs(a − b) / max(a, b) entre el ratio del pase (`cost_scale.resolve_ongoing_charge`, fuente distinta de `none`) y `ogc_pct` / 100 de la ficha; solo con un KID PRIIPs (un OCF UCITS es un documento anterior); materialidad propuesta 0,10 en el registro, la elige el propietario al activar |
+| `OGC_SRC_DIVERGENCE` | INFO | `Ongoing_Charge` | construido (FND-0484), tras `FACTSHEET_M1_OGC_ENABLED` (ON desde 2026-12-06, orden del propietario); distancia relativa abs(a − b) / max(a, b) entre el ratio del pase (`cost_scale.resolve_ongoing_charge`, fuente distinta de `none`) y `ogc_pct` / 100 de la ficha; solo con un KID PRIIPs (un OCF UCITS es un documento anterior); materialidad **0,10** (orden del propietario); medido: 54 de 2.835 |
 
 - Las demás políticas de §7 no tienen código todavía: se añadirá cuando exista su emisor (FND-0484), nunca antes. Un código construido con la
   materialidad sin calibrar (`planned:`) no emite aunque su interruptor esté ON (`source_policy.m1_may_emit`).
@@ -236,7 +236,7 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 | `Benchmark_Asset_Class` | EFFECTIVE | benchmark KIID | Morningstar | — | — | not_a_defect | forbidden | — | — | — |
 | `Fund_Currency` | DECLARED | KIID, nombre | ficha (`currency`) | — | — | enforced:FACTSHEET_M1_FX_ENABLED | forbidden | `FCY_SRC_DIVERGENCE` | — | `fund_currency` |
 | `SRRI` | DECLARED | KIID | ficha (`risk_level`) | — | — | enforced:FACTSHEET_M1_SRRI_ENABLED | forbidden | `SRRI_SRC_DIVERGENCE` | — | `srri` |
-| `Ongoing_Charge` | DECLARED | KIID | ficha (`ogc_pct`) | — | — | dormant:FACTSHEET_M1_OGC_ENABLED | forbidden | `OGC_SRC_DIVERGENCE` | — | `ongoing_charge_recurrent` |
+| `Ongoing_Charge` | DECLARED | KIID | ficha (`ogc_pct`) | — | — | enforced:FACTSHEET_M1_OGC_ENABLED | forbidden | `OGC_SRC_DIVERGENCE` | — | `ongoing_charge_recurrent` |
 | `One_Off_Fees` | DECLARED | KIID | ficha (condiciones DB: `entry_applied_pct`) | — | — | planned:FND-0484 | forbidden | — | — | `entry_fee_pct`, `exit_fee_pct` |
 | `Investment_Focus` | DECLARED | KIID, nombre | ficha (desgloses) | — | — | planned:FND-0484 | forbidden | — | — | `investment_focus` |
 | `Sector_Focus` | DECLARED | KIID, nombre | ficha (desglose sectorial) | — | — | planned:FND-0484 | forbidden | — | — | `sector_focus` |
