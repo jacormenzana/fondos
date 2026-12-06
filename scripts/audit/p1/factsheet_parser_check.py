@@ -4,7 +4,8 @@
 sample list under doc/audit/factsheet_parser_check/. Works for any breakdown section (geography, asset, sector, credit, currency).
 
   --stage sample --section geography [--n 30]   draw the sealed sample BEFORE any PDF is opened; refuses to overwrite an existing draw.
-  --stage read   --section geography            per sealed ISIN: the PDF path, whether the file on disk is the stored version (SHA-256), the parsed rows.
+  --stage read   --section geography            per sealed ISIN: the PDF path and whether the file on disk is the stored version (SHA-256). Blind: the
+                                                parsed rows are printed only with --show-parsed, after the PDF rows are recorded.
   --stage score  --section geography --labels F  compare the rows read from the PDFs (CSV: isin, rank, label_raw, weight_pct) with the parsed rows.
 
 Population: in-universe funds with a stored edition of the section (latest as_of). Strata: rows printed (10 = the capped list, fewer) x total weight
@@ -25,6 +26,7 @@ OUT = ROOT / "doc" / "audit" / "factsheet_parser_check"
 PDF_DIR = Path(r"C:\data\fondos\ficha_db")
 GATE = 0.98                                            # PREREG_FND-0442.md: row-level agreement, else the factsheet branch is frozen
 WEIGHT_TOL = 0.01                                      # percentage points: the PDF prints two decimals at most
+MIN_COMPARABLE = 27                                    # PREREG_FND-0442.md section 3: of the 30 sealed editions
 
 
 def total_bucket(total) -> str:
@@ -130,21 +132,33 @@ def _stored_sha(isins) -> dict:
     return {i: s for i, s in rows}
 
 
-def stage_read(section: str) -> int:
+def stage_read(section: str, show_parsed: bool = False) -> int:
+    """Blind by default: the parsed rows are NOT printed, so reading the PDF is not anchored on the parser's answer (PREREG_FND-0442 section 3)."""
     isins = _sealed(section)
     eds, shas = _editions(section), _stored_sha(isins)
     for i, isin in enumerate(isins, 1):
         pdf = PDF_DIR / f"{isin}.pdf"
-        same = pdf.exists() and hashlib.sha256(pdf.read_bytes()).hexdigest() == shas.get(isin)
+        same = _pdf_is_stored(isin, shas)
         e = eds.get(isin, {"as_of": None, "rows": {}})
         print(f"{i} {isin} as_of={e['as_of']} pdf={'SAME' if same else 'DIFFERENT/MISSING'} {pdf}")
-        for rank, (raw, wgt) in sorted(e["rows"].items()):
-            print(f"    {rank:>2} {raw} | {wgt}")
+        if show_parsed:
+            for rank, (raw, wgt) in sorted(e["rows"].items()):
+                print(f"    {rank:>2} {raw} | {wgt}")
     return 0
 
 
+def _pdf_is_stored(isin: str, shas: dict) -> bool:
+    pdf = PDF_DIR / f"{isin}.pdf"
+    return pdf.exists() and hashlib.sha256(pdf.read_bytes()).hexdigest() == shas.get(isin)
+
+
 def stage_score(section: str, labels: Path) -> int:
-    isins = set(_sealed(section))
+    """PREREG_FND-0442 section 3: a PDF whose SHA-256 differs from the stored version is reported and not compared; at least MIN_COMPARABLE
+    sealed editions must be comparable, and every comparable one must have been read."""
+    sealed = _sealed(section)
+    shas = _stored_sha(sealed)
+    differ = sorted(i for i in sealed if not _pdf_is_stored(i, shas))
+    isins = set(sealed) - set(differ)
     read: dict = {}
     with open(labels, encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
@@ -154,13 +168,14 @@ def stage_score(section: str, labels: Path) -> int:
     eds = _editions(section)
     res = compare({i: eds.get(i, {"rows": {}})["rows"] for i in read}, read)
     share = res["agree"] / res["rows"] if res["rows"] else 0.0
-    print(f"[{section}] editions read {res['editions']} of {len(isins)} (not read: {', '.join(missing) or 'none'})")
+    print(f"[{section}] PDF differs from the stored version (not compared): {', '.join(differ) or 'none'}")
+    print(f"[{section}] editions read {res['editions']} of {len(isins)} comparable (not read: {', '.join(missing) or 'none'})")
     print(f"rows agree {res['agree']} of {res['rows']} = {share:.1%} (one-sided 95 % Wilson lower {wilson_lower(res['agree'], res['rows']):.1%}); "
           f"editions fully right {res['editions_ok']} of {res['editions']}")
     for isin, rank, a, b in res["bad"]:
         print(f"  DIFF {isin} rank {rank}: parsed {a} | pdf {b}")
-    verdict = "PASS" if share >= GATE and not missing else "FAIL"
-    print(f"GATE (row agreement >= {GATE:.0%}, every sealed edition read): {verdict}")
+    verdict = "PASS" if share >= GATE and not missing and len(isins) >= MIN_COMPARABLE else "FAIL"
+    print(f"GATE (row agreement >= {GATE:.0%}, at least {MIN_COMPARABLE} comparable, every comparable edition read): {verdict}")
     return 0 if verdict == "PASS" else 1
 
 
@@ -170,11 +185,12 @@ def main(argv=None) -> int:
     ap.add_argument("--section", choices=["geography", "asset", "sector", "credit", "currency"], required=True)
     ap.add_argument("--n", type=int, default=30)
     ap.add_argument("--labels", type=Path)
+    ap.add_argument("--show-parsed", action="store_true", help="--stage read: also print the parsed rows (only after the PDF rows are recorded)")
     a = ap.parse_args(argv)
     if a.stage == "sample":
         return stage_sample(a.section, a.n)
     if a.stage == "read":
-        return stage_read(a.section)
+        return stage_read(a.section, a.show_parsed)
     if a.labels is None:
         ap.error("--stage score needs --labels")
     return stage_score(a.section, a.labels)
