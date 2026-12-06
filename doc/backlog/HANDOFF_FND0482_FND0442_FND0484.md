@@ -1,7 +1,7 @@
 # Handoff: FND-0442 Phase 2 (Geography pilot) waiting on two owner decisions; FND-0484 close-out (NORM-021, then Geography M1)
 
-One page, rewritten in place. Last rewritten 2026-12-06 at the end of the session that delivered FND-0484 slices 4-9 + all their switches, the theme fix
-9d2b9ae, and FND-0442 Phase 2 up to the dev labels (a7f7b44, 9057531, cae6110).
+One page, rewritten in place. Last rewritten 2026-12-06 (late) at the end of the session that applied the owner's 2a rulings (e7f8f89, 136b8ce) and added
+the kappa stage (d12fd1b).
 
 The owner's directives of 2026-12-06 stand (FND-0484 log 3576):
 - the interleaved sequence;
@@ -13,17 +13,19 @@ The owner's directives of 2026-12-06 stand (FND-0484 log 3576):
 Paste the block below as the session's first message.
 
 ```
-Continue FND-0442 Phase 2 (after the owner's two rulings), then close out FND-0484. Contract: doc/reglas/NORMAS_FUENTES_EVIDENCIA.md + shared/source_policy.py.
+Continue FND-0442 Phase 2 (2a amended; kappa pending), then close out FND-0484. Contract: doc/reglas/NORMAS_FUENTES_EVIDENCIA.md + shared/source_policy.py.
 
 START
 - Preflight: python scripts/gov/repo/preflight_check.py --mine <files>. .claude/settings.local.json and SKILL.md belong to another session: never touch them.
-- Verify the last receipt: python scripts/gov/delivery/delivery_attest.py --verify <full sha of cae6110> (it also covers 68776cd).
+- Verify the last receipt: python scripts/gov/delivery/delivery_attest.py --verify <full sha of this handoff's commit> (it covers e7f8f89, 136b8ce, d12fd1b).
   - A FAIL: re-run only the failing file, fix, commit; never one receipt per commit.
   - Receipts run in a detached clone of the commit: editing the working tree while one runs is safe.
   - A stale out/audit/delivery_attest.lock whose PID is dead blocks receipts for 4 h (FND-0485). Check the PID before removing it.
-- Read: doc/decisiones/PREREG_FND-0442.md (sections 4-7, 10), doc/audit/GEO_KIID_GLOBAL_FND-0442.md ("Phase 2"), FND-0442 logs 3614-3616,
+- Read: doc/decisiones/PREREG_FND-0442.md (sections 4-7, 10), doc/audit/GEO_KIID_GLOBAL_FND-0442.md ("Phase 2"), FND-0442 logs 3614-3618,
   doc/audit/SOURCE_M1_FND-0484.md (status table, owner actions).
-- Ask the owner for the two FND-0442 rulings below if they are not in the FND-0442 log yet. Do not open a holdout before them.
+- If the owner has filled doc/audit/geo_kiid_global/interrater_owner.csv: python scripts/audit/p1/geo_kiid_global.py --stage kappa (RC 0 = >= 0.8; RC 1 = stop,
+  revisit the rules; RC 2 = not filled yet). No calibration and no holdout before it passes.
+- Ask the owner the open choice: (a) build 2b up to calibration, (b) S1 NORM-021, (c) both, (a) first.
 
 STATE (verified 2026-12-06; re-verify)
 - FND-0484 (IN_PROGRESS; 2 of 3 sessions spent): 10 of 12 policies built, all ON by owner order: FX trio (FCY, HDG; ACY silent, uncalibrated),
@@ -38,20 +40,17 @@ STATE (verified 2026-12-06; re-verify)
     over 3,775 texts. GEO_KIID_BENCHMARK_GUARD_ENABLED built, OFF. Tool scripts/audit/p1/geo_kiid_global.py. PREREG section 10 amended before the draw.
   - 9057531: sealed samples under doc/audit/geo_kiid_global/ (SAMPLES.md, sha256 per list): holdout A 125 (G1 64, G2 33, G3 28), reserve A 100,
     holdout B 80, reserve B 72 (the usable default population is only 152), dev 60. Holdouts sealed until a commit carries GEO-KIID-GLOBAL-FROZEN.
-  - cae6110: the guard SKIPS a benchmark entry and keeps the other Global phrases (None only when none matches, never a later group). Dev labelled
-    (labels_dev.csv): no wrong value in G1-G3. 2a simulated ON on dev G1: 8 stay kiid, 4 name, 1 mandate, 2 default although the document states a
-    global mandate (IE00BRJG6X20 "in any country", LU1502282632 "en todo el mundo"): 5 of 7 changed sources right, below the 90 % gate.
-  - Owner rulings pending (log 3616):
-    1. 2a: (a) amend it (PREREG section 10) to add the generic worldwide phrases dev shows ("in any country" / "de cualquier país", "en todo el mundo"
-       bounded to an investing sentence) to the KIID Global list and re-measure on dev; or (b) keep 2a OFF and go on with 2b alone. Recommended: (a).
-    2. Blind inter-rater: the owner labels doc/audit/geo_kiid_global/interrater_owner.csv (20 dev rows, md5 order) from the documents, without
-       reading labels_dev.csv; kappa >= 0.8 is needed before calibration. Also confirm two labels: IE000FZ5BIF1 (passive, developed-countries index read
-       as the mandate) and LU0618658370 (North America + Europe = Global by the derivation).
+  - cae6110: the guard SKIPS a benchmark entry and keeps the other Global phrases. Dev labelled (labels_dev.csv): no wrong value in G1-G3. Receipt PASS (9,357).
+  - Owner rulings (log 3617): 2a option (a); IE000FZ5BIF1 and LU0618658370 confirmed Global; the owner is labelling interrater_owner.csv (blind, 20 rows).
+  - e7f8f89: PREREG section 10 amended first. 136b8ce: "in any country", "de cualquier país", "en todo el mundo" join the KIID Global list with the guard ON
+    only, each inside an investment-mandate sentence (classify_utils._geo_mandate_worldwide_hit). Guard OFF: 0 diffs over 3,775 texts. Dev re-measured
+    (--stage measure --set dev): G1 changed sources 3 of 3 right (2 name, 1 mandate), G2-G4 none. Corpus ON before vs after: 139 traces, lineage only,
+    no Geography / Development_Status value change (log 3618). d12fd1b: --stage kappa.
 
 SEQUENCE
-S2 (Refs: FND-0442), after the rulings:
-   - compute kappa on the 20 rows (stop and revisit the rules below 0.8; a contested label is ruled by the owner and logged);
-   - 2a per ruling: if (a), amend PREREG section 10 FIRST, add the phrases with tests, re-measure dev (G1 changed-source precision, G2/G3 unchanged);
+S2 (Refs: FND-0442):
+   - kappa on the 20 rows (--stage kappa; stop and revisit the rules below 0.8; a contested label is ruled by the owner and logged);
+   - 2a: DONE (136b8ce), frozen with the rest at the freeze commit;
    - 2b: the Geography tier as a TierSpec on shared/factsheet_evidence (N=2, one edition = shadow; structural -> retention -> evidence -> fallthrough),
      the country -> region map in classify_utils.py (R-1; ISO numeric codes, Namibia = DB's NA, European Union = Europe), the domicile guard, thresholds
      T_region / T_em per nature group calibrated on the FND-0441 labelled sets + dev (zero false positives, +3 pp, hysteresis), switch
