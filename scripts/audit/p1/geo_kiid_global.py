@@ -1,0 +1,203 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""FND-0442 Phase 2 samples (doc/decisiones/PREREG_FND-0442.md section 4). READ-ONLY on the database; writes only the sample lists (ISIN and stratum fields, never
+document text) under doc/audit/geo_kiid_global/.
+
+  --stage sample              draw holdout A + its reserve, holdout B + its reserve, then dev; refuses to overwrite an existing draw (a sealed sample is drawn once).
+  --stage read --set dev      print the investing sentences of every fund of the dev sample, in batches, to be labelled by reading (document first, blind to the
+                              factsheet). holdout_a / reserve_a / holdout_b / reserve_b are refused until a commit message carries GEO-KIID-GLOBAL-FROZEN.
+
+Populations (current universe, KIID status not WRONG_DOC, none of the excluded ISINs):
+  G1 / G2 / G3 = Geography 'Global' sourced 'kiid' whose KIID extractor (classify_utils.geography_kiid_trace, the switch OFF) returns Global through the objective
+                 window by a benchmark name (GEO_KIID_BENCHMARK_SIGNALS) / the bare "de todo el mundo" / any other phrase of the Global list;
+  G4           = the same funds reached by another route (product-name fallback, the multi-value US guard, an Emerging value): measured in dev only, never fixed here;
+  B            = Geography 'Global' sourced 'default', not Monetario / Alternativo, whose latest geography edition is usable at draw time (no older than 120 days,
+                 no row above 100, total printed weight above 0 and at most 100.01, Ireland + Luxembourg below half of the total: the domicile guard).
+Strata: holdout A / reserve A by (group, nature group); holdout B / reserve B by nature group; dev by group. md5 order inside a stratum (the framework's).
+Excluded: the FND-0441 samples and their ALREADY_SEEN documents (PREREG section 2), the Q0 parser sample, and every ISIN named in the PREREG or the decision record
+(the funds displayed during this study before the seal)."""
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+for _p in (ROOT, ROOT / "scripts" / "audit" / "p1"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+from shared.factsheet_evidence import ground_truth as gt                     # noqa: E402
+import geo_ground_truth as ggt                                                # noqa: E402  -- the FND-0441 excerpt readers (one implementation)
+
+OUT = ROOT / "doc" / "audit" / "geo_kiid_global"
+FROZEN_MARKER = "GEO-KIID-GLOBAL-FROZEN"
+SEALED = ("holdout_a", "reserve_a", "holdout_b", "reserve_b")
+SIZES = {"holdout_a": 125, "reserve_a": 100, "holdout_b": 80, "reserve_b": 100, "dev_per_group": 15}
+MIN_PER_GROUP_A = 20
+EDITION_MAX_AGE_DAYS = 120
+DOMICILES = frozenset({"Ireland", "Luxembourg"})
+NATURE_GROUP = {"Renta Variable": "equity", "Mixtos": "mixed", "Renta Fija Flexible": "bonds", "Renta Fija Corto Plazo": "bonds"}
+_ISIN = re.compile(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b")
+_FIELDS = {"holdout_a": ("isin", "group", "nature_group", "language"), "reserve_a": ("isin", "group", "nature_group", "language"),
+           "holdout_b": ("isin", "nature_group", "language"), "reserve_b": ("isin", "nature_group", "language"), "dev": ("isin", "group", "nature_group", "language")}
+
+
+def kiid_group(trace: tuple, benchmark_signals) -> str:
+    """G1..G4 of one kiid-Global fund from its geography_kiid_trace (guard OFF). Pure."""
+    value, signal, route = trace
+    if value != "Global" or route != "objective":
+        return "G4"
+    if signal in benchmark_signals:
+        return "G1"
+    return "G2" if signal == "de todo el mundo" else "G3"
+
+
+def edition_usable(edition, today: date) -> bool:
+    """The draw-time usability of a geography edition (module docstring). Pure."""
+    if not edition or not edition.get("rows"):
+        return False
+    as_of = edition.get("as_of")
+    if as_of is None or (today - as_of).days > EDITION_MAX_AGE_DAYS:
+        return False
+    weights = [(label, float(w)) for label, w in edition["rows"] if w is not None]
+    if any(w > 100.0 for _, w in weights):
+        return False
+    total = sum(w for _, w in weights if w > 0)
+    if total <= 0 or total > 100.01:
+        return False
+    return sum(w for label, w in weights if label in DOMICILES and w > 0) < 0.5 * total
+
+
+def excluded_isins() -> frozenset:
+    """PREREG section 4 exclusions: the FND-0441 lists and ALREADY_SEEN, the Q0 sample, every ISIN named in the PREREG and the decision record."""
+    out = set(ggt.ALREADY_SEEN)
+    for path in list((ROOT / "doc" / "audit" / "geo_ground_truth").glob("*.csv")) + list((ROOT / "doc" / "audit" / "factsheet_parser_check").glob("*.csv")):
+        with open(path, encoding="utf-8") as fh:
+            out |= {r["isin"] for r in csv.DictReader(fh) if r.get("isin")}
+    for doc in (ROOT / "doc" / "decisiones" / "PREREG_FND-0442.md", ROOT / "doc" / "audit" / "GEO_KIID_GLOBAL_FND-0442.md"):
+        out |= set(_ISIN.findall(doc.read_text(encoding="utf-8")))
+    return frozenset(out)
+
+
+def _load() -> list:
+    import shared.config  # noqa: F401  loads .env
+    from shared.db import get_connection
+    conn = get_connection()
+    try:
+        rows = conn.execute("""
+            SELECT fm.isin, fm.fund_nature, fm.geography, fm.geography_source, k.raw_kiid_text, k.language, k.kiid_status
+            FROM silver.fund_master fm JOIN bronze.fund_kiid_metadata k ON k.isin = fm.isin AND k.kiid_class = 1
+            WHERE fm.in_current_universe = 1 AND fm.geography = 'Global' ORDER BY fm.isin
+        """).fetchall()
+        from shared.factsheet_evidence.store import load_editions
+        editions = load_editions(conn, "geography", [r[0] for r in rows if r[3] == "default"], n=1)
+        conn.rollback()
+    finally:
+        conn.close()
+    keys = ("isin", "nature", "geography", "source", "text", "language", "status")
+    return [dict(zip(keys, r), edition=(editions.get(r[0]) or [None])[0]) for r in rows]
+
+
+def populations(rows, today: date, exclude=frozenset()) -> dict:
+    """{'A': [...], 'B': [...], 'G1'..'G4': [...]} (module docstring). Pure apart from the classifier it calls."""
+    from proyecto1.core import classify_utils as cu
+    pops = {k: [] for k in ("A", "B", "G1", "G2", "G3", "G4")}
+    for r in rows:
+        if r["status"] == "WRONG_DOC" or r["isin"] in exclude:
+            continue
+        lang, ng = r["language"] or "??", NATURE_GROUP.get(r["nature"], "other")
+        if r["source"] == "kiid":
+            g = kiid_group(cu.geography_kiid_trace(r["text"] or "", benchmark_guard=False), cu.GEO_KIID_BENCHMARK_SIGNALS)
+            item = {"isin": r["isin"], "group": g, "nature_group": ng, "language": lang}
+            pops[g].append({**item, "stratum": g})
+            if g != "G4":
+                pops["A"].append({**item, "stratum": f"{g}|{ng}"})
+        elif r["source"] == "default" and r["nature"] in NATURE_GROUP and edition_usable(r["edition"], today):
+            pops["B"].append({"isin": r["isin"], "nature_group": ng, "language": lang, "stratum": ng})
+    return pops
+
+
+def draw(pops: dict, exclude=frozenset()) -> dict:
+    """Holdout A + reserve A, holdout B + reserve B, then dev (15 per group, excluding everything drawn before). Pure."""
+    drawn = gt.draw_sealed({"A": pops["A"], "B": pops["B"]},
+                           [("holdout_a", "A", SIZES["holdout_a"]), ("reserve_a", "A", SIZES["reserve_a"]),
+                            ("holdout_b", "B", SIZES["holdout_b"]), ("reserve_b", "B", SIZES["reserve_b"])], exclude=exclude)
+    taken = frozenset(exclude) | {x["isin"] for s in drawn.values() for x in s}
+    dev = []
+    for g in ("G1", "G2", "G3", "G4"):
+        dev += gt.stratified_sample(pops[g], SIZES["dev_per_group"], exclude=taken)
+    drawn["dev"] = sorted(dev, key=lambda x: (x["group"], gt.md5_key(x["isin"])))
+    per_group = {g: sum(1 for x in drawn["holdout_a"] if x["group"] == g) for g in ("G1", "G2", "G3")}
+    if min(per_group.values()) < MIN_PER_GROUP_A:
+        raise ValueError(f"holdout A holds fewer than {MIN_PER_GROUP_A} of a group: {per_group}")
+    return drawn
+
+
+def _git_messages() -> list:
+    try:
+        return subprocess.run(["git", "log", "-300", "--format=%B%x00"], cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", timeout=60,
+                              check=True).stdout.split("\0")
+    except Exception:                                                  # noqa: BLE001 -- unreadable git means sealed
+        return []
+
+
+def stage_sample(today: date) -> int:
+    if OUT.exists() and any(OUT.glob("*.csv")):
+        print(f"[REFUSED] {OUT} already holds a draw: a sealed sample is drawn once")
+        return 2
+    exclude = excluded_isins()
+    pops = populations(_load(), today, exclude)
+    drawn = draw(pops, exclude)
+    OUT.mkdir(parents=True, exist_ok=True)
+    lines = [f"# Sealed samples of FND-0442 Phase 2 (PREREG section 4), drawn {today.isoformat()} by scripts/audit/p1/geo_kiid_global.py --stage sample.", "",
+             "Populations: " + ", ".join(f"{k} {len(v)}" for k, v in pops.items()) + f"; excluded ISINs {len(exclude)}.",
+             f"Sealed until a commit message carries `{FROZEN_MARKER}`: " + ", ".join(SEALED) + ".", ""]
+    for name in ("holdout_a", "reserve_a", "holdout_b", "reserve_b", "dev"):
+        sample = drawn[name]
+        text = gt.sample_csv(sample, _FIELDS[name])
+        (OUT / f"{name}.csv").write_bytes(text.encode("utf-8"))
+        digest = gt.digest(text)
+        lines.append(f"- `{name}.csv`: {len(sample)} funds, sha256 `{digest}`")
+        print(f"[SAMPLE] {name}: {len(sample)} funds, sha256 {digest[:16]}")
+    (OUT / "SAMPLES.md").write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+    print("[POPULATION] " + ", ".join(f"{k} {len(v)}" for k, v in pops.items()))
+    return 0
+
+
+def stage_read(name: str, batch: int, size: int, width: int) -> int:
+    gt.assert_readable(name, gt.holdout_unlocked(_git_messages(), FROZEN_MARKER), sealed=SEALED)
+    with open(OUT / f"{name}.csv", encoding="utf-8") as fh:
+        listed = list(csv.DictReader(fh))
+    part = listed[batch * size: (batch + 1) * size]
+    docs = {x["isin"]: x for x in ggt._load({r["isin"] for r in part})}
+    print(f"[{name}] batch {batch}: funds {batch * size + 1}-{batch * size + len(part)} of {len(listed)}")
+    for i, r in enumerate(part, batch * size + 1):
+        text = docs.get(r["isin"], {}).get("text")
+        body = ggt.investment_sentences(text, width=width) or "(no investing sentence) " + ggt.objective_excerpt(text, width)
+        print(f"{i} {r['isin']} {r.get('group', '')} {r['language']} {r['nature_group']}: {body}")
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--stage", choices=["sample", "read"], required=True)
+    ap.add_argument("--set", dest="name", choices=list(_FIELDS), default="dev")
+    ap.add_argument("--batch", type=int, default=0)
+    ap.add_argument("--size", type=int, default=20)
+    ap.add_argument("--width", type=int, default=620)
+    args = ap.parse_args(argv)
+    try:
+        if args.stage == "sample":
+            return stage_sample(date.today())
+        return stage_read(args.name, args.batch, args.size, args.width)
+    except PermissionError as exc:
+        print(f"[REFUSED] {exc}")
+        return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -4597,8 +4597,13 @@ def detect_geography_from_kiid_product_name(kiid_text: str) -> Optional[str]:
     return None
 
 
-def detect_geography_from_kiid(kiid_text: str) -> Optional[str]:
+def geography_kiid_trace(kiid_text: str, benchmark_guard: Optional[bool] = None) -> tuple:
     """
+    (geo, signal, route) of the KIID geography extractor (FND-0442: one function, traced). geo is what detect_geography_from_kiid returns;
+    signal = the matched phrase (None for the product-name fallback); route = "objective" | "multi_value" | "product_name" |
+    "benchmark_guarded" (the Q2a guard: a benchmark name of the Global list returns None, no fall-through) | None (no text).
+    benchmark_guard None = the GEO_KIID_BENCHMARK_GUARD_ENABLED switch (OFF: the behaviour before FND-0442).
+
     Detecta Geography desde la ventana objetivo del KIID.
     Solo se usa cuando detect_geography (por nombre) devuelve None.
 
@@ -4616,7 +4621,8 @@ def detect_geography_from_kiid(kiid_text: str) -> Optional[str]:
     "norteamerica") pasan por `_geo_bare_match_guard` antes de aceptarse.
     """
     if not kiid_text:
-        return None
+        return None, None, None
+    guard = _geo_kiid_benchmark_guard_enabled() if benchmark_guard is None else bool(benchmark_guard)
     _obj_start, _obj_end = _get_obj_bounds(kiid_text)
     w = _extract_window(kiid_text.lower(), _obj_start, _obj_end)
 
@@ -4690,10 +4696,12 @@ def detect_geography_from_kiid(kiid_text: str) -> Optional[str]:
             idx = w.find(s)
             if idx == -1:
                 continue
+            if guard and geo == "Global" and s in GEO_KIID_BENCHMARK_SIGNALS:
+                return None, s, "benchmark_guarded"   # FND-0442 Q2a: a benchmark is not a mandate (PREREG section 6)
             if s in ("estados unidos", "norteamerica"):
                 verdict = _geo_bare_match_guard(w, idx)
                 if verdict == "MULTI_VALUE":
-                    return "Global"
+                    return "Global", s, "multi_value"
                 if verdict in ("NEGATED", "ISSUER_DETAIL"):
                     continue
             elif s in ("de todo el mundo", "de cualquier parte del mundo"):
@@ -4760,11 +4768,26 @@ def detect_geography_from_kiid(kiid_text: str) -> Optional[str]:
                 ]
                 if any(m in _pre for m in _RISK_CONTEXT_MARKERS):
                     continue
-            return geo
+            return geo, s, "objective"
 
     # FIX-GEO-3 (2026-07-05): la ventana objetivo no dio señal -- último
     # fallback, el nombre oficial del subfondo en la línea "Producto:".
-    return detect_geography_from_kiid_product_name(kiid_text)
+    return detect_geography_from_kiid_product_name(kiid_text), None, "product_name"
+
+
+# FND-0442 Q2a (PREREG_FND-0442 section 6): the benchmark entries of the KIID Global list. A benchmark or performance objective is not a mandate.
+GEO_KIID_BENCHMARK_SIGNALS = frozenset({"jp morgan global government bond", "global government bond index", "world government bond",
+                                        "bloomberg global aggregate", "msci world", "msci acwi", "ftse world"})
+
+
+def _geo_kiid_benchmark_guard_enabled() -> bool:
+    """FND-0442 switch `GEO_KIID_BENCHMARK_GUARD_ENABLED` (shared/config.py, default False). Read at call time; absent config = OFF."""
+    return bool(getattr(_cfg_catalog, "GEO_KIID_BENCHMARK_GUARD_ENABLED", False)) if _cfg_catalog is not None else False
+
+
+def detect_geography_from_kiid(kiid_text: str) -> Optional[str]:
+    """Geography from the KIID objective window (geography_kiid_trace, under the GEO_KIID_BENCHMARK_GUARD_ENABLED switch)."""
+    return geography_kiid_trace(kiid_text)[0]
 
 
 def detect_esg_from_kiid(kiid_text: str) -> int:

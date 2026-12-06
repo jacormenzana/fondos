@@ -88,3 +88,15 @@ A failure keeps that switch OFF; the other can still ship.
 ## 10. Amendments after this commit
 
 - 2026-12-06, before the Q0 sample was committed and before any PDF was read: section 2 figures corrected. The first version read a `width_bucket` boundary as "above 100" and wrote "total above 100 % on 629"; the exact counts are 129 above 100.01 % and 676 at exactly 100 %. The plan's "94 editions with a weight above 100" had the same error (it counted single-country rows of exactly 100 %): 39. No rule changes; the drawn Q0 sample is unaffected (its strata use the exact boundary).
+- 2026-12-06, at the start of Phase 2, before any Phase 2 sample was drawn and before any document of it was read (no rule changes):
+  - **Groups defined by the signal the extractor returns.** `classify_utils.geography_kiid_trace` (the KIID extractor, now traced: value, signal, route; identical
+    output with the switch OFF, 0 diffs over 3,775 texts) gives each kiid-Global fund its group: G1 = a benchmark entry of the Global list
+    (`GEO_KIID_BENCHMARK_SIGNALS`: jp morgan global government bond, global government bond index, world government bond, bloomberg global aggregate, msci world,
+    msci acwi, ftse world), G2 = bare "de todo el mundo", G3 = any other phrase of the Global list, G4 = any other route (product-name fallback 101, an
+    Emerging value 64, the multi-value US guard 17). Re-measured at the draw: G1 430, G2 231, G3 187, G4 182 (total 1,030 as in section 2; section 2's split
+    438 / 243 / 175 / 174 came from a first-signal scan that did not follow the extractor's own order).
+  - **Holdout B usability at draw time** (the tier's own usability is frozen later): latest geography edition no older than 120 days, no row above 100,
+    total printed weight above 0 and at most 100.01, and Ireland + Luxembourg below half of the total (the domicile guard of the Phase 0 findings).
+  - **Strata:** holdout A and its reserve by (group, nature group); holdout B and its reserve by nature group (equity / mixed / bonds); dev by group. Excluded,
+    beyond section 4: every ISIN named in this page or in the decision record.
+  - Tool: `scripts/audit/p1/geo_kiid_global.py` (sealed sets: holdout_a, reserve_a, holdout_b, reserve_b; marker `GEO-KIID-GLOBAL-FROZEN`).

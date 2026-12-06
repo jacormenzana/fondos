@@ -8,8 +8,8 @@ One page, rewritten in place (working method, outcome packages). Specification: 
 |---|---|
 | 0 — Q0 parser accuracy | **PASS** (below) |
 | 0 — vocabulary / country map, consumer re-test, exit-metric baseline | **done** (below) |
-| 1 — `shared/factsheet_evidence/` + Credit port | not started (own ticket first; FND-0442 DEPENDS_ON it) |
-| 2 — Geography pilot (2a guard, 2b tier) | not started |
+| 1 — `shared/factsheet_evidence/` + Credit port | **done** (FND-0482 CLOSED 2026-12-06) |
+| 2 — Geography pilot (2a guard, 2b tier) | **started** 2026-12-06: extractor traced, `GEO_KIID_BENCHMARK_GUARD_ENABLED` built OFF, sampling tool; samples next (below) |
 
 ## Q0 — DB factsheet geography parser vs the PDF
 
@@ -42,6 +42,14 @@ Findings for the tier design (the parser is faithful; these are properties of wh
 ## Exit metric baseline
 
 In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-only, G1), default 393, mandate 269, name 136, wrong_doc 4. **Backed by evidence (not `default`, not benchmark-only): 997 of 1,832 = 54.4 %.** The precision side is measured on holdout A in Phase 2 (before and after).
+
+## Phase 2 (started 2026-12-06)
+
+- **2a guard built, OFF.** `classify_utils.geography_kiid_trace` returns (value, signal, route); `detect_geography_from_kiid` is its first field. With
+  `GEO_KIID_BENCHMARK_GUARD_ENABLED` ON, a benchmark entry of the Global list returns None (route `benchmark_guarded`), with no fall-through. OFF: 0 diffs
+  against the previous extractor over 3,775 KIID texts.
+- **Groups re-measured at the draw** (PREREG section 10): G1 430, G2 231, G3 187, G4 182 of 1,030 in-universe kiid-Global funds.
+- **Next:** draw and seal the samples, label dev (document first), the owner's blind inter-rater check on 20 sealed dev rows (kappa >= 0.8).
 
 ## Cost log
 
