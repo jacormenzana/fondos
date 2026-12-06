@@ -1,5 +1,7 @@
 # Handoff: FND-0482 (factsheet evidence framework, Phase 1), then FND-0442 (Geography pilot, Phase 2)
 
+> **OBSOLETE (2026-12-06 evening):** superseded by `HANDOFF_FND0482_FND0442_FND0484.md` (both jobs in one session, owner order).
+
 One page, rewritten in place. Rewritten 2026-12-06 evening, after Phase 0 of the FND-0442 package and the source-evidence norm (cb411bd, f6b2b5f). It replaces `HANDOFF_FND0481_FND0442.md` (obsolete). Paste the block below as the session's first message.
 
 ```

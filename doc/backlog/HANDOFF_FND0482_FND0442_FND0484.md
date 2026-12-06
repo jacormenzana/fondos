@@ -18,7 +18,7 @@ START
   test over or revert them. One writing session at a time in the shared tree: if another session committed since f7bd2ff, read its commits first.
 - Verify both receipts (full 40-char sha): python scripts/gov/delivery/delivery_attest.py --verify <sha> for cb411bd and for f6b2b5f.
   The receipt of f6b2b5f was started 2026-12-06 ~15:00 in the background; if it is missing or FAIL, bisect by re-running the failing file only.
-- Ask the owner ONE question at the start, no default recorded as his decision: FND-0484's time box and exit metric. Proposal: 3 sessions; exit =
+- Ask the owner ONE question at the start, no default recorded as the owner's decision: FND-0484's time box and exit metric. Proposal: 3 sessions; exit =
   every selection policy (12) has an M1 emitter built with a calibrated materiality (status dormant:<SW> or enforced), and NORM-021 replaced.
 
 READ FIRST (in order)
@@ -71,7 +71,7 @@ S5 (A, Refs: FND-0442) Phase 2 only after backlog_links --for FND-0442 is clean 
      unmapped (DB's NA), domicile guard (IE + LU >= 50 % of the total: 94 editions). geography_source 'factsheet' (SECONDARY_HELD) needs the CHECK DDL:
      [CARGA MANUAL] one-off, the owner applies it. Samples, labels, gates: PREREG sections 4-7.
 CONTROLS: between commits AST, the targeted tests, POLICY_TESTS. ONE full receipt (--scope full) on the LAST commit of the session, in the background,
-waited for while writing the report. Activating any emitter (switch ON) = the owner's order after the calibrated threshold is in the decision record.
+waited for while writing the report. Activating any emitter (switch ON) = an owner order after the calibrated threshold is in the decision record.
 
 STANDING ORDERS
 - FONDOS_ACTOR=agent:claude-opus-5-5 on every backlog write; shared.backlog_client only (append_log(ap, username, comment); update_attributes refuses
