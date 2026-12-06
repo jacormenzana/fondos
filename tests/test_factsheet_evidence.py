@@ -1,0 +1,213 @@
+# tests/test_factsheet_evidence.py
+# -*- coding: utf-8 -*-
+"""FND-0482 S1: the generic DB-factsheet evidence framework (shared/factsheet_evidence). Pure (R-7: no pipeline.py, no DB).
+Covers: edition validity and shares on the total printed weight; the stateless edition rule (N = 1 latest-edition tier, N = 2: one edition = shadow, two
+agreeing = write, two disagreeing = no write); M1 never acts outside EVIDENCED, rows are INFO and emitted only for a live, calibrated policy; calibration."""
+from __future__ import annotations
+
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from shared import source_policy as sp  # noqa: E402
+from shared.factsheet_evidence import calibrate as cal  # noqa: E402
+from shared.factsheet_evidence import divergence as dv  # noqa: E402
+from shared.factsheet_evidence import measures as ms  # noqa: E402
+
+GEO = ms.EditionSpec(bucket=lambda lab: lab if lab else "UNKNOWN", min_weight=0.0, sum_min=80.0, sum_max=110.0, max_row=100.0, drop_nonpositive=True)
+CREDIT_LIKE = ms.EditionSpec(bucket=lambda lab: lab if lab else "UNKNOWN", min_weight=-10.0, sum_min=80.0, sum_max=110.0)
+
+
+# ── measures ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_shares_are_on_the_total_printed_weight_not_on_100():
+    m = ms.measure_edition([("Europe", 45.0), ("United States", 45.0)], GEO)
+    assert m["valid"] and m["total"] == 90.0
+    assert m["shares"] == {"Europe": 0.5, "United States": 0.5}
+
+
+def test_nonpositive_rows_are_ignored_only_when_the_spec_says_so():
+    rows = [("Europe", 100.0), ("Cash", -5.0), (None, 0.0)]
+    g = ms.measure_edition(rows, GEO)
+    assert g["n"] == 1 and g["total"] == 100.0 and g["valid"]
+    c = ms.measure_edition(rows, CREDIT_LIKE)
+    assert c["n"] == 3 and c["total"] == 95.0 and c["min_row"] == -5.0 and c["valid"]
+
+
+@pytest.mark.parametrize("rows, spec, reason", [
+    ([], GEO, "empty"),
+    ([("Cash", -5.0)], GEO, "empty"),                                  # every row dropped
+    ([("AAA", 100.0), ("Cash", -12.0)], CREDIT_LIKE, "negative_weight"),
+    ([("Europe", 2339.92)], GEO, "row_above_max"),                     # the measured 2,339.92 % currency edition
+    ([("Europe", 60.0)], GEO, "sum_out_of_band"),
+    ([("Europe", 70.0), ("Asia", 50.0)], GEO, "sum_out_of_band"),
+])
+def test_an_unusable_edition_says_why(rows, spec, reason):
+    m = ms.measure_edition(rows, spec)
+    assert not m["valid"] and m["invalid_reason"] == reason
+
+
+def test_top_bucket_ignores_unknown_and_breaks_ties_deterministically():
+    m = ms.measure_edition([(None, 60.0), ("USD", 20.0), ("EUR", 20.0)], GEO)
+    assert ms.top_bucket(m) == ("EUR", 0.2)
+    assert ms.top_bucket(ms.measure_edition([(None, 100.0)], GEO)) == (None, None)
+
+
+def test_months_old():
+    assert ms.months_old(date(2026, 9, 1), date(2026, 12, 6)) == 3
+    assert ms.months_old(None, date(2026, 12, 6)) is None
+
+
+# ── the edition rule ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def ed(as_of, value, valid=True):
+    return {"as_of": as_of, "valid": valid, "v": value}
+
+
+D1, D2, D3 = date(2026, 10, 1), date(2026, 11, 1), date(2026, 12, 1)
+decide = lambda e: e["v"]  # noqa: E731
+
+
+def test_n1_reads_the_latest_edition_only():
+    v = ms.edition_rule([ed(D1, "A"), ed(D2, "B")], n_required=1, decide=decide)
+    assert (v.mode, v.value, v.as_of) == (ms.WRITE, "B", D2)
+    assert ms.edition_rule([ed(D1, "A"), ed(D2, "B", valid=False)], n_required=1, decide=decide).mode == ms.UNUSABLE
+
+
+def test_n2_one_edition_is_shadow():
+    v = ms.edition_rule([ed(D3, "Europa")], n_required=2, decide=decide)
+    assert (v.mode, v.value, v.editions_used) == (ms.SHADOW, "Europa", 1)
+
+
+def test_n2_two_agreeing_editions_write():
+    v = ms.edition_rule([ed(D3, "Europa"), ed(D2, "Europa"), ed(D1, "Asia")], n_required=2, decide=decide)
+    assert (v.mode, v.value, v.as_of) == (ms.WRITE, "Europa", D3)
+
+
+def test_n2_two_disagreeing_editions_do_not_write():
+    assert ms.edition_rule([ed(D2, "Asia"), ed(D3, "Europa")], n_required=2, decide=decide).mode == ms.DISAGREE
+
+
+def test_n2_an_invalid_edition_among_the_latest_two_is_unusable_and_none_when_undecided():
+    assert ms.edition_rule([ed(D2, "Europa", valid=False), ed(D3, "Europa")], n_required=2, decide=decide).mode == ms.UNUSABLE
+    assert ms.edition_rule([ed(D2, None), ed(D3, "Europa")], n_required=2, decide=decide).mode == ms.NONE
+    assert ms.edition_rule([], n_required=2, decide=decide).mode == ms.NONE
+    with pytest.raises(ValueError):
+        ms.edition_rule([], n_required=0, decide=decide)
+
+
+# ── divergence (M1) ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def j(state=sp.EVIDENCED, primary="USD", secondary="EUR", materiality=0.0, attribute="Credit_Quality"):
+    return dv.judge("LU0000000001", attribute, primary_value=primary, primary_source="kiid_text", primary_state=state, secondary_value=secondary,
+                    distance=dv.exact_distance, materiality=materiality, as_of=date(2026, 11, 30), rule="exact", extractor_version="x 1")
+
+
+@pytest.mark.parametrize("state", [s for s in sp.STATES if s != sp.EVIDENCED])
+def test_m1_validates_evidence_only(state):
+    out = j(state=state)
+    assert out.outcome == dv.SKIPPED and out.reason == f"primary_{state.lower()}"
+    assert dv.dq_issue(out) is None and dv.log_row(out) is None
+
+
+def test_m1_skips_a_missing_side_an_uncalibrated_materiality_and_an_abstaining_distance():
+    assert j(primary=None).reason == "no_primary"
+    assert j(secondary=None).reason == "no_secondary"
+    assert j(materiality=None).reason == "materiality_uncalibrated"
+    out = dv.judge("X", "Credit_Quality", primary_value=1, primary_source="kiid_text", primary_state=sp.EVIDENCED, secondary_value=2,
+                   distance=lambda a, b: None, materiality=0.0)
+    assert out.reason == "distance_abstains"
+
+
+def test_a_divergence_is_an_info_row_with_both_values_both_sources_and_the_edition():
+    out = j()
+    assert out.outcome == dv.DIVERGED and out.distance == 1.0
+    code, level, status, msg = dv.dq_issue(out)
+    assert (code, level, status) == ("CQ_SRC_DIVERGENCE", "INFO", "INFO")
+    for part in ("[LU0000000001]", "'USD' (kiid_text)", "'EUR' (factsheet_db", "as_of 2026-11-30", "extractor x 1", "rule exact"):
+        assert part in msg
+    assert dv.log_row(out)[:3] == ("LU0000000001", dv.LOG_STEP, "INFO")
+
+
+def test_a_convergence_writes_no_dq_row_and_one_converged_history_line():
+    out = j(secondary=" usd ")
+    assert out.outcome == dv.CONVERGED and dv.dq_issue(out) is None
+    assert dv.log_row(out)[3].startswith("[CQ_SRC_CONVERGED]")
+
+
+def test_info_is_unranked_so_a_divergence_never_raises_the_flag():
+    from shared.config import DATA_QUALITY_SEVERITY
+    assert sp.DIVERGENCE_LEVEL not in DATA_QUALITY_SEVERITY
+
+
+def test_nothing_is_emitted_while_the_policy_is_planned_or_uncalibrated():
+    for p in sp.POLICIES:
+        if p.m1_status.startswith("planned") or sp.materiality_threshold(p.attribute) is None:
+            assert not sp.m1_may_emit(p.attribute, {k: True for k in ("CREDIT_QUALITY_FACTSHEET_ENABLED",)})
+    assert dv.emitted([j()], {"CREDIT_QUALITY_FACTSHEET_ENABLED": True}) == ([], [])
+
+
+def test_m1_may_emit_follows_status_switch_and_materiality(monkeypatch):
+    import dataclasses
+    base = sp.policy("Credit_Quality")
+    for m1, mat, switches, want in [
+        ("dormant:CQ_M1_ENABLED", "exact", None, False),                       # omitted switch = OFF (fail-safe)
+        ("dormant:CQ_M1_ENABLED", "exact", {"CQ_M1_ENABLED": True}, True),
+        ("enforced", "exact", None, True),
+        ("enforced", "planned:FND-0484", None, False),                         # uncalibrated
+        ("enforced", "0.25", None, True),
+    ]:
+        monkeypatch.setitem(sp._BY_ATTRIBUTE, "Credit_Quality", dataclasses.replace(base, m1_status=m1, materiality=mat))
+        assert sp.m1_may_emit("Credit_Quality", switches) is want, (m1, mat, switches)
+    monkeypatch.setitem(sp._BY_ATTRIBUTE, "Credit_Quality", dataclasses.replace(base, m1_status="enforced", materiality="exact"))
+    issues, logs = dv.emitted([j(), j(secondary="USD"), j(state=sp.DEFAULT)])
+    assert [i[0] for i in issues] == ["CQ_SRC_DIVERGENCE"]
+    assert [r[3].split("]")[0] + "]" for r in logs] == ["[CQ_SRC_DIVERGENCE]", "[CQ_SRC_CONVERGED]"]
+
+
+def test_materiality_grammar():
+    assert sp.materiality_threshold("Benchmark_Asset_Class") is None          # not_a_defect
+    assert sp.materiality_threshold("Credit_Quality") is None or isinstance(sp.materiality_threshold("Credit_Quality"), float)
+
+
+# ── calibrate ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_quantile_matches_linear_interpolation():
+    assert cal.quantile([0.0, 1.0, 2.0, 3.0], 0.5) == 1.5
+    assert cal.quantile([], 0.5) is None and cal.quantile([7.0], 0.9) == 7.0
+
+
+def test_distribution_and_the_two_unlabelled_proposals():
+    d = [0.0] * 90 + [0.1] * 5 + [1.0] * 4 + [None]
+    dist = cal.distribution(d)
+    assert (dist["n"], dist["abstained"], dist["zero"], dist["nonzero"], dist["max"]) == (99, 1, 90, 9, 1.0)
+    ex = cal.propose_exact(d)
+    assert (ex["threshold"], ex["emitted"], ex["n"]) == (0.0, 9, 99)
+    nu = cal.propose_numeric(d, floor=0.2, q=0.95)
+    assert nu["threshold"] == 0.2 and nu["emitted"] == 4                 # the q95 (0.1) is below the floor
+    assert cal.propose_numeric([0.0] * 10 + [5.0] * 10, floor=0.2, q=0.5)["threshold"] == 2.5
+
+
+def test_labelled_proposal_and_wilson():
+    assert cal.zero_fp_threshold([0.10, 0.31, None], margin=0.03) == pytest.approx(0.34)
+    assert cal.zero_fp_threshold([], margin=0.03) is None
+    assert cal.wilson_upper(0, 15) == pytest.approx(0.1528, abs=1e-3)
+    assert cal.wilson_upper(0, 0) is None
+
+
+def test_render_is_a_markdown_table():
+    lines = cal.render("Fund_Currency", cal.distribution([0.0, 1.0]), cal.propose_exact([0.0, 1.0]), note="profile.currency")
+    assert lines[0].startswith("**Fund_Currency** (exact): profile.currency")
+    assert lines[4].count("|") == 13 and "1 of 2 (50 %)" in lines[4]
+
+
+def test_the_framework_is_pure():
+    import ast
+    for name in ("measures", "divergence", "calibrate"):
+        tree = ast.parse((_ROOT / "shared" / "factsheet_evidence" / f"{name}.py").read_text(encoding="utf-8"))
+        imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        imported |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        assert imported <= {"__future__", "dataclasses", "datetime", "typing", "math", "shared"}, (name, imported)
+        assert "execute" not in {getattr(n.func, "attr", None) for n in ast.walk(tree) if isinstance(n, ast.Call)}, name

@@ -354,6 +354,27 @@ def secondary_may_act(attribute: str, state: str, candidate_source: Optional[str
     return _status_live(p.m2_status, switches)
 
 
+def materiality_threshold(attribute: str) -> Optional[float]:
+    """The calibrated materiality of `attribute` as a distance threshold (a divergence is a distance ABOVE it): 'exact' = 0.0 (any difference of a
+    categorical value), a number = itself; None while it is 'planned:FND-nnnn' / 'not_a_defect' (uncalibrated: nothing is emitted, §4)."""
+    m = _BY_ATTRIBUTE[attribute].materiality
+    if m == "exact":
+        return 0.0
+    try:
+        return float(m)
+    except ValueError:
+        return None
+
+
+def m1_may_emit(attribute: str, switches: Optional[Mapping[str, bool]] = None) -> bool:
+    """Whether the M1 cross-check of `attribute` may emit its divergence rows (§4): a policy with an INFO divergence code, a calibrated materiality and a
+    live M1 status ('enforced', or 'enforced:<SWITCH>' / 'dormant:<SWITCH>' with the switch passed as ON; omitted = OFF, fail-safe)."""
+    p = _BY_ATTRIBUTE.get(attribute)
+    if p is None or not p.divergence_code or p.divergence_level != DIVERGENCE_LEVEL or materiality_threshold(attribute) is None:
+        return False
+    return _status_live(p.m1_status, switches)
+
+
 def active_exceptions(attribute: str, switches: Optional[Mapping[str, bool]] = None) -> tuple:
     """The registered exceptions of `attribute` that are live: 'enforced', or switched with the switch passed as ON. Evaluated apart from M2 (§6)."""
     return tuple(e for e in EXCEPTIONS if e.attribute == attribute and _status_live(e.status, switches))
