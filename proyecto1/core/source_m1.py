@@ -58,6 +58,7 @@ SECTOR_SWITCH = "FACTSHEET_M1_SECTOR_ENABLED"
 SECTOR_MIN_KNOWN_SHARE = 0.50                  # the sector edition must give a GICS sector to at least half of its printed total
 SECTOR_NATURES = frozenset({"Renta Variable"})
 IFOCUS_SWITCH = "FACTSHEET_M1_IFOCUS_ENABLED"
+ACCESS_SWITCH = "FACTSHEET_M1_ACCESS_ENABLED"
 IFOCUS_EXCEPTION = "EXC-IFOC-BROAD"             # the registered exception that lets M1 judge the no-theme default 'Broad' (owner, log 3610)
 NATURE_MIN_KNOWN_SHARE = 0.50                  # the asset edition must give a class to at least half of its printed total
 FX_ATTRIBUTES = ("Fund_Currency", "Hedging_Policy", "Asset_Currency")
@@ -494,6 +495,52 @@ def ifocus_documentary(name: Optional[str], kiid_text: Optional[str], nature: Op
     return theme, focus
 
 
+# ── slice 9: Class_Access_KID (FACTSHEET_M1_ACCESS_ENABLED, ships OFF) ─────────────────────────────────────────────────────────────────────────
+def kid_min_reading(kiid_text: Optional[str]) -> Optional[tuple]:
+    """(value, unit) of the minimum this pass's KID text states (kid_access_terms, the one reader: P#11); None when the text states none."""
+    try:
+        from core.kid_access_terms import kid_access_terms, NOT_STATED
+    except ImportError:
+        from proyecto1.core.kid_access_terms import kid_access_terms, NOT_STATED
+    t = kid_access_terms(kiid_text)
+    if t["kid_min_ccy"] in (None, NOT_STATED) or t["kid_min_initial"] is None:
+        return None
+    return float(t["kid_min_initial"]), t["kid_min_ccy"]
+
+
+def access_state(reading: Optional[tuple]) -> str:
+    """EVIDENCED when this pass's KID text states a minimum, NOT_DISCOVERED otherwise (a stored value the text no longer gives is not judged)."""
+    return sp.EVIDENCED if reading else sp.NOT_DISCOVERED
+
+
+def access_distance(primary, secondary) -> Optional[float]:
+    """Relative gap abs(a - b) / max(a, b) between the KID minimum and DB's, both '<value> <unit>' with the SAME unit (an ISO currency or SHR); 0 when
+    both are 0. Abstains (None) when the units differ: a currency or a share count against money is a different measure, not a gap."""
+    try:
+        (a, ua), (b, ub) = primary.split(" ", 1), secondary.split(" ", 1)
+        a, b = float(a), float(b)
+    except (AttributeError, ValueError):
+        return None
+    if ua != ub:
+        return None
+    top = max(abs(a), abs(b))
+    return 0.0 if top == 0 else round(abs(a - b) / top, 8)
+
+
+def _min_str(value, unit) -> Optional[str]:
+    return None if value is None or not unit else f"{float(value):g} {unit}"
+
+
+def access_judgement(isin: str, *, kiid_text: Optional[str], terms: Optional[dict]):
+    """The Class_Access_KID M1 judgement of one fund: the minimum this pass's KID text states against DB's latest factsheet minimum. Pure."""
+    t = terms or {}
+    reading = kid_min_reading(kiid_text)
+    return dv.judge(isin, "Class_Access_KID", primary_value=_min_str(*reading) if reading else None, primary_source="kiid_text",
+                    primary_state=access_state(reading), secondary_value=_min_str(t.get("min_initial"), t.get("min_ccy")), distance=access_distance,
+                    materiality=sp.materiality_threshold("Class_Access_KID"), as_of=t.get("as_of"),
+                    rule=f"relative gap of the minimum initial investment, same unit only (DB min_source {t.get('min_source')})", extractor_version=None)
+
+
 # ── the one bulk reader (claimed as a loader of the FX policies) ────────────────────────────────────────────────────────────────────────────
 _Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version, risk_level, ogc_pct, ogc_date FROM silver.fund_factsheet_profile "
               "WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) ORDER BY isin, as_of DESC")
@@ -535,6 +582,16 @@ def load_sector_context(conn, isins=None) -> dict:
     """{'sector': {isin: latest sector edition}}: one read-only bulk query through the framework's edition reader (FND-0482)."""
     wanted = sorted({str(i) for i in isins}) if isins is not None else None
     return {"sector": {isin: eds[0] for isin, eds in load_editions(conn, "sector", wanted, n=1).items() if eds}}
+
+
+def load_access_context(conn, isins=None) -> dict:
+    """{'terms': {isin: DB's latest terms row}}: shared.class_access.load_latest_terms (P#11, the one reader of the table), narrowed to `isins`."""
+    from shared.class_access import load_latest_terms
+    terms = load_latest_terms(conn)
+    if isins is not None:
+        wanted = {str(i) for i in isins}
+        terms = {i: t for i, t in terms.items() if i in wanted}
+    return {"terms": terms}
 
 
 def load_ifocus_context(conn, isins=None) -> dict:

@@ -155,6 +155,7 @@ _FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context", _FE_STORE)
 _SRRI_LOADERS = (f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_srri_m1_context")
 _SECT_LOADERS = (f"{_SM1}::load_sector_context", f"{_PL}::_sector_m1_context")
 _IFOC_LOADERS = (f"{_SM1}::load_ifocus_context", f"{_PL}::_ifocus_m1_context")
+_ACC_LOADERS = (f"{_SM1}::load_access_context", f"{_PL}::_access_m1_context")
 _FEE_LOADERS = (f"{_SM1}::load_fee_context", f"{_PL}::_fee_m1_context")
 _NAT_LOADERS = (f"{_SM1}::load_nature_context", f"{_PL}::_nature_m1_context")
 _OGC_LOADERS = (f"{_SM1}::load_ogc_context", f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_ogc_m1_context")
@@ -286,11 +287,15 @@ POLICIES: tuple = (
         controls=("config:FACTSHEET_M1_SECTOR_ENABLED",), columns=("sector_focus",)),
     SourcePolicy(
         attribute="Class_Access_KID", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
-        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
+        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_ACCESS_ENABLED", m2_status="forbidden",
+        divergence_code="ACC_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.5", derived_attributes=(),
         conflict_rule="the KID's investor restriction and minimum (FND-0475 S3); the DB terms' min_initial is a different fact (what the distributor "
-                      "requires), compared, never merged",
-        code_sources=("proyecto1/core/kid_access_terms.py::kid_access_terms",),
+                      "requires), compared, never merged. M1: the relative gap between the minimum this pass's KID text states and DB's latest "
+                      "minimum, same unit only (the restriction has no DB counterpart)",
+        code_sources=("proyecto1/core/kid_access_terms.py::kid_access_terms", f"{_SM1}::access_judgement", f"{_SM1}::access_distance",
+                      f"{_SM1}::access_state", f"{_SM1}::kid_min_reading"),
+        feeders=_ACC_LOADERS + (f"{_PL}::_access_m1_issues", f"{_PL}::run_block"), loaders=_ACC_LOADERS,
+        controls=("config:FACTSHEET_M1_ACCESS_ENABLED",),
         columns=("investor_restriction", "kid_min_initial", "kid_min_ccy")),
 )
 

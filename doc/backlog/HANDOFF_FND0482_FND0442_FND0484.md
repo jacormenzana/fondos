@@ -1,6 +1,6 @@
 # Handoff: FND-0484 (selection cross-checks), then FND-0442 (Geography pilot); FND-0482 delivered
 
-One page, rewritten in place. Last rewritten 2026-12-06, at the end of the session that delivered ed5f3ad, a5ed217, 5b46027 and the commit that closes FND-0482.
+One page, rewritten in place. Last rewritten 2026-12-06, after FND-0484 slices 4-9 (OGC, NAT, FEE, SECT, IFOC, ACC) and the theme fix 9d2b9ae.
 
 The owner's directives of 2026-12-06 stand (FND-0484 log 3576):
 - the interleaved sequence;
@@ -19,9 +19,7 @@ START
 - Verify the receipt of the last commit of the previous session: python scripts/gov/delivery/delivery_attest.py --verify <full sha>.
   - A FAIL: re-run only the failing file, fix, commit; never one receipt per commit.
   - A stale out/audit/delivery_attest.lock whose PID is dead blocks receipts for 4 h (FND-0485). Check the PID before removing it.
-- FND-0482: delivered (689d418, receipt PASS). Moved to READY_FOR_DEPLOY 2026-12-06 17:1x after the owner's close was refused STALE_PROBES
-  (the f71ace1 impact note, 16:54). Before giving the owner a close_release line, run bc.gate_blockers("FND-0482", "CLOSED", True):
-  it must be empty. Never close it from the session.
+- FND-0482: CLOSED 2026-12-06 (R2026.12-P1-FACTSHEET-EVIDENCE). Before any close_release line for another ticket: bc.gate_blockers(id, "CLOSED", True) == [].
 - Read: doc/audit/SOURCE_M1_FND-0484.md (decision record), the FND-0484 logs from 3586 on, PREREG_FND-0442.md section 6.
 
 STATE (verified 2026-12-06; re-verify)
@@ -32,27 +30,19 @@ STATE (verified 2026-12-06; re-verify)
   - ground_truth: sealed stratified draws in plan order, freeze marker, n_changed floor + reserve top-up. geo_ground_truth.py is its Geography
     configuration;
   - replay: COALESCE-faithful, all switch combinations, one CSV text per combination, versus().
-- FND-0484, session 1 of 3 spent; 4 of 12 calibrated (FCY, HDG, CQ, SRRI).
-  - LIVE since 2026-12-06 by the owner's order (log 3586): FACTSHEET_M1_FX_ENABLED ON (FCY 5 of 2,937, HDG 14 of 195; ACY silent, uncalibrated) and
-    FACTSHEET_M1_CQ_ENABLED ON (CQ 3 of 92).
-  - A rolled-back smoke on 42 live funds gave exactly those 22 INFO rows.
-  - Divergence history = ingestion_log, step SOURCE_M1, as a key=value record (norm section 4, divergence.parse_record). No DDL.
-  - LIVE since 2026-12-06 by the owner's order (log 3593): FACTSHEET_M1_SRRI_ENABLED ON at 2+ SRI steps, PRIIPs KID only (7 of 2,626;
-    3 of them LU33 classes). Receipts 8774dae PASS, f71ace1 running at handoff time.
-  - Ongoing_Charge measured, not built: PRIIPs 2,835 pairs, 54 / 12 / 2 above a 10 / 25 / 50 % relative gap; UCITS abstains.
-  - Still planned: Fund_Nature, Ongoing_Charge, One_Off_Fees, Investment_Focus, Sector_Focus, Class_Access_KID, and Geography (moved here from FND-0482).
-- After the next P1 pass: check the 29 expected INFO rows (FCY 5, HDG 14, CQ 3, SRRI 7) and the SOURCE_M1 lines.
+- FND-0484: 10 of 12 policies built (all but Asset_Currency calibration and Geography). Record: doc/audit/SOURCE_M1_FND-0484.md (status table at the top).
+  - ON by owner order (2026-12-06): FX trio (FCY, HDG; ACY silent), CQ, SRRI at 2+ steps, OGC at 0.10, NAT at 0.75, FEE (any excess), SECT at 0.9
+    (logs 3586, 3593, 3604, 3608, 3610).
+  - Built, OFF, awaiting the owner's ON order: FACTSHEET_M1_IFOCUS_ENABLED (0.9 by ruling, EXC-IFOC-BROAD, 30 rows; 82be73e),
+    FACTSHEET_M1_ACCESS_ENABLED (0.5 proposed, 8 rows).
+  - Theme fix 9d2b9ae (tech inside biotech / medtech) PASS; the 18 funds refreshed (log 3611); Sector_Focus now 0 rows at 0.9.
+  - Divergence history = ingestion_log, step SOURCE_M1, key=value record (divergence.parse_record). No DDL.
+- After the next P1 pass: check the INFO rows per code against the record's calibrated counts and the SOURCE_M1 lines.
 - ACY is blocked by the primary defect logged on FND-0325 (log 3577). Recalibrate it after that fix.
 
 SEQUENCE
-S1 (Refs: FND-0484) next selection policies. Each one = config + read-only calibration + an OFF switch + codes in the registry, both norms and the record:
-   - Fund_Nature (vs the asset breakdown; M2 forbidden; never derive the nature);
-   - Ongoing_Charge (profile ogc_pct, percent vs ratio);
-   - One_Off_Fees (DB terms entry_applied_pct);
-   - Investment_Focus / Sector_Focus (breakdowns);
-   - Class_Access_KID (DB terms min_initial).
-   Emit through divergence.emitted (inherits the record format).
-   Then retire NORM-021 (p1_factsheet_sync.kid_audit) once every pair it counts has a per-fund emitter.
+S1 (Refs: FND-0484) remaining: the ON orders above; Geography after the FND-0442 tier calibration; then retire NORM-021 (p1_factsheet_sync.kid_audit)
+   once every pair it counts has a per-fund emitter (risk_level, ogc, entry fee and the KID minimum now do; check mgmt_fee_le_kid_cost, share_type, horizon).
 S2 (Refs: FND-0442) once FND-0482 is CLOSED and backlog_links --for FND-0442 is clean:
    - Phase 2a: the KIID benchmark guard;
    - Phase 2b: the Geography tier as a TierSpec, N=2 (one edition = shadow), with ground_truth (marker GEO-KIID-GLOBAL-FROZEN, n_changed floor)

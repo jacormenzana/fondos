@@ -111,6 +111,7 @@ def main(argv=None) -> int:
     _fee(args.sample)
     _sector(args.sample)
     _ifocus(args.sample)
+    _access(args.sample)
     return RC_OK
 
 
@@ -378,6 +379,49 @@ def _ifocus(sample: int) -> None:
         print(f"above {t:.2f}: {cal.rate_above(dists, t)[0]} of {len(dists)}")
     for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
         print(f"  {j.isin}: {d:.2f}; {j.primary_value} vs {str(j.secondary_value)[:60]} (as_of {j.as_of})")
+    print()
+
+
+def _access(sample: int) -> None:
+    """Class_Access_KID: every universe fund's KID minimum (its stored KID text, read by kid_access_terms) against DB's latest factsheet minimum, judged by
+    source_m1.access_judgement. WRONG_DOC excluded (its text is another fund's)."""
+    from shared.db import get_connection
+    from shared import source_policy as sp
+    from shared.factsheet_evidence import calibrate as cal
+    from shared.factsheet_evidence import divergence as dv
+    from proyecto1.core import source_m1 as m1
+    conn = get_connection()
+    try:
+        ctx = m1.load_access_context(conn)
+        rows = conn.execute("SELECT m.isin, k.raw_kiid_text FROM silver.fund_master m "
+                            "JOIN bronze.fund_kiid_metadata k ON k.isin = m.isin AND k.kiid_class = 1 "
+                            "WHERE m.in_current_universe = 1 AND COALESCE(k.kiid_status, '') <> 'WRONG_DOC' ORDER BY m.isin").fetchall()
+        conn.rollback()
+    finally:
+        conn.close()
+    counts: dict = {}
+    dists, bad, units = [], [], []
+    for isin, text in rows:
+        j = m1.access_judgement(isin, kiid_text=text, terms=ctx["terms"].get(isin))
+        k = j.outcome if j.outcome != dv.SKIPPED else j.reason
+        counts[k] = counts.get(k, 0) + 1
+        if j.distance is not None:
+            dists.append(j.distance)
+            if j.distance > 0:
+                bad.append((j.distance, j))
+        elif j.reason == "distance_abstains":
+            units.append(j)
+    print(f"## Class_Access_KID (materiality in the registry: {sp.policy('Class_Access_KID').materiality})")
+    print("outcomes / skip reasons: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
+    for line in cal.render("Class_Access_KID", cal.distribution(dists), cal.propose_numeric(dists, floor=0.5), note="relative gap of the minimum, same unit"):
+        print(line)
+    for t in (0.0, 0.1, 0.5, 0.9):
+        print(f"above {t:.2f}: {cal.rate_above(dists, t)[0]} of {len(dists)}")
+    for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
+        print(f"  {j.isin}: {d:.2f}; KID {j.primary_value} vs DB {j.secondary_value} (as_of {j.as_of})")
+    print(f"unit mismatches (abstain): {len(units)}")
+    for j in units[:sample]:
+        print(f"  {j.isin}: KID {j.primary_value} vs DB {j.secondary_value}")
     print()
 
 

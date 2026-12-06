@@ -581,6 +581,31 @@ def _ifocus_m1_issues(conn, isin, record, kiid_text, fund_name, ctx) -> list:
     return issues
 
 
+def _access_m1_context(conn):
+    """FND-0484 slice 9: None while FACTSHEET_M1_ACCESS_ENABLED is OFF (nothing is read). ON: DB's latest terms row of every fund, one bulk read per run
+    (source_m1.load_access_context). A failed read raises."""
+    from shared import config as _cfg_m1
+    if not getattr(_cfg_m1, "FACTSHEET_M1_ACCESS_ENABLED", False):
+        return None
+    from core import source_m1 as _m1
+    ctx = _m1.load_access_context(conn)
+    print(f"[M1-ACCESS] ON: {len(ctx['terms'])} DB terms rows loaded")
+    return ctx
+
+
+def _access_m1_issues(conn, isin, kiid_text, ctx) -> list:
+    """FND-0484 slice 9: the Class_Access_KID M1 row of one fund (source_m1.access_judgement on this pass's KID text); INFO DQ tuples returned, the
+    SOURCE_M1 history line written to ingestion_log. Never writes a value (M2 forbidden; the KID columns are written by p1_factsheet_sync)."""
+    from shared import config as _cfg_m1
+    from shared.factsheet_evidence import divergence as _dv
+    from core import source_m1 as _m1
+    j = _m1.access_judgement(isin, kiid_text=kiid_text, terms=ctx["terms"].get(isin))
+    issues, logs = _dv.emitted([j], {_m1.ACCESS_SWITCH: bool(getattr(_cfg_m1, "FACTSHEET_M1_ACCESS_ENABLED", False))})   # literal: test_impact
+    for _isin, step, status, message in logs:
+        log_ingestion(conn, _isin, step, status, message)
+    return issues
+
+
 def _geo_mandate_fallback_enabled() -> bool:
     """FND-0441: lee GEO_MANDATE_FALLBACK_ENABLED en runtime (config = dependency leaf). OFF por defecto."""
     try:
@@ -1098,6 +1123,7 @@ def run_block(
     _m1_fee = _fee_m1_context(conn)               # FND-0484: None while FACTSHEET_M1_FEE_ENABLED is OFF
     _m1_sector = _sector_m1_context(conn)         # FND-0484: None while FACTSHEET_M1_SECTOR_ENABLED is OFF
     _m1_ifocus = _ifocus_m1_context(conn)         # FND-0484: None while FACTSHEET_M1_IFOCUS_ENABLED is OFF
+    _m1_access = _access_m1_context(conn)         # FND-0484: None while FACTSHEET_M1_ACCESS_ENABLED is OFF
 
     for idx, isin in enumerate(isins, 1):
         _t_fund_start = time.perf_counter()
@@ -3343,6 +3369,8 @@ def run_block(
                 _dq_issues.extend(_sector_m1_issues(conn, isin, fund_master_record, kiid_text, fund_name, _m1_sector))
             if _m1_ifocus is not None:
                 _dq_issues.extend(_ifocus_m1_issues(conn, isin, fund_master_record, kiid_text, fund_name, _m1_ifocus))
+            if _m1_access is not None:
+                _dq_issues.extend(_access_m1_issues(conn, isin, kiid_text, _m1_access))
 
             # FIX-DQ-1: rollup final de Data_Quality_Flag -- único punto de
             # escritura, tras acumular todos los issues detectados durante

@@ -150,7 +150,7 @@ def test_the_pipeline_reads_each_switch_by_its_literal_name():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
     for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH, m1.NATURE_SWITCH, m1.FEE_SWITCH, m1.SECTOR_SWITCH,
-               m1.IFOCUS_SWITCH):
+               m1.IFOCUS_SWITCH, m1.ACCESS_SWITCH):
         assert text.count(f'getattr(_cfg_m1, "{sw}", False)') == 2, sw
     assert "getattr(_cfg_m1, _m1." not in text
 
@@ -540,3 +540,51 @@ def test_ifocus_documentary_is_the_characterizer_chain():
     from core.fund_characterizer import documentary_focus
     theme, focus, _ = documentary_focus("acme global equity fund", None, "Renta Variable")
     assert m1.ifocus_documentary("ACME GLOBAL EQUITY FUND", None, "Renta Variable") == (theme, focus) == ("Core/General", "Broad")
+
+
+# ── slice 9: Class_Access_KID (FACTSHEET_M1_ACCESS_ENABLED, ships OFF) ──────────────────────────────────────────────────────────────────────────────
+KID_MIN = "Minimum initial investment: 100,000 EUR. Other text."
+
+
+def acc(text=KID_MIN, terms=None):
+    terms = {"as_of": AS_OF, "min_initial": 1_000_000.0, "min_ccy": "EUR", "min_source": "own_row"} if terms is None else terms
+    return m1.access_judgement("LU0000000001", kiid_text=text, terms=terms)
+
+
+def test_access_ships_off_dormant_info():
+    assert cfg.FACTSHEET_M1_ACCESS_ENABLED is False
+    p = sp.policy("Class_Access_KID")
+    assert p.m1_status == f"dormant:{m1.ACCESS_SWITCH}" and p.divergence_code == "ACC_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert sp.materiality_threshold("Class_Access_KID") == pytest.approx(0.5) and p.m2_status == "forbidden"
+    assert not sp.m1_may_emit("Class_Access_KID") and sp.m1_may_emit("Class_Access_KID", {m1.ACCESS_SWITCH: True})
+
+
+def test_kid_min_reading_is_kid_access_terms():
+    assert m1.kid_min_reading(KID_MIN) == (100000.0, "EUR")
+    assert m1.kid_min_reading("No minimum is stated here.") is None and m1.kid_min_reading(None) is None
+
+
+def test_access_distance_is_the_relative_gap_in_one_unit():
+    assert m1.access_distance("100000 EUR", "1e+06 EUR") == pytest.approx(0.9)
+    assert m1.access_distance("5000 USD", "5000 USD") == 0.0 and m1.access_distance("0 EUR", "0 EUR") == 0.0
+    assert m1.access_distance("5000 USD", "5000 EUR") is None          # another currency: a different measure, not a gap
+    assert m1.access_distance("1 SHR", "6.01 EUR") is None and m1.access_distance(None, "1 EUR") is None
+
+
+def test_a_different_minimum_diverges_and_the_same_converges():
+    out = acc()
+    assert out.outcome == dv.DIVERGED and out.distance == pytest.approx(0.9)
+    code, level, _, msg = dv.dq_issue(out)
+    rec = dv.parse_record(msg)
+    assert (code, level) == ("ACC_SRC_DIVERGENCE", "INFO") and rec["primary"] == "100000 EUR" and rec["secondary"] == "1e+06 EUR"
+    assert acc(terms={"as_of": AS_OF, "min_initial": 100000.0, "min_ccy": "EUR"}).outcome == dv.CONVERGED
+    assert acc(text="No minimum here.").reason == "primary_not_discovered"
+    assert acc(terms={}).reason == "no_secondary"
+    assert acc(terms={"as_of": AS_OF, "min_initial": 100000.0, "min_ccy": "USD"}).reason == "distance_abstains"
+
+
+def test_access_emits_only_with_its_switch():
+    out = acc()
+    assert dv.emitted([out]) == ([], [])
+    issues, logs = dv.emitted([out], {m1.ACCESS_SWITCH: True})
+    assert [i[0] for i in issues] == ["ACC_SRC_DIVERGENCE"] and len(logs) == 1

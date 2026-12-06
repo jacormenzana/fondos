@@ -24,7 +24,7 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `One_Off_Fees` (entry fee) | **ON** (`enforced:FACTSHEET_M1_FEE_ENABLED`, 2026-12-06) | `FEE_SRC_DIVERGENCE` | any applied excess over the KID maximum (registry `0`), PRIIPs KID only, the pass's extraction only | yes (1 of 2,157) |
 | `Sector_Focus` | **ON** (`enforced:FACTSHEET_M1_SECTOR_ENABLED`, 2026-12-06) | `SECT_SRC_DIVERGENCE` | largest GICS share outside the focus above **0.9** (owner, log 3610), RV only, the documentary chain only | yes (18 of 312 at 0.9; 23 at 0.75) |
 | `Investment_Focus` | dormant:`FACTSHEET_M1_IFOCUS_ENABLED` (built, OFF) | `IFOC_SRC_DIVERGENCE` | largest GICS share of a `Broad` fund above **0.9** (owner ruling, log 3610), RV only, through `EXC-IFOC-BROAD` | yes (30 of 1,187) |
-| `Class_Access_KID` | planned:FND-0484 | none yet | planned | session 3 |
+| `Class_Access_KID` (minimum) | dormant:`FACTSHEET_M1_ACCESS_ENABLED` (built, OFF) | `ACC_SRC_DIVERGENCE` | relative gap of the minimum, same unit only; **0.5** proposed (registry `0.5`) | yes (8 of 257; the same 8 at any threshold below 0.8) |
 | `Geography` | planned:FND-0484 (moved from FND-0482 when that ticket closed, 2026-12-06) | `GEO_SRC_DIVERGENCE` | planned | sessions 2 and 3, after the FND-0442 calibration of its tier |
 
 NORM-021 (`p1_factsheet_sync.kid_audit`): still live. It is retired when every pair it counts has a per-fund M1 emitter. `currency` is done; `risk_level`, `ogc`, `mgmt_fee_le_kid_cost`, `share_type` and `horizon` are not.
@@ -247,6 +247,24 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 - **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 40 live funds, in one rolled-back transaction: 3 INFO divergences (the three
   named funds) and 12 SOURCE_M1 lines, all parsed by `parse_record`.
 
+## Slice 9: Class_Access_KID built, switch OFF (2026-12-06, owner's order "build it, shipped OFF", log 3610)
+
+- **Built.** Switch `FACTSHEET_M1_ACCESS_ENABLED` (OFF), code `ACC_SRC_DIVERGENCE` (INFO). It never writes a value: M2 stays forbidden; the KID columns
+  stay the factsheet sync's (`p1_factsheet_sync.sync_kid_terms`).
+  - The primary: the minimum initial investment this pass's KID text states, read by `kid_access_terms` (the one reader, P#11). EVIDENCED when the text
+    states one; otherwise NOT_DISCOVERED (no row).
+  - The secondary: DB's latest factsheet minimum (`min_initial` / `min_ccy`), read by `shared.class_access.load_latest_terms` (the one reader).
+  - The distance (`access_distance`): relative gap abs(a − b) / max(a, b), same unit only; a different currency or a share count against money
+    abstains (a different measure, not a gap).
+  - The investor restriction has no DB counterpart, so M1 does not judge it.
+  - Two facts (what the manager sets, what the distributor requires), compared, never merged. The hook runs in `run_block` like the other slices.
+- **Calibration:** 2,937 universe KIDs; 2,643 state no minimum, 1 has no DB terms, 36 differ in unit (mostly KID 5,000 USD vs DB 5,000 EUR), 257 judged:
+  249 equal, 8 apart by 0.8 or more. Nothing lies between 0 and 0.8, so 0.5 emits exactly those 8 (as would 0.01).
+  - The 8: IE00BL6KD459 / IE00BD0NCQ93 (KID 100,000 vs DB 1,000,000), four IE classes (100,000 vs 500,000), LU1811365029 (100,000 USD vs 5,000 USD),
+    ES0125757015 (KID reads 0: the KID prints "5.000.0000 euros", a typo in the document, vs DB 10,000,000).
+- **Smoke.** The pipeline hook ran with the switch forced ON in memory only, on 40 live funds, in one rolled-back transaction: 4 INFO divergences and
+  37 SOURCE_M1 lines, all parsed by `parse_record`.
+
 ## Contract gap: ruled 2026-12-06
 
 **The gap.** Section 4 of the norm named `control.audit_finding` as part of the divergence history. That table cannot hold it without DDL:
@@ -278,6 +296,7 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 - Sector_Focus was ruled 2026-12-06 (log 3610): ON at 0.9 (about 18 rows, most of them the biotech / medtech defect, fixed in 9d2b9ae; they converge once refreshed).
 - Fund_Nature (ON at 0.75, about 17 rows) and One_Off_Fees (ON, about 1 row) were ruled 2026-12-06 (log 3608; 0.75 corrects the 0.5 of log 3605).
 - **Order needed:** `FACTSHEET_M1_IFOCUS_ENABLED` ON (built at 0.9 under `EXC-IFOC-BROAD`, about 30 INFO rows) once its receipt passes.
+- **Optional:** order `FACTSHEET_M1_ACCESS_ENABLED` ON, with a materiality (0.5 proposed: 8 INFO rows; any value below 0.8 gives the same 8).
 - The `biotech` / `medtech` theme defect was fixed (9d2b9ae) and the 18 funds refreshed (log 3611).
 - Ongoing_Charge was ruled 2026-12-06 (log 3604): ON at 0.10 (about 54 INFO rows).
 - SRRI was ruled 2026-12-06 (log 3593): ON at 2+ steps. A 1-step gap is time-lag noise between monthly editions, so only structural

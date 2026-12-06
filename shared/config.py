@@ -633,6 +633,12 @@ FACTSHEET_M1_SECTOR_ENABLED: bool = True
 # no-theme default, judged only under the registered exception EXC-IFOC-BROAD. Never writes the focus (M2 forbidden). Ships OFF; ON = owner order.
 # Rollback = False.
 FACTSHEET_M1_IFOCUS_ENABLED: bool = False
+
+# FND-0484 slice 9: the M1 cross-check of Class_Access_KID (ACC_SRC_DIVERGENCE, INFO): the minimum initial investment this pass's KID text states
+# (kid_access_terms) against DB's latest factsheet minimum (fund_distributor_terms.min_initial), relative gap, same unit only. Two different facts
+# (what the manager sets, what the distributor requires): compared, never merged; never writes a value (M2 forbidden). Ships OFF; ON = owner order.
+# Materiality in the registry (doc/audit/SOURCE_M1_FND-0484.md). Rollback = False.
+FACTSHEET_M1_ACCESS_ENABLED: bool = False
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last
