@@ -9,6 +9,9 @@ document text) under doc/audit/geo_kiid_global/.
   --stage measure --set dev   the 2a guard against the labels (labels_<set>.csv): per group, Geography_Source with the guard OFF and ON (classify_utils.
                               derive_geography_source, the stored value), and the precision of the changed sources (PREREG section 7: right / changed, one-sided 95 %
                               Wilson and exact lower bounds). Sealed sets refused before the freeze, like --stage read.
+  --stage kappa               the blind inter-rater check (PREREG section 5): Cohen's kappa of the owner's interrater_owner.csv against labels_dev.csv on the
+                              same rows (category = label, or region:<region>); refuses while a row of the owner's file is unlabelled; lists the disagreements.
+                              Gate: kappa >= 0.8 before any calibration.
 
 Populations (current universe, KIID status not WRONG_DOC, none of the excluded ISINs):
   G1 / G2 / G3 = Geography 'Global' sourced 'kiid' whose KIID extractor (classify_utils.geography_kiid_trace, the switch OFF) returns Global through the objective
@@ -282,9 +285,52 @@ def stage_measure(name: str) -> int:
     return 0
 
 
+KAPPA_GATE = 0.8
+
+
+def label_category(row) -> str:
+    """One label as a category for the inter-rater check: global / emerging / not_stated / region:<region>. Pure."""
+    label = (row.get("label") or "").strip().lower()
+    return f"region:{(row.get('region') or '').strip()}" if label == "region" else label
+
+
+def cohen_kappa(pairs) -> tuple:
+    """(kappa, observed agreement) of (rater 1, rater 2) category pairs; kappa is 1.0 when both raters use one same category throughout. Pure."""
+    n = len(pairs)
+    if n == 0:
+        raise ValueError("no pairs")
+    observed = sum(a == b for a, b in pairs) / n
+    first, second = Counter(a for a, _ in pairs), Counter(b for _, b in pairs)
+    expected = sum(first[c] * second[c] for c in set(first) | set(second)) / (n * n)
+    return (1.0 if expected == 1.0 else (observed - expected) / (1.0 - expected)), observed
+
+
+def stage_kappa() -> int:
+    with open(OUT / "interrater_owner.csv", encoding="utf-8") as fh:
+        owner = list(csv.DictReader(fh, delimiter=";"))
+    with open(OUT / "labels_dev.csv", encoding="utf-8") as fh:
+        mine = {r["isin"]: r for r in csv.DictReader(fh, delimiter=";")}
+    blank = [r["isin"] for r in owner if not (r.get("label") or "").strip()]
+    if blank:
+        print(f"[REFUSED] {len(blank)} of {len(owner)} rows of interrater_owner.csv are not labelled yet")
+        return 2
+    missing = [r["isin"] for r in owner if r["isin"] not in mine]
+    if missing:
+        print(f"[REFUSED] not in labels_dev.csv: {', '.join(missing)}")
+        return 2
+    pairs = [(label_category(r), label_category(mine[r["isin"]])) for r in owner]
+    kappa, observed = cohen_kappa(pairs)
+    print(f"[KAPPA] n {len(pairs)} | observed agreement {observed:.3f} | Cohen's kappa {kappa:.3f} | gate >= {KAPPA_GATE}: "
+          + ("PASS" if kappa >= KAPPA_GATE else "FAIL (calibration stops; the rules are revisited)"))
+    for r, (o, m) in zip(owner, pairs):
+        if o != m:
+            print(f"  [DISAGREE] {r['isin']}: owner {o} | assistant {m}")
+    return 0 if kappa >= KAPPA_GATE else 1
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--stage", choices=["sample", "read", "measure"], required=True)
+    ap.add_argument("--stage", choices=["sample", "read", "measure", "kappa"], required=True)
     ap.add_argument("--set", dest="name", choices=list(_FIELDS), default="dev")
     ap.add_argument("--batch", type=int, default=0)
     ap.add_argument("--size", type=int, default=20)
@@ -295,6 +341,8 @@ def main(argv=None) -> int:
             return stage_sample(date.today())
         if args.stage == "measure":
             return stage_measure(args.name)
+        if args.stage == "kappa":
+            return stage_kappa()
         return stage_read(args.name, args.batch, args.size, args.width)
     except PermissionError as exc:
         print(f"[REFUSED] {exc}")

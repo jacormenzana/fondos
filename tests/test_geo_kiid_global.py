@@ -168,3 +168,13 @@ def test_measure_sources_counts_the_changed_and_the_right():
     assert (m["all"]["n"], m["all"]["values_right"], m["G2"]["changed"]) == (4, 3, 0)
     wl, ex = K.lower_bounds(3, 3)
     assert 0.52 < wl < 0.53 and 0.36 < ex < 0.37 and K.lower_bounds(0, 0) == (None, None)
+
+
+def test_cohen_kappa_and_label_categories():
+    assert K.label_category({"label": "region", "region": "Europe"}) == "region:Europe" and K.label_category({"label": " Global "}) == "global"
+    assert K.cohen_kappa([("global", "global")] * 5) == (1.0, 1.0)                                 # one same category throughout
+    k, obs = K.cohen_kappa([("global", "global")] * 14 + [("emerging", "emerging")] * 3 + [("not_stated", "not_stated")] * 2 + [("global", "emerging")])
+    assert obs == 0.95 and 0.884 < k < 0.886                                                       # (0.95 - pe) / (1 - pe), pe = 226 / 400
+    assert K.cohen_kappa([("a", "b"), ("b", "a")])[0] < 0 and K.KAPPA_GATE == 0.8
+    with pytest.raises(ValueError):
+        K.cohen_kappa([])
