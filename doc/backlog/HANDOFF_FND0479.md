@@ -1,5 +1,7 @@
 # Handoff: Layer-3 macro multipliers (FND-0479), after the gate (the owner's decision on variant B)
 
+**OBSOLETE (2026-12-06):** FND-0479 is CLOSED REJECTED (`doc/decisiones/RESULT_FND-0479_TRANSMISSION.md`); next: `doc/backlog/HANDOFF_FND0481_FND0442.md`.
+
 One page, rewritten in place. Written 2026-12-06 at the end of Phase 2 for a fresh session. Paste the block below as the session's first message.
 
 ```
