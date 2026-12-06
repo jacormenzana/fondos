@@ -45,7 +45,9 @@ ALL_FAMILIES: tuple = (
 # ~30% of months it dropped, persistence windows by calendar month, rolling cut-offs stamp-invariant). The flag alone already stales those four
 # families (family_flags is in the hash); the epoch makes the recomputed rows recognisable in algorithm_version and makes the macro OLS refit (its
 # cadence gate keys on the token). momentum 20261019 (FND-0302): momentum_1y / _3y in consistent units + deterministic peer mean.
-FAMILY_CALC_OVERRIDES: dict = {"macro": "20261019", "risk": "20261019", "persistence": "20261019", "rolling": "20261019",
+# macro 20261206 (FND-0481): ENERGY_SCENARIO_SHOCK 0.25 -> 25.0 (oil_yoy is in percent), so energy_sensitivity_pct is rewritten; the betas
+# themselves refit to the same values. Macro-only pass, same mechanism as 20261017.
+FAMILY_CALC_OVERRIDES: dict = {"macro": "20261206", "risk": "20261019", "persistence": "20261019", "rolling": "20261019",
                                "momentum": "20261019"}
 
 # shared.config.P2_BUNDLE_FLAGS -> the family (or tuple of families) each flag changes. A test asserts every bundle flag is

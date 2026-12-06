@@ -82,8 +82,9 @@ class TestEnergySensitivity:
         result = compute_macro_sensitivity(nav, macro)
         assert _extract(result, "energy_sensitivity_pct") != "MISSING"
 
-    def test_value_equals_beta_oil_times_025(self):
-        """energy_sensitivity_pct == beta_oil × 0.25."""
+    def test_value_equals_beta_oil_times_25(self):
+        """energy_sensitivity_pct == beta_oil × 25 (FND-0481): oil_yoy is pct_change(12) * 100, so a +25 % WTI move is
+        25 factor units, not 0.25 (the old constant understated the scenario 100x). Pinned as a literal on purpose."""
         nav   = _nav_df()
         macro = _macro_with_oil_and_hy()
         result = compute_macro_sensitivity(nav, macro)
@@ -91,7 +92,7 @@ class TestEnergySensitivity:
         esp      = _extract(result, "energy_sensitivity_pct")
         assert beta_oil != "MISSING", "beta_oil not in result"
         assert esp      != "MISSING", "energy_sensitivity_pct not in result"
-        assert esp == pytest.approx(beta_oil * 0.25, rel=1e-9)
+        assert esp == pytest.approx(beta_oil * 25.0, rel=1e-9)
 
     def test_real_flag_zero(self):
         """energy_sensitivity_pct must use real_flag=0."""

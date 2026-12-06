@@ -65,10 +65,12 @@ def test_token_with_override_is_suffixed_and_only_for_that_family():
     assert fv.family_token("risk", CV, ov) == CV
 
 
-def test_the_live_overrides_are_the_20261019_epoch_of_the_five_families_it_changed():
+def test_the_live_overrides_are_the_epochs_of_the_families_they_changed():
     # FND-0256 / FND-0293 macro refits (20261017, 20261018) superseded by FND-0300 (NAV month-end labels: risk, macro, persistence, rolling)
-    # and FND-0302 (momentum units): one epoch, 20261019. Capture, regime, fx and short are NOT in it. Update this test with any new bump.
-    assert fv.FAMILY_CALC_OVERRIDES == {f: "20261019" for f in ("macro", "risk", "persistence", "rolling", "momentum")}
+    # and FND-0302 (momentum units): one epoch, 20261019. FND-0481 (energy_sensitivity_pct scale) moved macro alone to 20261206.
+    # Capture, regime, fx and short are NOT in it. Update this test with any new bump.
+    assert fv.FAMILY_CALC_OVERRIDES == {"macro": "20261206",
+                                        **{f: "20261019" for f in ("risk", "persistence", "rolling", "momentum")}}
     assert all(f not in fv.FAMILY_CALC_OVERRIDES for f in ("capture", "regime", "fx", "short"))
     assert set(fv.FAMILY_CALC_OVERRIDES) <= set(fv.ALL_FAMILIES)
 

@@ -46,7 +46,7 @@ Metricas generadas por fondo (horizon=since_inception, real_flag=0):
     beta_eur_jpy             sensibilidad a variacion interanual EUR/JPY
     beta_eur_gbp             sensibilidad a variacion interanual EUR/GBP
     beta_eur_cny             sensibilidad a variacion interanual EUR/CNY
-    energy_sensitivity_pct   escenario +25% WTI: beta_oil × 0.25  (P3-03)
+    energy_sensitivity_pct   escenario +25% WTI: beta_oil × 25 (oil_yoy en %, FND-0481)  (P3-03)
     hy_spread_sensitivity_pct escenario +300bp HY: beta_spread_hy × 3.0 (P3-04)
 
 Requisito: minimo MIN_OBS meses de datos solapados NAV e indicadores macro.

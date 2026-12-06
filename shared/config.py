@@ -1074,7 +1074,9 @@ MACRO_BETA_PLAUSIBLE_MAX: float = 5.0
 # energy_sensitivity_pct = beta_oil * ENERGY_SCENARIO_SHOCK (a +25% WTI scenario); hy_spread_sensitivity_pct = beta_spread_hy *
 # HY_SPREAD_SCENARIO_SHOCK (+300 bp); both are SIGNED return impacts, bounded by MACRO_BETA_PLAUSIBLE_MAX x the shock (the beta
 # circuit breaker nulls anything larger). fx_contribution_pct = fx_ann / total_ann clamped to +-FX_CONTRIBUTION_PCT_CLAMP.
-ENERGY_SCENARIO_SHOCK: float = 0.25
+# Each shock is in its FACTOR's units (FND-0481): oil_yoy is pct_change(12) * 100, so +25 % WTI is 25.0 (it was 0.25, 100x
+# too small); spread_hy is a level in percent, so +300 bp is 3.0. The product is a fractional return impact for both.
+ENERGY_SCENARIO_SHOCK: float = 25.0
 HY_SPREAD_SCENARIO_SHOCK: float = 3.0
 FX_CONTRIBUTION_PCT_CLAMP: float = 5.0
 
