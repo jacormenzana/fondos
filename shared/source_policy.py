@@ -271,8 +271,8 @@ POLICIES: tuple = (
         code_sources=(f"{_FC}::detect_investment_focus",), columns=("investment_focus",)),
     SourcePolicy(
         attribute="Sector_Focus", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status="dormant:FACTSHEET_M1_SECTOR_ENABLED", m2_status="forbidden",
-        divergence_code="SECT_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.75", derived_attributes=(),
+        allowed_states=(), source_column=None, m1_status="enforced:FACTSHEET_M1_SECTOR_ENABLED", m2_status="forbidden",
+        divergence_code="SECT_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="0.9", derived_attributes=(),   # owner, log 3610
         conflict_rule="the characterizer, only for Investment_Focus = 'Sector' (NULL otherwise by design); the factsheet sector breakdown is a cross-check. "
                       "M1: the largest GICS share outside the focus's sectors, Renta Variable only, only when the documentary chain gives the final value",
         code_sources=(f"{_FC}::detect_sector_focus", f"{_FC}::documentary_focus", f"{_FC}::detect_theme_documentary", f"{_SM1}::sector_judgement",

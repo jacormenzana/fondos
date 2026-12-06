@@ -22,7 +22,7 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Ongoing_Charge` | **ON** (`enforced:FACTSHEET_M1_OGC_ENABLED`, 2026-12-06) | `OGC_SRC_DIVERGENCE` | relative gap above **0.10** (owner, log 3604), PRIIPs KID only, the pass's resolution only | yes (54 of 2,835 at 0.10; 12 at 0.25; 2 at 0.50) |
 | `Fund_Nature` | **ON** (`enforced:FACTSHEET_M1_NATURE_ENABLED`, 2026-12-06) | `NAT_SRC_DIVERGENCE` | contradicting share of known assets above **0.75** (owner, log 3608), RV and RF / Monetario only, the documentary vote only | yes (17 of 2,094 at 0.75; 24 at 0.5) |
 | `One_Off_Fees` (entry fee) | **ON** (`enforced:FACTSHEET_M1_FEE_ENABLED`, 2026-12-06) | `FEE_SRC_DIVERGENCE` | any applied excess over the KID maximum (registry `0`), PRIIPs KID only, the pass's extraction only | yes (1 of 2,157) |
-| `Sector_Focus` | dormant:`FACTSHEET_M1_SECTOR_ENABLED` | `SECT_SRC_DIVERGENCE` | largest GICS share outside the focus above **0.75** (proposed; registry `0.75`), RV only, the documentary chain only | yes (23 of 312 at 0.75) |
+| `Sector_Focus` | **ON** (`enforced:FACTSHEET_M1_SECTOR_ENABLED`, 2026-12-06) | `SECT_SRC_DIVERGENCE` | largest GICS share outside the focus above **0.9** (owner, log 3610), RV only, the documentary chain only | yes (18 of 312 at 0.9; 23 at 0.75) |
 | `Investment_Focus` | planned:FND-0484 | none yet | measured, **held for the owner's ruling** (see slice 7) | 30 RV `Broad` funds above 0.9 in one sector |
 | `Class_Access_KID` | planned:FND-0484 | none yet | planned | session 3 |
 | `Geography` | planned:FND-0484 (moved from FND-0482 when that ticket closed, 2026-12-06) | `GEO_SRC_DIVERGENCE` | planned | sessions 2 and 3, after the FND-0442 calibration of its tier |
@@ -253,7 +253,7 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 
 ## Owner actions
 
-- **Optional:** order `FACTSHEET_M1_SECTOR_ENABLED` ON, with a materiality: 0.75 (about 23 INFO rows, the registry's value) or 0.9 (about 18).
+- Sector_Focus was ruled 2026-12-06 (log 3610): ON at 0.9 (about 18 rows, most of them the biotech / medtech defect, fixed in 9d2b9ae; they converge once refreshed).
 - Fund_Nature (ON at 0.75, about 17 rows) and One_Off_Fees (ON, about 1 row) were ruled 2026-12-06 (log 3608; 0.75 corrects the 0.5 of log 3605).
 - **Ruling needed for Investment_Focus:** may M1 judge the `Broad` sentinel (a default, section 5) against a dominant sector? About 30 INFO rows at 0.9.
 - **Fix to order (classifier, R-2):** the `biotech` / `medtech` substring defect in `detect_theme_extended` (18 funds).

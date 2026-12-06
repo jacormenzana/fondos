@@ -444,11 +444,11 @@ def sect(final="Technology & Innovation", documentary="Technology & Innovation",
     return m1.sector_judgement("LU0000000001", final=final, documentary=documentary, nature=nature, edition=edition)
 
 
-def test_sector_ships_off_dormant_info():
-    assert cfg.FACTSHEET_M1_SECTOR_ENABLED is False
+def test_sector_is_on_by_owner_order_at_nine_tenths():
+    assert cfg.FACTSHEET_M1_SECTOR_ENABLED is True                            # owner order 2026-12-06, FND-0484 log 3610
     p = sp.policy("Sector_Focus")
-    assert p.m1_status == f"dormant:{m1.SECTOR_SWITCH}" and p.divergence_code == "SECT_SRC_DIVERGENCE" and p.divergence_level == "INFO"
-    assert sp.materiality_threshold("Sector_Focus") == pytest.approx(0.75) and p.m2_status == "forbidden"
+    assert p.m1_status == f"enforced:{m1.SECTOR_SWITCH}" and p.divergence_code == "SECT_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert sp.materiality_threshold("Sector_Focus") == pytest.approx(0.9) and p.m2_status == "forbidden"
     assert not sp.m1_may_emit("Sector_Focus") and sp.m1_may_emit("Sector_Focus", {m1.SECTOR_SWITCH: True})
 
 
