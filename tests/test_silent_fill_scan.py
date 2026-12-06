@@ -145,6 +145,19 @@ _SILENT_FILL_EXEMPT: dict[str, str] = {
         "resolve_rf_rate() (dates before the RF series' first point take the earliest known rate "
         "rather than the flat default; pinned by test_rolling_stats.py so the scalar and rolling "
         "write paths agree). FND-0139 investigated and rejected: 0 of 6.5M stored rows reach it.",
+    # FND-0479 transmission study (PREREG section 10, T7): cross-sectional constants at ONE date, never a fill along time.
+    "proyecto3/src/pit_macro_transmission.py::fund_signal":
+        "DESIGN: fillna(0.0) across the pool at one date: a fund without an exposure gets the neutral signal 0 (no tilt).",
+    "proyecto3/src/pit_macro_transmission.py::channel_signal":
+        "DESIGN: fillna(0.0) across the pool at one date: a fund outside a nature or cluster group keeps the neutral signal 0.",
+    "proyecto3/src/pit_macro_transmission.py::apply_multiplier":
+        "DESIGN: fillna(1.0) on the (date, isin) multiplier lookup: a pair with no tilt keeps its OFF score unchanged.",
+    "proyecto3/src/pit_macro_transmission.py::reweight_subportfolios":
+        "DESIGN: fillna(0.0) on one date's sub-portfolio mean signal: an empty sub-portfolio keeps its regime weight.",
+    "proyecto3/src/pit_macro_transmission.py::scenario_losses":
+        "DESIGN: fillna(0.0) on one date's exposures: a fund without that exposure loses 0 in that scenario.",
+    "proyecto3/src/pit_macro_transmission.py::cap_breaches":
+        "DESIGN: fillna(0.0) on one date's loss table: a held fund without a loss row contributes 0 to the cap.",
 }
 
 

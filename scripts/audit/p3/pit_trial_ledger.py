@@ -22,7 +22,8 @@ import statistics
 import sys
 from pathlib import Path
 
-DEFAULT_ROOTS = (r"out\reports\pit_backtest", r"c:\data\fondos\reports\pit_backtest")
+DEFAULT_ROOTS = (r"out\reports\pit_backtest", r"c:\data\fondos\reports\pit_backtest",
+                 r"out\audit\fnd0479_macro\transmission")       # FND-0479 transmission study: <stamp>/transmission_trials.csv
 DEFAULT_LOG_DIR = r"proyecto3\log"
 RUN_RE = re.compile(r"^\d{8}_\d{6}$")
 GRID_FILES = {
@@ -31,6 +32,7 @@ GRID_FILES = {
     "hysteresis_experiment.csv": "hysteresis",
     "cost_sensitivity.csv": "cost_sensitivity",
     "crisis_variants.csv": "crisis_variants",
+    "transmission_trials.csv": "transmission",      # FND-0479 transmission study (PREREG section 10, T1): one row per configuration
 }
 # Config-defining columns per grid kind (the period / split / cost live in the folder name or in a column that does not
 # define a distinct strategy configuration).
@@ -40,6 +42,7 @@ CONFIG_COLS = {
     "hysteresis": ("hysteresis_band",),
     "cost_sensitivity": ("bps_per_side",),
     "crisis_variants": ("scope", "variant", "z_cut"),
+    "transmission": ("stage", "config"),
 }
 
 
@@ -75,7 +78,7 @@ def scan(repo: Path, roots, log_dir: Path) -> tuple[list[dict], dict]:
                 if key in seen_files:
                     continue  # the same artifact present in the old and the new root: counted once
                 seen_files[key] = str(root)
-                if root_s != roots[0]:
+                if root_s != roots[0] and "fnd0479_macro" not in root_s:   # the study root is a third root, not the old one
                     legacy_only.append(f"{run}/{rel}")  # present only in the old root: still counted
                 if rel == "manifest.json":
                     runs_with_manifest.add(run)

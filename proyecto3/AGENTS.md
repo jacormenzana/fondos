@@ -32,6 +32,7 @@ Loaded by Claude Code the first time a file under `proyecto3/` is read (`proyect
 | `pit_crisis_variants.py` | `proyecto3/src` |
 | `pit_inputs.py` | `proyecto3/src` |
 | `pit_macro.py` | `proyecto3/src` |
+| `pit_macro_transmission.py` | `proyecto3/src` |
 | `pit_metrics.py` | `proyecto3/src` |
 | `pit_oos.py` | `proyecto3/src` |
 | `pit_p35a_eval.py` | `proyecto3/src` |
