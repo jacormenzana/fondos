@@ -7,13 +7,17 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 - **Exit metric** (owner, 2026-12-06, log 3576): every one of the 12 selection policies has a factsheet M1 cross-check with an empirically calibrated threshold, and NORM-021 is retired.
 - **Time box:** 3 sessions, tracked apart from FND-0482. Session 1 started 2026-12-06.
 - **Switch policy:** every check ships OFF. Only the owner turns a switch ON, once its measured threshold is recorded here.
+- **Owner rulings of 2026-12-06** (log 3586):
+  - `FACTSHEET_M1_FX_ENABLED` ON;
+  - `FACTSHEET_M1_CQ_ENABLED` ON;
+  - `ingestion_log` is the divergence history, in a structured key=value record, with no DDL (section "Contract gap" below).
 
 | Policy | M1 status | Code | Materiality | Calibrated here |
 |---|---|---|---|---|
-| `Fund_Currency` | dormant:`FACTSHEET_M1_FX_ENABLED` | `FCY_SRC_DIVERGENCE` | `exact` | yes (5 of 2,937) |
-| `Hedging_Policy` | dormant:`FACTSHEET_M1_FX_ENABLED` | `HDG_SRC_DIVERGENCE` | `exact`, present marker only | yes (14 of 195) |
-| `Asset_Currency` | dormant:`FACTSHEET_M1_FX_ENABLED` | `ACY_SRC_DIVERGENCE` | **uncalibrated**: it never emits | blocked by a primary defect (below) |
-| `Credit_Quality` | dormant:`FACTSHEET_M1_CQ_ENABLED` | `CQ_SRC_DIVERGENCE` | `exact`, ordinal steps IG < Mixed < High Yield | yes (3 of 92) |
+| `Fund_Currency` | **ON** (`enforced:FACTSHEET_M1_FX_ENABLED`, 2026-12-06) | `FCY_SRC_DIVERGENCE` | `exact` | yes (5 of 2,937) |
+| `Hedging_Policy` | **ON** (same switch) | `HDG_SRC_DIVERGENCE` | `exact`, present marker only | yes (14 of 195) |
+| `Asset_Currency` | switch ON, silent (no materiality) | `ACY_SRC_DIVERGENCE` | **uncalibrated**: it never emits | blocked by a primary defect (below) |
+| `Credit_Quality` | **ON** (`enforced:FACTSHEET_M1_CQ_ENABLED`, 2026-12-06) | `CQ_SRC_DIVERGENCE` | `exact`, ordinal steps IG < Mixed < High Yield | yes (3 of 92) |
 | `Fund_Nature`, `SRRI`, `Ongoing_Charge`, `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
 
 NORM-021 (`p1_factsheet_sync.kid_audit`): still live. It is retired when every pair it counts has a per-fund M1 emitter. `currency` is done; `risk_level`, `ogc`, `mgmt_fee_le_kid_cost`, `share_type` and `horizon` are not.
@@ -25,6 +29,9 @@ NORM-021 (`p1_factsheet_sync.kid_audit`): still live. It is retired when every p
   - A default, a propagated value or a held value is never judged: it is M2's business (FND-0483), not M1's.
 - **Secondary value:** the latest factsheet edition. Every section has exactly one edition per ISIN today (2,680 to 2,942 ISINs per section).
 - **Divergence:** a distance above the materiality writes one INFO DQ row, `<CODE>`, plus one `SOURCE_M1` line in `ingestion_log`.
+  - Both messages carry the same structured record: `[<CODE>] v=1 isin=... attribute=... outcome=... primary=... primary_source=... secondary=...
+    secondary_source=... as_of=... distance=... materiality=... rule=... extractor=...`.
+  - Values are JSON. `divergence.parse_record` reads any line back into a dict.
 - **Convergence:** writes no DQ row and one `<PREFIX>_SRC_CONVERGED` line.
 - **Consumers traced before adding the codes:**
   - `Data_Quality_Flag`: INFO has no rank in `DATA_QUALITY_SEVERITY`, so it never moves, and the family builder is unaffected.
@@ -78,18 +85,35 @@ Script: `python scripts/audit/p1/factsheet_m1_calibration.py` (read-only). Unive
 
 **Not M1:** 25 funds hold a `default` Investment Grade that the factsheet reads as High Yield. That is exactly what the dormant FND-0402 S6 tier would change. It is reported here, never emitted.
 
-## Contract gap found
+## Contract gap: ruled 2026-12-06
 
-Section 4 of the norm names `control.audit_finding` as part of the divergence history. That table cannot hold it without DDL: `domain` has a CHECK (`p2_metrics`, `cost_attributes`), and `value` / `reference_value` are `double precision`, so a categorical pair does not fit.
+**The gap.** Section 4 of the norm named `control.audit_finding` as part of the divergence history. That table cannot hold it without DDL:
+- `domain` has a CHECK (`p2_metrics`, `cost_attributes`);
+- `value` / `reference_value` are `double precision`, so a categorical pair does not fit.
 
-The emitter therefore writes its history to `ingestion_log` only. The norm already declares that log insert-only, and it carries every field. Options for the owner: amend section 4 to say "ingestion_log" (no DDL), or decide on the DDL. No backlog ticket yet: this record holds it until the owner rules.
+**Owner ruling (log 3586).** `ingestion_log` is the standard. There is no DDL, so the closure of FND-0482 and the start of FND-0442 are not delayed. The message must be a structured key=value record.
+
+**Delivered.**
+- Norm section 4 is amended (history, record format), and so is NORMAS_IMPLEMENTACION section 4.13.
+- `shared/factsheet_evidence/divergence.py` writes the record (RECORD_KEYS, RECORD_VERSION 1) and reads it back with `parse_record`, which refuses an incomplete line.
+- Tests: exact round trip, including quotes, brackets, `=`, non-ASCII text and a missing side.
+
+## Switch activation (2026-12-06)
+
+**Scope.** Both switches are ON in one commit: `shared/config.py`; the registry statuses go `dormant` -> `enforced` (`shared/source_policy.py`); norm sections 4 and 7.
+
+**Smoke before the commit.** The pipeline's own hooks (`_fx_m1_context` / `_fx_m1_issues`, `_cq_m1_context` / `_cq_m1_issues`) ran on 42 universe funds of the live store, inside ONE transaction rolled back at the end:
+- the sample was the 22 calibrated divergent funds, plus 20 by md5;
+- context loads: 2,942 profiles, 2,752 currency editions, 2,680 credit editions;
+- DQ: exactly the 22 calibrated divergences (FCY 5, HDG 14, CQ 3), all INFO;
+- history: 61 `SOURCE_M1` lines, all INFO, all parsed by `parse_record`;
+- ACY: silent.
+
+**Expected on the next P1 pass** (whole universe): 22 INFO DQ rows, and about one history line per compared fund and code. `Data_Quality_Flag` does not move.
 
 ## Owner actions
 
-- **None blocking.**
-- Optional: order `FACTSHEET_M1_FX_ENABLED` ON. The two calibrated codes would then emit (5 + 14 INFO rows); ACY stays silent.
-- Optional: order `FACTSHEET_M1_CQ_ENABLED` ON (3 INFO rows). It is independent of `CREDIT_QUALITY_FACTSHEET_ENABLED`.
-- Optional: rule on the `audit_finding` gap above.
+- **None.** Rollback of either check = its switch back to False, plus its status back to `dormant:` in the registry and section 7, in the same commit.
 
 ## Cost log
 

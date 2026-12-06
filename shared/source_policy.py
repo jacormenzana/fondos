@@ -149,7 +149,7 @@ _FB = "proyecto1/core/fund_family_builder.py"
 _CB = "shared/credit_breakdown.py"
 _FC = "proyecto1/core/fund_characterizer.py"
 _SM1 = "proyecto1/core/source_m1.py"
-_M1FX = "dormant:FACTSHEET_M1_FX_ENABLED"   # FND-0484 slice 1: the FX trio's M1 is built (source_m1.fx_judgements), its switch OFF until the owner's order
+_M1FX = "enforced:FACTSHEET_M1_FX_ENABLED"   # FND-0484 slice 1: the FX trio's M1 (source_m1.fx_judgements), ON by the owner's order of 2026-12-06 (log 3586)
 _FE_STORE = "shared/factsheet_evidence/store.py::load_editions"   # FND-0482: the framework's one edition reader
 _FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context", _FE_STORE)
 _M1 = "planned:FND-0484"     # the selection cross-checks against the DB factsheet (FND-0484, after FND-0442), in the owner's order: FX trio, Credit_Quality,
@@ -159,7 +159,7 @@ POLICIES: tuple = (
     SourcePolicy(
         attribute="Credit_Quality", semantics="EFFECTIVE", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
         allowed_states=(DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD), source_column="credit_quality_source",
-        m1_status="dormant:FACTSHEET_M1_CQ_ENABLED", m2_status="dormant:CREDIT_QUALITY_FACTSHEET_ENABLED",
+        m1_status="enforced:FACTSHEET_M1_CQ_ENABLED", m2_status="dormant:CREDIT_QUALITY_FACTSHEET_ENABLED",
         divergence_code="CQ_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="exact", derived_attributes=(),
         conflict_rule="name / KIID evidence persists; the factsheet moves an evidenced value only through EXC-CQ-PRUDENTIAL; M1: an evidenced pair vs the "
                       "edition's own reading (tier without memory), ordinal steps",

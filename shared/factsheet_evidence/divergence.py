@@ -9,11 +9,18 @@ distance above the attribute's calibrated materiality is a DIVERGENCE, emitted a
   * one history line for the insert-only ingestion log (step SOURCE_M1): the two values, the two sources, the edition's as_of, the rule, the extractor.
 A comparison within materiality writes no DQ row (the table holds what is wrong NOW) and one `<PREFIX>_SRC_CONVERGED` history line.
 
+ingestion_log is THE divergence history (owner ruling 2026-12-06, FND-0484 log 3586: no DDL on control.audit_finding). Every message is one structured
+record, `[<CODE>] k=v k=v ...` (the DQ message carries the `[<ISIN>] ` prefix before it): fixed keys RECORD_KEYS, each value JSON-encoded (a string quoted,
+a number bare, null for none), so `parse_record` reads any line back into a dict without guessing (audited traceability). RECORD_VERSION is bumped when
+the keys change.
+
 Emission is gated by the registry (source_policy.m1_may_emit): a policy whose M1 is planned, dormant behind a switch that is OFF, forbidden or not a
 defect, or whose materiality is not calibrated, emits nothing. The level comes from the registry and can only be INFO.
 """
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
 from datetime import date
 from typing import Callable, Mapping, Optional
@@ -22,6 +29,11 @@ from shared import source_policy as sp
 
 SKIPPED, CONVERGED, DIVERGED = "skipped", "converged", "diverged"
 LOG_STEP = "SOURCE_M1"
+RECORD_VERSION = 1
+RECORD_KEYS = ("v", "isin", "attribute", "outcome", "primary", "primary_source", "secondary", "secondary_source", "as_of", "distance", "materiality",
+               "rule", "extractor")
+_KV_RE = re.compile(r'([a-z_]+)=("(?:[^"\\]|\\.)*"|[^\s"]+)')
+_CODE_RE = re.compile(r"\[([A-Z][A-Z0-9_]*)\]")
 
 
 @dataclass(frozen=True)
@@ -72,9 +84,34 @@ def judge(isin: str, attribute: str, *, primary_value, primary_source: Optional[
     return Judgement(outcome=DIVERGED if d > materiality else CONVERGED, distance=float(d), materiality=float(materiality), **base)
 
 
+def _jv(v) -> str:
+    """One value of a record: JSON (a date as its ISO string; anything else JSON cannot encode, as its str)."""
+    if isinstance(v, date):
+        v = v.isoformat()
+    return json.dumps(v, ensure_ascii=False, default=str)
+
+
 def _describe(j: Judgement) -> str:
-    return (f"{j.attribute} primary={j.primary_value!r} ({j.primary_source or 'unknown'}) vs factsheet={j.secondary_value!r} ({j.secondary_source}, "
-            f"as_of {j.as_of}, extractor {j.extractor_version or 'n/a'}); distance {j.distance:g} vs materiality {j.materiality:g}; rule {j.rule or 'n/a'}")
+    """The key=value body of a record, keys in RECORD_KEYS order."""
+    vals = (RECORD_VERSION, j.isin, j.attribute, j.outcome, j.primary_value, j.primary_source, j.secondary_value, j.secondary_source, j.as_of,
+            j.distance, j.materiality, j.rule, j.extractor_version)
+    return " ".join(f"{k}={_jv(v)}" for k, v in zip(RECORD_KEYS, vals))
+
+
+def parse_record(message: str) -> dict:
+    """The dict of one SOURCE_M1 log message or M1 DQ message: `code` (the last bracketed code before the body) plus every RECORD_KEYS key.
+    ValueError when the message is not a complete record of a known version."""
+    head, sep, _ = message.partition(" v=")
+    codes = _CODE_RE.findall(head)
+    if not sep or not codes:
+        raise ValueError(f"not an M1 record: {message[:80]!r}")
+    out = {"code": codes[-1]}
+    for k, v in _KV_RE.findall(message[len(head) + 1:]):
+        out[k] = json.loads(v)
+    missing = [k for k in RECORD_KEYS if k not in out]
+    if missing or out["v"] != RECORD_VERSION:
+        raise ValueError(f"incomplete or unknown M1 record (missing {missing}, v={out.get('v')!r})")
+    return out
 
 
 def dq_issue(j: Judgement) -> Optional[tuple]:

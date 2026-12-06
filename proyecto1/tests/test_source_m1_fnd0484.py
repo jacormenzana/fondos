@@ -39,11 +39,11 @@ def judge(final, derived, *, profile=PROFILE, own=None, edition=None):
 
 
 # ── switch, registry ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_ships_off_and_is_registered_as_dormant_info():
-    assert cfg.FACTSHEET_M1_FX_ENABLED is False
+def test_fx_is_on_by_owner_order_and_registered_as_enforced_info():
+    assert cfg.FACTSHEET_M1_FX_ENABLED is True                                # owner order 2026-12-06, FND-0484 log 3586
     for a, code in (("Fund_Currency", "FCY_SRC_DIVERGENCE"), ("Hedging_Policy", "HDG_SRC_DIVERGENCE"), ("Asset_Currency", "ACY_SRC_DIVERGENCE")):
         p = sp.policy(a)
-        assert p.m1_status == f"dormant:{m1.FX_SWITCH}" and p.divergence_code == code and p.divergence_level == "INFO"
+        assert p.m1_status == f"enforced:{m1.FX_SWITCH}" and p.divergence_code == code and p.divergence_level == "INFO"
         assert not sp.m1_may_emit(a)                                         # switch omitted = OFF
         assert not sp.m1_may_emit(a, {m1.FX_SWITCH: False})
     assert sp.m1_may_emit("Fund_Currency", {m1.FX_SWITCH: True}) and sp.m1_may_emit("Hedging_Policy", {m1.FX_SWITCH: True})
@@ -144,10 +144,10 @@ def cq(value, source, edition, nature=RFF):
     return m1.cq_judgement("LU0000000001", value=value, source=source, nature=nature, edition=edition, params=P, today=TODAY)
 
 
-def test_cq_ships_off_dormant_info_exact():
-    assert cfg.FACTSHEET_M1_CQ_ENABLED is False
+def test_cq_is_on_by_owner_order_enforced_info_exact():
+    assert cfg.FACTSHEET_M1_CQ_ENABLED is True                                # owner order 2026-12-06, FND-0484 log 3586
     p = sp.policy("Credit_Quality")
-    assert p.m1_status == f"dormant:{m1.CQ_SWITCH}" and p.materiality == "exact" and p.divergence_level == "INFO"
+    assert p.m1_status == f"enforced:{m1.CQ_SWITCH}" and p.materiality == "exact" and p.divergence_level == "INFO"
     assert not sp.m1_may_emit("Credit_Quality") and sp.m1_may_emit("Credit_Quality", {m1.CQ_SWITCH: True})
 
 

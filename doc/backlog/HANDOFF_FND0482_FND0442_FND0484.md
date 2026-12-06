@@ -20,13 +20,14 @@ STATE (verified 2026-12-06; re-verify)
   template: structural -> retention -> threshold with hysteresis and min_consecutive_editions -> fallthrough), `ground_truth` (generalised from
   scripts/audit/p1/geo_ground_truth.py: sealed stratified samples, reserve, n_changed floor before opening), `replay` (COALESCE-faithful, one CSV per
   switch combination). FND-0442 Phase 2 needs all three.
-- FND-0484 IN_PROGRESS, session 1 of 3 spent. Built, switches OFF: FX trio (FACTSHEET_M1_FX_ENABLED; FCY exact 5/2,937, HDG exact on a present marker
-  14/195, ACY built but UNCALIBRATED -> never emits) and Credit_Quality (FACTSHEET_M1_CQ_ENABLED; exact ordinal steps 3/92). Calibration:
-  python scripts/audit/p1/factsheet_m1_calibration.py (read-only, ~25 s).
+- FND-0484 IN_PROGRESS, session 1 of 3 spent. LIVE since 2026-12-06 by owner order (log 3586): FX trio (FACTSHEET_M1_FX_ENABLED ON; FCY exact
+  5/2,937, HDG exact on a present marker 14/195, ACY built but UNCALIBRATED -> silent) and Credit_Quality (FACTSHEET_M1_CQ_ENABLED ON; exact ordinal
+  steps 3/92). New slices still ship OFF. Calibration: python scripts/audit/p1/factsheet_m1_calibration.py (read-only, ~25 s).
+- After the next P1 pass, check the 22 expected INFO rows (FCY 5, HDG 14, CQ 3) and the SOURCE_M1 lines (divergence.parse_record reads them).
 - ACY is blocked by a primary defect logged on FND-0325 (log 3577): classify_utils.detect_asset_currency_from_name returns the class currency
   ('D EUR AC', '(EUR) ACC', 'E2 EUR'); 213 of 450 such values diverge. Recalibrate ACY only after FND-0325 fixes it.
-- Contract gap (owner, in the FND-0484 record): control.audit_finding cannot hold divergence history without DDL (domain CHECK, numeric value); the
-  emitters write ingestion_log only (step SOURCE_M1).
+- Divergence history RULED (owner 2026-12-06, log 3586): ingestion_log, step SOURCE_M1, structured key=value record (divergence.RECORD_KEYS,
+  parse_record); no DDL on control.audit_finding. Norm section 4 amended. Every new emitter uses divergence.emitted, so it inherits the format.
 - Collision pairs decided this session: 97 (FND-0325/FND-0484 RELATED), 98 (FND-0384/FND-0484 NONE).
 
 SEQUENCE

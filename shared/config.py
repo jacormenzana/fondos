@@ -597,13 +597,14 @@ CQ_RETAINED_STALE_MONTHS: int = 12
 # FND-0484 (NORMAS_FUENTES_EVIDENCIA.md sections 4, 8): the M1 cross-checks of the FX trio (Fund_Currency, Hedging_Policy, Asset_Currency) against the DB factsheet,
 # proyecto1/core/source_m1.py on the FND-0482 framework. ON: the P1 pass judges each fund whose value its own KIID / name derivation reproduces against the latest
 # factsheet edition and writes the divergences as INFO rows (FCY_ / HDG_ / ACY_SRC_DIVERGENCE: never Data_Quality_Flag, never a value) plus a SOURCE_M1 history
-# line in ingestion_log; materialities in shared/source_policy.py from doc/audit/SOURCE_M1_FND-0484.md. Ships OFF (nothing read, nothing written); ON is an owner
-# order after the calibrated thresholds are in that record. Rollback = False.
-FACTSHEET_M1_FX_ENABLED: bool = False
+# line in ingestion_log; materialities in shared/source_policy.py from doc/audit/SOURCE_M1_FND-0484.md. Shipped OFF; ON since 2026-12-06 by the owner's order
+# (FND-0484 log 3586: FCY 5 of 2,937, HDG 14 of 195; ACY stays silent while its materiality is uncalibrated). Rollback = False (nothing read, nothing written).
+FACTSHEET_M1_FX_ENABLED: bool = True
 # FND-0484 slice 2: the M1 cross-check of Credit_Quality (CQ_SRC_DIVERGENCE, INFO) on the ported FND-0402 tier: a fund whose pair this pass evidences (source kiid /
 # name) is compared with what its latest credit edition alone reads (tier rules 2 / 3, no memory), in steps on IG < Mixed < High Yield; materiality 'exact'
-# (doc/audit/SOURCE_M1_FND-0484.md: 3 of 92). Independent of CREDIT_QUALITY_FACTSHEET_ENABLED (the M2 / exception tier). Ships OFF; ON = owner order. Rollback = False.
-FACTSHEET_M1_CQ_ENABLED: bool = False
+# (doc/audit/SOURCE_M1_FND-0484.md: 3 of 92). Independent of CREDIT_QUALITY_FACTSHEET_ENABLED (the M2 / exception tier). Shipped OFF; ON since 2026-12-06 by
+# the owner's order (FND-0484 log 3586). Rollback = False.
+FACTSHEET_M1_CQ_ENABLED: bool = True
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last

@@ -292,13 +292,13 @@ escribe `<PREFIJO>_SRC_CONVERGED` (INFO) en `ingestion_log`.
 
 | Código | Nivel | Cuándo |
 |---|---|---|
-| `CQ_SRC_DIVERGENCE` (FND-0484, tras `FACTSHEET_M1_CQ_ENABLED`, OFF) | INFO | El par evidenciado (`kiid` / `name`) de `Credit_Quality` y la lectura de la edición utilizable de la ficha (nivel de FND-0402 sin memoria) difieren al menos un paso en IG < Mixed < High Yield; mensaje: los dos valores, las dos fuentes, `as_of`, regla |
+| `CQ_SRC_DIVERGENCE` (FND-0484, tras `FACTSHEET_M1_CQ_ENABLED`, ON desde 2026-12-06) | INFO | El par evidenciado (`kiid` / `name`) de `Credit_Quality` y la lectura de la edición utilizable de la ficha (nivel de FND-0402 sin memoria) difieren al menos un paso en IG < Mixed < High Yield; mensaje: los dos valores, las dos fuentes, `as_of`, regla |
 | `GEO_SRC_DIVERGENCE` (planificado, FND-0482) | INFO | Igual para `Geography` (mandato declarado frente a exposición observada, más allá de la materialidad calibrada) |
-| `FCY_SRC_DIVERGENCE` (FND-0484, tras `FACTSHEET_M1_FX_ENABLED`, OFF) | INFO | `Fund_Currency` evidenciada por el KIID / nombre difiere de la divisa de la clase en la ficha (`currency`), exacta. Sustituirá al recuento agregado NORM-021 |
+| `FCY_SRC_DIVERGENCE` (FND-0484, tras `FACTSHEET_M1_FX_ENABLED`, ON desde 2026-12-06) | INFO | `Fund_Currency` evidenciada por el KIID / nombre difiere de la divisa de la clase en la ficha (`currency`), exacta. Sustituirá al recuento agregado NORM-021 |
 | `HDG_SRC_DIVERGENCE` (FND-0484, mismo interruptor) | INFO | `Hedging_Policy` evidenciada `Unhedged` frente a la marca de cobertura presente en todas las filas propias de la clase en la ficha (una marca ausente o ambigua no compara) |
 | `ACY_SRC_DIVERGENCE` (FND-0484, mismo interruptor; sin calibrar: no emite) | INFO | `Asset_Currency` evidenciada frente al desglose de divisas (1 − cuota de la divisa declarada; `MCY`: la mayor cuota) |
 
-Historia de una comparación M1 (emitida): una línea `SOURCE_M1` (INFO) en `ingestion_log` por fondo y código, `[<CÓDIGO>]` si diverge o `[<PREFIJO>_SRC_CONVERGED]` si converge.
+Historia de una comparación M1 (emitida): una línea `SOURCE_M1` (INFO) en `ingestion_log` por fondo y código, `[<CÓDIGO>]` si diverge o `[<PREFIJO>_SRC_CONVERGED]` si converge, seguida del registro `clave=valor` (valores en JSON; claves y lector `parse_record` en `shared/factsheet_evidence/divergence.py`; `NORMAS_FUENTES_EVIDENCIA.md` §4). `ingestion_log` es la historia de las divergencias de fuente (propietario, 2026-12-06): sin DDL en `control.audit_finding`.
 
 ## §5. Convenciones de codificación DQ (`check_code`)
 

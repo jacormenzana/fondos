@@ -127,9 +127,30 @@ def test_a_divergence_is_an_info_row_with_both_values_both_sources_and_the_editi
     assert out.outcome == dv.DIVERGED and out.distance == 1.0
     code, level, status, msg = dv.dq_issue(out)
     assert (code, level, status) == ("CQ_SRC_DIVERGENCE", "INFO", "INFO")
-    for part in ("[LU0000000001]", "'USD' (kiid_text)", "'EUR' (factsheet_db", "as_of 2026-11-30", "extractor x 1", "rule exact"):
-        assert part in msg
+    assert msg.startswith("[LU0000000001] [CQ_SRC_DIVERGENCE] v=1 ")
+    rec = dv.parse_record(msg)
+    assert rec == {"code": "CQ_SRC_DIVERGENCE", "v": 1, "isin": "LU0000000001", "attribute": "Credit_Quality", "outcome": "diverged",
+                   "primary": "USD", "primary_source": "kiid_text", "secondary": "EUR", "secondary_source": "factsheet_db", "as_of": "2026-11-30",
+                   "distance": 1.0, "materiality": 0.0, "rule": "exact", "extractor": "x 1"}
     assert dv.log_row(out)[:3] == ("LU0000000001", dv.LOG_STEP, "INFO")
+    assert dv.parse_record(dv.log_row(out)[3]) == rec                         # the history line is the same record
+
+
+def test_the_history_record_round_trips_awkward_values():
+    """Owner ruling 2026-12-06 (FND-0484 log 3586): ingestion_log is the history, so every line must read back exactly: quotes, spaces,
+    brackets, an equals sign, non-ASCII text and a missing side survive."""
+    out = dv.judge("LU0000000002", "Credit_Quality", primary_value='Mixed "x=1" [y] é', primary_source=None, primary_state=sp.EVIDENCED,
+                   secondary_value="High Yield", distance=lambda a, b: 2.0, materiality=0.0, as_of=None, rule=None, extractor_version=None)
+    rec = dv.parse_record(dv.log_row(out)[3])
+    assert rec["primary"] == 'Mixed "x=1" [y] é' and rec["secondary"] == "High Yield" and rec["distance"] == 2.0
+    assert rec["primary_source"] is None and rec["as_of"] is None and rec["rule"] is None and rec["extractor"] is None
+    assert list(rec)[1:] == list(dv.RECORD_KEYS)
+
+
+@pytest.mark.parametrize("msg", ["[CQ_SRC_DIVERGENCE] free text", "no code v=1", "[CQ_SRC_DIVERGENCE] v=2 isin=\"X\""])
+def test_parse_record_refuses_a_line_that_is_not_a_complete_record(msg):
+    with pytest.raises(ValueError):
+        dv.parse_record(msg)
 
 
 def test_a_convergence_writes_no_dq_row_and_one_converged_history_line():
@@ -209,7 +230,7 @@ def test_the_framework_is_pure():
         tree = ast.parse((_ROOT / "shared" / "factsheet_evidence" / f"{name}.py").read_text(encoding="utf-8"))
         imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         imported |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-        assert imported <= {"__future__", "dataclasses", "datetime", "typing", "math", "shared"}, (name, imported)
+        assert imported <= {"__future__", "dataclasses", "datetime", "typing", "math", "json", "re", "shared"}, (name, imported)   # stdlib, no I/O
         assert "execute" not in {getattr(n.func, "attr", None) for n in ast.walk(tree) if isinstance(n, ast.Call)}, name
 
 
