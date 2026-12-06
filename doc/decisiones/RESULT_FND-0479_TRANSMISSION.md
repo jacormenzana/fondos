@@ -1,18 +1,40 @@
 # RESULT — FND-0479 macro transmission study (one page, rewritten in place)
 
 Specification: `doc/decisiones/PREREG_FND-0479.md` section 10, entry of 2026-12-06 (T1-T9). Outputs: `out/audit/fnd0479_macro/transmission/` (local).
-State: **S0 done (2026-12-06). S1 next, then Checkpoint 1 (owner Go/No-Go).**
+State: **S0 and S1 done (2026-12-06). CHECKPOINT 1: owner Go/No-Go pending.** S1 run `out/audit/fnd0479_macro/transmission/20261206_110001` (code bec31ce).
 
-## Verdict per hypothesis (so far)
+## Checkpoint 1 — decision needed
+
+**No channel meets the T2 floor in any of its 22 configurations.** By T9, FND-0479 closes REJECTED and macro stays for monitoring and reporting, **unless the owner orders otherwise**. One arm was not actually tested: the S1(d1) caps (5/10/15 % scenario loss) were never reached, because the OFF portfolio's worst scenario loss over 263 months is −2.3 % (rates +100 bp), −1.5 % (HY +300 bp) and −0.7 % (oil ±30 %) (`s1_off_scenario_losses.csv`). The grid was frozen without measuring that scale (agent's miss). Options:
+- **A** — accept: close FND-0479 REJECTED citing this page; the live regime-driven allocation stays the macro channel; no S2/S3.
+- **B (agent's recommendation)** — first re-run only d1 with caps calibrated return-free on that distribution (e.g. 1.0 / 1.5 / 2.0 % of the worst scenario; +3 trials; about 10 min), then A unless d1 meets the floor. The closest arm, the continuous penalty d2, improves the adverse drawdown measures by 0.2-0.6 pp but costs 0.30-0.41 pp/yr, so d1 is unlikely to pass.
+- **C** — override T9 and run S2+S3 (Stage M on 1970-2026, the fund panel) anyway: they can only produce candidates for the holdout, since S1 shows no exploitable effect on 2005-2026.
+
+## Verdict per hypothesis
 
 | H | Question | State | Reading |
 |---|---|---|---|
-| H1 channel | Does macro pay between asset classes rather than within a nature? | **Supported by evidence on file** | The live regime-driven allocation already pays as drawdown control (S0 row 1). The within-nature uses tested so far did not pay (rows 2-4). |
-| H2 measurement | Are the P2 macro betas the wrong measure? | open (S2) | FND-0225: the VIX beta carried no information beyond volatility (row 2). |
-| H3 timing | Do the regime labels confirm a state too late? | open (S1 O1 − O2, S3) | The labels are coarse: Contraccion covers 47 % of months (row 7). |
-| H4 encoding cost | Do binary flags cost more than they earn? | open (S5) | — |
-| H5 power | Can 2005-2026 detect a modest effect at all? | open (T8) | The CPI-lag study could not (row 5). Daily NAV does not lengthen the episode history (row 8). |
-| H6 segments | Does mixing segments cancel the effect? | open (S1 c, S4) | — |
+| H1 channel | Does macro pay between asset classes rather than within a nature? | **Supported, and already exploited** | The live regime mix pays as drawdown control (S0 row 1). On top of it, an extra between-nature tilt, even with perfect regime foresight, adds nothing: a′ moves real return by −0.10..0.00 pp/yr and adverse CDaR90 by 0.0..+0.13 pp. Within-nature (b) and within-cluster (c) tilts LOSE 0.2-1.5 pp/yr, mostly through turnover (5.7-8.0 a year against 3.7). |
+| H2 measurement | Are the P2 macro betas the wrong measure? | Partly answered | Market-factor exposures (Stage F: stable, cluster ARI 0.95, 87 % of portfolio weight covered) give no better selection signal than the P2 betas did. |
+| H3 timing | Do the labels confirm a state too late? | **Real, but not enough** | Regime labels (sign source i): foresight (O1) vs known at t (O2) is worth 0.00-0.33 pp/yr. Continuous states (ii): foresight of next month's state is worth 1.1-1.2 pp/yr within nature and within cluster (Δ real: O1_ii_b −0.32 vs O2_ii_b −1.45 pp/yr; O1_ii_c −0.23 vs O2_ii_c −1.47). Even with perfect foresight, no selection tilt beats OFF. |
+| H4 encoding cost | Do the tilts cost more than they earn? | **Yes, for selection tilts** | The b and c channels add 2-4 turnovers a year; the costs exceed any gross effect. |
+| H5 power | Can 2005-2026 detect the floor? | **Yes, for the whole period** | Whole-period MDE 0.02-0.93 pp/yr, below the 1 pp floor: these are "irrelevant", not "untestable". Per regime: Crisis 4 episodes / 27 months, Estanflacion 2 / 21 (Crisis CDaR90 MDE 0.03-4.7 pp across configurations; a 4-episode bootstrap is fragile). |
+| H6 segments | Does mixing segments cancel the effect? | Not supported | Between-nature means explain 24 % and between-cluster means 10 % of the cross-sectional variance of next-month returns; selecting within clusters (c) is the WORST channel. |
+
+The one cell at its floor: the nature-level tilt with the fixed signs under perfect foresight (O1_i_a) improves CDaR90 in Crisis_Financiera months by 2.4 pp, but costs 0.34 pp/yr of real return over the whole period (the F1 limit is 0.25). The same tilt known at t (O2_i_a) costs 0.42 pp/yr.
+
+## S1 — figures (real, net of 25 bp per side; OFF: real 1.56 %/yr, adverse CDaR90 −15.3 %, worst adverse 12-month drawdown −16.7 %, turnover 3.68/yr, zero-tilt identity exact)
+
+| Channel | Best configuration | Δ real pp/yr | Δ adverse CDaR90 pp | Δ worst adverse 12m DD pp | Turnover/yr | Meets T2 |
+|---|---|---|---|---|---|---|
+| a nature mean | O1_ii_a | −0.10 | −0.24 | 0.00 | 4.77 | no |
+| a′ sub-portfolio reweighting | O2_ii_a′ / O1_ii_a′ | 0.00 / −0.01 | +0.06 / +0.01 | +0.04 / −0.02 | 3.74 | no |
+| b within nature | O1_ii_b | −0.32 | −0.79 | +0.24 | 7.93 | no |
+| c within PIT cluster | O1_ii_c | −0.23 | −0.19 | +1.16 | 7.96 | no |
+| d2 continuous risk penalty | γ 0.10 | −0.30 | +0.33 | +0.52 | 3.97 | no |
+| d1 aggregate cap | 5/10/15 % | 0 | 0 | 0 | 3.68 | not tested (never binding) |
+
+Full table: `s1_configs.csv`; cells and MDE: `s1_cells.csv`; Stage M coefficients: `s1_summary.json`.
 
 ## S0 — evidence already on file (no new computation)
 
@@ -30,4 +52,4 @@ State: **S0 done (2026-12-06). S1 next, then Checkpoint 1 (owner Go/No-Go).**
 Side fact (not this study; FND-0158 / P3-7 AC arm): in the same study the 10 % hysteresis band gave Sharpe 0.682 with 15.8 % monthly turnover, against 0.544 with 29.8 % at band 0. The live flag is OFF, so the live turnover is about 360 %/yr.
 
 ## Checkpoint log
-- (none yet)
+- 2026-12-06 CP1 reached: no channel kept; d1 not tested (non-binding grid). Owner decision pending (A / B / C above).
