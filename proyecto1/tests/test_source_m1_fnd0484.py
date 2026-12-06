@@ -124,3 +124,60 @@ def test_switch_on_emits_info_rows_only_for_the_calibrated_pair():
     assert [(i[0], i[1], i[2]) for i in issues] == [("FCY_SRC_DIVERGENCE", "INFO", "INFO")]
     assert [r[1] for r in logs] == [dv.LOG_STEP]
     assert dv.emitted(js.values(), {m1.FX_SWITCH: False}) == ([], [])
+
+
+# ── slice 2: Credit_Quality on the ported FND-0402 tier ──────────────────────────────────────────────────────────────────────────────────
+from shared import credit_breakdown as cb  # noqa: E402
+
+RFF = "Renta Fija Flexible"
+P = cb.factsheet_params()
+TODAY = date(2026, 12, 6)
+
+
+def cq_ed(hy, ig, *, data_as_of=date(2026, 10, 1)):
+    m = cb.edition_measures([("BB", hy), ("BBB", ig)], min_weight=-10.0, sum_min=80.0, sum_max=110.0)
+    m["data_as_of"], m["as_of"] = data_as_of, AS_OF
+    return m
+
+
+def cq(value, source, edition, nature=RFF):
+    return m1.cq_judgement("LU0000000001", value=value, source=source, nature=nature, edition=edition, params=P, today=TODAY)
+
+
+def test_cq_ships_off_dormant_info_exact():
+    assert cfg.FACTSHEET_M1_CQ_ENABLED is False
+    p = sp.policy("Credit_Quality")
+    assert p.m1_status == f"dormant:{m1.CQ_SWITCH}" and p.materiality == "exact" and p.divergence_level == "INFO"
+    assert not sp.m1_may_emit("Credit_Quality") and sp.m1_may_emit("Credit_Quality", {m1.CQ_SWITCH: True})
+
+
+def test_credit_reading_is_the_tier_without_memory():
+    assert m1.credit_reading(cq_ed(80, 20), RFF, P, TODAY) == "High Yield"
+    assert m1.credit_reading(cq_ed(30, 70), RFF, P, TODAY) == "Mixed"
+    assert m1.credit_reading(cq_ed(5, 95), RFF, P, TODAY) == "Investment Grade"
+    assert m1.credit_reading(cq_ed(5, 95, data_as_of=date(2025, 1, 1)), RFF, P, TODAY) is None     # IG outside the freshness window: no reading
+    assert m1.credit_reading(cq_ed(80, 20), "Renta Variable", P, TODAY) is None                     # no threshold for the nature
+    assert m1.credit_reading(None, RFF, P, TODAY) is None
+
+
+def test_credit_distance_counts_steps():
+    assert m1.credit_distance("Investment Grade", "High Yield") == 2.0
+    assert m1.credit_distance("Mixed", "High Yield") == 1.0
+    assert m1.credit_distance("Not Applicable", "High Yield") is None
+
+
+@pytest.mark.parametrize("source, state_reason", [("default", "primary_default"), ("factsheet", "primary_secondary_held"),
+                                                  (None, "primary_not_discovered")])
+def test_cq_m1_judges_evidenced_pairs_only(source, state_reason):
+    assert cq("Investment Grade", source, cq_ed(80, 20)).reason == state_reason
+
+
+def test_cq_m1_divergence_and_convergence():
+    j = cq("Investment Grade", "name", cq_ed(80, 20))
+    assert (j.outcome, j.distance, j.secondary_value) == (dv.DIVERGED, 2.0, "High Yield")
+    issues, logs = dv.emitted([j], {m1.CQ_SWITCH: True})
+    assert [(i[0], i[1]) for i in issues] == [("CQ_SRC_DIVERGENCE", "INFO")] and logs[0][1] == dv.LOG_STEP
+    assert cq("High Yield", "kiid", cq_ed(80, 20)).outcome == dv.CONVERGED
+    assert cq("Investment Grade", "name", cq_ed(5, 95, data_as_of=date(2025, 1, 1))).reason == "distance_abstains"
+    assert cq("Investment Grade", "name", None).reason == "no_secondary"
+    assert dv.emitted([j], {m1.CQ_SWITCH: False}) == ([], [])

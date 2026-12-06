@@ -159,13 +159,16 @@ POLICIES: tuple = (
     SourcePolicy(
         attribute="Credit_Quality", semantics="EFFECTIVE", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
         allowed_states=(DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD), source_column="credit_quality_source",
-        m1_status=_M1, m2_status="dormant:CREDIT_QUALITY_FACTSHEET_ENABLED",
-        divergence_code="CQ_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality=_M1, derived_attributes=(),
-        conflict_rule="name / KIID evidence persists; the factsheet moves an evidenced value only through EXC-CQ-PRUDENTIAL",
-        code_sources=(f"{_CU}::resolve_credit_quality", f"{_CU}::resolve_credit_quality_factsheet"),
-        feeders=(f"{_PL}::_credit_factsheet_context", f"{_PL}::run_block", f"{_CB}::load_latest", f"{_CB}::load_stored_pairs", f"{_CB}::watch", _FE_STORE),
-        loaders=(f"{_PL}::_credit_factsheet_context", f"{_CB}::load_latest", f"{_CB}::load_stored_pairs", f"{_CB}::watch", _FE_STORE),
-        controls=("config:CREDIT_QUALITY_FACTSHEET_ENABLED",), columns=("credit_quality",)),
+        m1_status="dormant:FACTSHEET_M1_CQ_ENABLED", m2_status="dormant:CREDIT_QUALITY_FACTSHEET_ENABLED",
+        divergence_code="CQ_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="exact", derived_attributes=(),
+        conflict_rule="name / KIID evidence persists; the factsheet moves an evidenced value only through EXC-CQ-PRUDENTIAL; M1: an evidenced pair vs the "
+                      "edition's own reading (tier without memory), ordinal steps",
+        code_sources=(f"{_CU}::resolve_credit_quality", f"{_CU}::resolve_credit_quality_factsheet", f"{_SM1}::cq_judgement", f"{_SM1}::credit_reading",
+                      f"{_SM1}::credit_distance"),
+        feeders=(f"{_PL}::_credit_factsheet_context", f"{_PL}::run_block", f"{_CB}::load_latest", f"{_CB}::load_stored_pairs", f"{_CB}::watch", _FE_STORE,
+                 f"{_PL}::_cq_m1_context", f"{_PL}::_cq_m1_issues"),
+        loaders=(f"{_PL}::_credit_factsheet_context", f"{_CB}::load_latest", f"{_CB}::load_stored_pairs", f"{_CB}::watch", _FE_STORE, f"{_PL}::_cq_m1_context"),
+        controls=("config:CREDIT_QUALITY_FACTSHEET_ENABLED", "config:FACTSHEET_M1_CQ_ENABLED"), columns=("credit_quality",)),
     SourcePolicy(
         attribute="Geography", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"), secondary_sources=("factsheet_db",),
         allowed_states=(DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD), source_column="geography_source",

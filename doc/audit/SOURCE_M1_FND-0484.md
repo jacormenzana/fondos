@@ -13,7 +13,7 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Fund_Currency` | dormant:`FACTSHEET_M1_FX_ENABLED` | `FCY_SRC_DIVERGENCE` | `exact` | yes (5 of 2,937) |
 | `Hedging_Policy` | dormant:`FACTSHEET_M1_FX_ENABLED` | `HDG_SRC_DIVERGENCE` | `exact`, present marker only | yes (14 of 195) |
 | `Asset_Currency` | dormant:`FACTSHEET_M1_FX_ENABLED` | `ACY_SRC_DIVERGENCE` | **uncalibrated**: it never emits | blocked by a primary defect (below) |
-| `Credit_Quality` | planned:FND-0484 | `CQ_SRC_DIVERGENCE` | planned | after the FND-0482 port (S3) |
+| `Credit_Quality` | dormant:`FACTSHEET_M1_CQ_ENABLED` | `CQ_SRC_DIVERGENCE` | `exact`, ordinal steps IG < Mixed < High Yield | yes (3 of 92) |
 | `Fund_Nature`, `SRRI`, `Ongoing_Charge`, `One_Off_Fees`, `Investment_Focus`, `Sector_Focus`, `Class_Access_KID` | planned:FND-0484 | none yet | planned | sessions 2 and 3 |
 
 NORM-021 (`p1_factsheet_sync.kid_audit`): still live. It is retired when every pair it counts has a per-fund M1 emitter. `currency` is done; `risk_level`, `ogc`, `mgmt_fee_le_kid_cost`, `share_type` and `horizon` are not.
@@ -57,6 +57,27 @@ Script: `python scripts/audit/p1/factsheet_m1_calibration.py` (read-only). Unive
 - The defect is recorded on FND-0325 (log 3577; its open Asset_Currency package), not as a new ticket. Recalibrate after the fix is live.
 - The UNDECIDED semantics (declared mandate vs exposure) are still the owner's call. This measure is its input.
 
+## Slice 2: Credit_Quality (session 1, 2026-12-06, on the tier ported by FND-0482 in e751a58)
+
+**Rule.**
+- The primary is this pass's final pair. Only sources `kiid` / `name` are EVIDENCED and judged.
+- Not judged:
+  - `default` (695 funds): M2 business, the FND-0402 S6 tier;
+  - a held `factsheet` value: EXC-CQ-PRUDENTIAL;
+  - `regulatory` / `not_applicable`: their natures have no threshold, so the edition gives no reading.
+- The secondary is the edition's own reading: the ported tier run with no memory and no evidence. Rule 2 gives High Yield; rule 3 gives IG or the Mixed mid-band.
+- An edition with no usable reading abstains, for example an IG outside the 6-month window.
+
+**Result** (same script, section Credit_Quality):
+- 92 compared, 89 agree, 3 diverge by one step, none by two.
+- The three divergences:
+  - IE000VA5W9H0: name says IG, factsheet reads Mixed;
+  - LU3103685635: name says IG, factsheet reads Mixed;
+  - LU0170994346: name says Mixed, factsheet reads High Yield (69 % HY of the rated weight).
+- **Materiality `exact`**: one step is already material for a prudential, EFFECTIVE attribute that feeds the Defensiva High Yield filter.
+
+**Not M1:** 25 funds hold a `default` Investment Grade that the factsheet reads as High Yield. That is exactly what the dormant FND-0402 S6 tier would change. It is reported here, never emitted.
+
 ## Contract gap found
 
 Section 4 of the norm names `control.audit_finding` as part of the divergence history. That table cannot hold it without DDL: `domain` has a CHECK (`p2_metrics`, `cost_attributes`), and `value` / `reference_value` are `double precision`, so a categorical pair does not fit.
@@ -67,10 +88,11 @@ The emitter therefore writes its history to `ingestion_log` only. The norm alrea
 
 - **None blocking.**
 - Optional: order `FACTSHEET_M1_FX_ENABLED` ON. The two calibrated codes would then emit (5 + 14 INFO rows); ACY stays silent.
+- Optional: order `FACTSHEET_M1_CQ_ENABLED` ON (3 INFO rows). It is independent of `CREDIT_QUALITY_FACTSHEET_ENABLED`.
 - Optional: rule on the `audit_finding` gap above.
 
 ## Cost log
 
 | Session | Documents read | Defects found | Notes |
 |---|---|---|---|
-| 1 (2026-12-06) | handoff, norm, registry, plan rev. 5, FND-0402 tier, FX pipeline paths; 3 profiling queries, 1 calibration run (22 s) | 1 primary defect (Asset_Currency name detector, about 213 funds); 14 hedging and 5 class-currency divergences to read | FX trio built and switched OFF; ACY uncalibrated |
+| 1 (2026-12-06) | handoff, norm, registry, plan rev. 5, FND-0402 tier, FX pipeline paths; 4 profiling queries, 2 calibration runs (22 s each) | 1 primary defect (Asset_Currency name detector, about 213 funds); 14 hedging, 5 class-currency and 3 credit divergences to read | FX trio and Credit_Quality built, switched OFF; ACY uncalibrated. Left for sessions 2-3: Fund_Nature, SRRI, Ongoing_Charge, One_Off_Fees, Investment_Focus, Sector_Focus, Class_Access_KID, then NORM-021 retirement |

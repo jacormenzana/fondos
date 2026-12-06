@@ -395,6 +395,33 @@ def _fx_m1_issues(conn, isin, record, kiid_text, language, fund_name, ctx) -> li
     return issues
 
 
+def _cq_m1_context(conn):
+    """FND-0484: None while FACTSHEET_M1_CQ_ENABLED is OFF (nothing is read). ON: ONE bulk read per run of the latest credit edition of every fund
+    (shared.credit_breakdown.load_latest, the framework's reader) and the tier's parameters. A failed read raises."""
+    from shared import config as _cfg_m1
+    if not getattr(_cfg_m1, "FACTSHEET_M1_CQ_ENABLED", False):
+        return None
+    from shared import credit_breakdown as _cb
+    editions = _cb.load_latest(conn, None, min_weight=_cfg_m1.CQ_EDITION_MIN_WEIGHT_PCT,
+                               sum_min=_cfg_m1.CQ_EDITION_SUM_MIN_PCT, sum_max=_cfg_m1.CQ_EDITION_SUM_MAX_PCT)
+    print(f"[M1-CQ] ON: {len(editions)} credit editions loaded")
+    return {"editions": editions, "params": _cb.factsheet_params(), "today": datetime.date.today()}
+
+
+def _cq_m1_issues(conn, isin, record, ctx) -> list:
+    """FND-0484: the Credit_Quality M1 row of one fund on this pass's final pair (source_m1.cq_judgement); INFO DQ tuples returned, the SOURCE_M1 history
+    line written to ingestion_log."""
+    from shared import config as _cfg_m1
+    from shared.factsheet_evidence import divergence as _dv
+    from core import source_m1 as _m1
+    j = _m1.cq_judgement(isin, value=record.get("Credit_Quality"), source=record.get(CQ_SOURCE_KEY), nature=record.get("Fund_Nature"),
+                         edition=ctx["editions"].get(isin), params=ctx["params"], today=ctx["today"])
+    issues, logs = _dv.emitted([j], {_m1.CQ_SWITCH: bool(getattr(_cfg_m1, _m1.CQ_SWITCH, False))})
+    for _isin, step, status, message in logs:
+        log_ingestion(conn, _isin, step, status, message)
+    return issues
+
+
 def _geo_mandate_fallback_enabled() -> bool:
     """FND-0441: lee GEO_MANDATE_FALLBACK_ENABLED en runtime (config = dependency leaf). OFF por defecto."""
     try:
@@ -905,6 +932,7 @@ def run_block(
 
     _cq_fs = _credit_factsheet_context(conn)      # FND-0402 S3: None while the switch is OFF
     _m1_fx = _fx_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_FX_ENABLED is OFF
+    _m1_cq = _cq_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_CQ_ENABLED is OFF
 
     for idx, isin in enumerate(isins, 1):
         _t_fund_start = time.perf_counter()
@@ -3122,6 +3150,8 @@ def run_block(
             if _m1_fx is not None:
                 _dq_issues.extend(_fx_m1_issues(conn, isin, fund_master_record, kiid_text,
                                                 parsed.get("Language") if parsed else None, fund_name, _m1_fx))
+            if _m1_cq is not None:
+                _dq_issues.extend(_cq_m1_issues(conn, isin, fund_master_record, _m1_cq))
 
             # FIX-DQ-1: rollup final de Data_Quality_Flag -- único punto de
             # escritura, tras acumular todos los issues detectados durante

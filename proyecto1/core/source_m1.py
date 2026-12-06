@@ -27,11 +27,12 @@ from shared.factsheet_evidence import measures as ms
 from shared.factsheet_evidence.store import load_editions
 
 try:                                   # the pipeline's layout first (proyecto1/ on sys.path): one copy of classify_utils per process
-    from core.classify_utils import factsheet_currency_iso, factsheet_hedge_marker
+    from core.classify_utils import factsheet_currency_iso, factsheet_hedge_marker, resolve_credit_quality_factsheet
 except ImportError:
-    from proyecto1.core.classify_utils import factsheet_currency_iso, factsheet_hedge_marker
+    from proyecto1.core.classify_utils import factsheet_currency_iso, factsheet_hedge_marker, resolve_credit_quality_factsheet
 
 FX_SWITCH = "FACTSHEET_M1_FX_ENABLED"
+CQ_SWITCH = "FACTSHEET_M1_CQ_ENABLED"
 FX_ATTRIBUTES = ("Fund_Currency", "Hedging_Policy", "Asset_Currency")
 ACY_MIN_KNOWN_SHARE = 0.50                     # the currency edition must map at least half of its printed total to ISO codes
 NO_MARKER = "NO_MARKER"
@@ -116,6 +117,43 @@ def fx_judgements(isin: str, *, final: dict, derived: dict, profile: Optional[di
                         secondary_value=_edition_summary(currency_edition), distance=lambda *_: d, materiality=sp.materiality_threshold(a),
                         as_of=(currency_edition or {}).get("as_of", as_of), rule="1 - share(declared) | top share (MCY)", extractor_version=ext))
     return out
+
+
+# ── slice 2: Credit_Quality (FACTSHEET_M1_CQ_ENABLED, ships OFF) ─────────────────────────────────────────────────────────────────────────────
+# The factsheet's own reading of a credit edition is the ported FND-0402 tier run with no memory and no evidence (a 'default' Investment Grade input): rule 2
+# (HY_rated >= T_hy) -> High Yield, rule 3 -> Investment Grade or the Mixed mid-band; anything else (no usable edition, IG not confirmed, a nature without a
+# threshold) is no reading, so M1 abstains. The distance is the step count on the ordinal scale IG < Mixed < High Yield.
+_CQ_ORDER = {"Investment Grade": 0, "Mixed": 1, "High Yield": 2}
+
+
+def credit_reading(edition: Optional[dict], nature: Optional[str], params: dict, today: Optional[date]) -> Optional[str]:
+    """What the credit edition alone says (the tier without memory); None when it says nothing usable. Pure."""
+    v, src, _ = resolve_credit_quality_factsheet("Investment Grade", "default", nature=nature, edition=edition, stored_value=None, stored_source=None,
+                                                 today=today, params=params)
+    return v if src == "factsheet" else None
+
+
+def credit_distance(primary, reading) -> Optional[float]:
+    """Steps between two credit classes on IG < Mixed < High Yield (0, 1, 2); None for a value off the scale."""
+    if primary not in _CQ_ORDER or reading not in _CQ_ORDER:
+        return None
+    return float(abs(_CQ_ORDER[primary] - _CQ_ORDER[reading]))
+
+
+def cq_judgement(isin: str, *, value, source: Optional[str], nature: Optional[str], edition: Optional[dict], params: dict,
+                 today: Optional[date]):
+    """The Credit_Quality M1 judgement of one fund from this pass's final pair (value, credit_quality_source literal). The state is the literal's (norm
+    section 2): 'kiid' / 'name' are EVIDENCED and judged; 'default' and a held 'factsheet' value are not (M2 / EXC-CQ-PRUDENTIAL business). Pure."""
+    try:
+        state = sp.state_of_stored("credit_quality_source", source)
+    except KeyError:
+        state = sp.UNREPRODUCED
+    reading = credit_reading(edition, nature, params, today) if state == sp.EVIDENCED else None
+    return dv.judge(isin, "Credit_Quality", primary_value=value, primary_source=source, primary_state=state,
+                    secondary_value=reading if reading is not None else (None if not edition else "no usable reading"),
+                    distance=lambda p, r: credit_distance(p, r), materiality=sp.materiality_threshold("Credit_Quality"),
+                    as_of=(edition or {}).get("as_of"), rule="tier reading without memory, ordinal steps",
+                    extractor_version=None)
 
 
 # ── the one bulk reader (claimed as a loader of the FX policies) ────────────────────────────────────────────────────────────────────────────

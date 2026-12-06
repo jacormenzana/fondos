@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-factsheet_m1_calibration.py -- FND-0484: calibrate the materiality of the M1 cross-checks (selection attributes vs the DB factsheet). Read-only; a report
+factsheet_m1_calibration.py -- FND-0484: calibrate the materiality of the M1 cross-checks (selection attributes vs the DB factsheet: FX trio, Credit_Quality). Read-only; a report
 for a person (the decision record doc/audit/SOURCE_M1_FND-0484.md quotes it).
 
     python scripts/audit/p1/factsheet_m1_calibration.py                 # FX trio, universe funds, tables + 20 divergent ISINs per attribute
@@ -104,7 +104,44 @@ def main(argv=None) -> int:
         for d, j in sorted(bad[a], key=lambda dj: (-dj[0], dj[1].isin))[: args.sample]:
             print(f"  {j.isin}: distance {d:.2f}; primary {j.primary_value!r} vs factsheet {j.secondary_value!r} (as_of {j.as_of})")
         print()
+    _credit(args.sample)
     return RC_OK
+
+
+def _credit(sample: int) -> None:
+    """Credit_Quality: every universe fund whose stored pair is evidenced (source kiid / name) against its latest credit edition's own reading."""
+    from datetime import date
+    from shared.db import get_connection
+    from shared import config as cfg, credit_breakdown as cb, source_policy as sp
+    from shared.factsheet_evidence import calibrate as cal
+    from shared.factsheet_evidence import divergence as dv
+    from proyecto1.core import source_m1 as m1
+    conn = get_connection()
+    try:
+        eds = cb.load_latest(conn, None, min_weight=cfg.CQ_EDITION_MIN_WEIGHT_PCT, sum_min=cfg.CQ_EDITION_SUM_MIN_PCT, sum_max=cfg.CQ_EDITION_SUM_MAX_PCT)
+        rows = conn.execute("SELECT isin, fund_nature, credit_quality, credit_quality_source FROM silver.fund_master WHERE in_current_universe = 1"
+                            " ORDER BY isin").fetchall()
+        conn.rollback()
+    finally:
+        conn.close()
+    params, today = cb.factsheet_params(), date.today()
+    counts: dict = {}
+    dists, bad = [], []
+    for isin, nature, cq, src in rows:
+        j = m1.cq_judgement(isin, value=cq, source=src, nature=nature, edition=eds.get(isin), params=params, today=today)
+        k = j.outcome if j.outcome != dv.SKIPPED else j.reason
+        counts[k] = counts.get(k, 0) + 1
+        if j.distance is not None:
+            dists.append(j.distance)
+            if j.distance:
+                bad.append((j.distance, j))
+    print(f"## Credit_Quality (materiality in the registry: {sp.policy('Credit_Quality').materiality})")
+    print("outcomes / skip reasons: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
+    for line in cal.render("Credit_Quality", cal.distribution(dists), cal.propose_exact(dists), note="steps on IG < Mixed < High Yield"):
+        print(line)
+    for d, j in sorted(bad, key=lambda dj: (-dj[0], dj[1].isin))[:sample]:
+        print(f"  {j.isin}: {d:.0f} step(s); primary {j.primary_value!r} ({j.primary_source}) vs factsheet reading {j.secondary_value!r} (as_of {j.as_of})")
+    print()
 
 
 if __name__ == "__main__":

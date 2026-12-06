@@ -103,7 +103,7 @@ decisión del propietario (§6). `UNDECIDED`: el propietario aún no lo ha decid
 
 | Código | Nivel | Atributo | Estado |
 |---|---|---|---|
-| `CQ_SRC_DIVERGENCE` | INFO | `Credit_Quality` | planificado: lo emite el módulo `divergence` del marco (FND-0482) cuando FND-0484 calibre su materialidad |
+| `CQ_SRC_DIVERGENCE` | INFO | `Credit_Quality` | construido (FND-0484, sobre el nivel portado de FND-0402), tras `FACTSHEET_M1_CQ_ENABLED` (OFF); materialidad `exact` en pasos IG < Mixed < High Yield (calibrada: 3 de 92) |
 | `GEO_SRC_DIVERGENCE` | INFO | `Geography` | planificado: lo emite el mismo módulo cuando FND-0482 calibre su materialidad |
 | `FCY_SRC_DIVERGENCE` | INFO | `Fund_Currency` | construido (FND-0484, `proyecto1/core/source_m1.py`), tras `FACTSHEET_M1_FX_ENABLED` (OFF); materialidad `exact` (calibrada: 5 de 2.937, `doc/audit/SOURCE_M1_FND-0484.md`) |
 | `HDG_SRC_DIVERGENCE` | INFO | `Hedging_Policy` | construido, mismo interruptor; materialidad `exact` sobre la marca de cobertura de la propia clase presente (calibrada: 14 de 195) |
@@ -155,7 +155,7 @@ Toda decisión debe poder reconstruirse a partir de seis elementos. Cobertura a 
 | Fecha de la evidencia | KIID: `fund_kiid_metadata`; ficha: `as_of` / `data_as_of` de la edición | KIID | KIID; ficha `as_of` en el log `BL66_HP_RETRACT` | KIID | KIID; `srri_nav` por corrida de P2 |
 | Regla que clasificó | mensaje DQ `CQ_FACTSHEET*` / `ingestion_log` | `ingestion_log` | `BL66_HP_RETRACT` | `ingestion_log` | `NATURE_*` en `ingestion_log` |
 | Confianza | no se guarda (FND-0482) | no se guarda (FND-0482) | no se guarda | no se guarda | `NATURE_LOW_CONFIDENCE` |
-| Divergencias | `CQ_SRC_DIVERGENCE` (planificado, FND-0484) | `GEO_SRC_DIVERGENCE` (planificado, FND-0482) | `HDG_SRC_DIVERGENCE` (construido, OFF) | `ACY_SRC_DIVERGENCE` (construido, sin calibrar) | sin código |
+| Divergencias | `CQ_SRC_DIVERGENCE` (construido, OFF) | `GEO_SRC_DIVERGENCE` (planificado, FND-0482) | `HDG_SRC_DIVERGENCE` (construido, OFF) | `ACY_SRC_DIVERGENCE` (construido, sin calibrar) | sin código |
 
 Línea base del 2026-12-06 (universo, 2.942 fondos):
 - `geography_source`: `kiid` 1.602, `name` 608, `default` 393, `mandate` 309, `index` 15, `unreproduced` 8, `wrong_doc` 5, NULL 2.
@@ -215,7 +215,7 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 
 | Atributo | Semántica | Primaria | Secundarias (orden) | M2 admitido en | Columna de fuente | M1 | M2 | Código de divergencia | Derivados | Columnas `fund_master` |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | planned:FND-0484 | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — | `credit_quality` |
+| `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | dormant:FACTSHEET_M1_CQ_ENABLED | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — | `credit_quality` |
 | `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | planned:FND-0482 | planned:FND-0442 | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status | `geography` |
 | `Hedging_Policy` | DECLARED | KIID, nombre | ficha | — | — | dormant:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `HDG_SRC_DIVERGENCE` | — | `hedging_policy` |
 | `Asset_Currency` | UNDECIDED | KIID, nombre | ficha | — | — | dormant:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `ACY_SRC_DIVERGENCE` | — | `asset_currency` |
