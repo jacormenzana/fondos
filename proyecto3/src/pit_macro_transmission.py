@@ -44,6 +44,7 @@ REGIME_SIGNS = {                                            # T7 (i): fixed sign
 ADVERSE_REGIMES = ("Crisis_Financiera", "Shock_Energetico", "Estanflacion", "Contraccion")
 SCENARIOS = {"hy_300bp": ("credit", (-0.03,)), "rates_100bp": ("duration", (-0.01,)), "oil_30pct": ("oil", (np.log(1.3), np.log(0.7)))}
 CAP_LEVELS = (0.05, 0.10, 0.15)
+CAP_LEVELS_RECAL = (0.010, 0.015, 0.020)                    # owner's Option B (PREREG section 10, 2026-12-06): the d1 re-run
 PENALTY_GAMMAS = (0.05, 0.10, 0.20)
 N_CLUSTERS, CLUSTER_MIN_OVERLAP = 8, 36
 STATE_SCALE_WINDOW = 120                                    # states enter Stage M divided by their trailing 120-month sd

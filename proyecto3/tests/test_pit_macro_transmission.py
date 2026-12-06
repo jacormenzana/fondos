@@ -27,6 +27,7 @@ def _funds(F, betas, noise=0.002, seed=2):
 
 def test_constants_match_config():
     assert T.MAX_CONDITION_INDEX == MACRO_OLS_MAX_CONDITION_INDEX
+    assert T.CAP_LEVELS_RECAL == (0.010, 0.015, 0.020)       # owner's Option B caps, PREREG section 10 (2026-12-06)
 
 
 def test_exposures_recover_planted_betas_and_condition_index():

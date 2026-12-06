@@ -211,15 +211,15 @@ def run_oracles(eng: Engine, pdx: dict, dirs: dict) -> dict:
     return out
 
 
-def run_risk(eng: Engine, pdx: dict, W_off: pd.DataFrame) -> dict:
+def run_risk(eng: Engine, pdx: dict, W_off: pd.DataFrame, caps=T.CAP_LEVELS, gammas=T.PENALTY_GAMMAS) -> dict:
     out = {}
     losses = {t: T.scenario_losses(x["B"].dropna(how="all")) for t, x in pdx.items()}
-    for g in T.PENALTY_GAMMAS:
+    for g in gammas:
         store = {t: T.penalty_multiplier(L["worst"], g) for t, L in losses.items() if len(L)}
         W = eng.weights(T.apply_multiplier(eng.scores, mult_series(store)))
         out[f"d2_gamma{g:.2f}"] = {"oracle": "-", "sign": "-", "channel": "d2", "param": g, **eng.evaluate(W)}
         log(f"  d2 gamma {g}: real {out[f'd2_gamma{g:.2f}']['metrics']['real_ann']:.4f}")
-    for cap in T.CAP_LEVELS:
+    for cap in caps:
         sc = eng.scores.copy()
         W = W_off.copy()
 
@@ -297,6 +297,8 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--off", default=str(OFF_RUN))
     p.add_argument("--sample-per-nature", type=int, default=None, help="smoke test on a sample (not evidence)")
+    p.add_argument("--d1-recal", action="store_true",
+                   help="only the owner's Option B re-run of S1(d1) with CAP_LEVELS_RECAL (PREREG section 10, 2026-12-06)")
     a = p.parse_args(argv)
     assert T.MAX_CONDITION_INDEX == _config.MACRO_OLS_MAX_CONDITION_INDEX
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -330,9 +332,12 @@ def main(argv=None) -> int:
     t0 = time.time()
     pdx = per_date(eng.scores, R, F, eng.at)
     log(f"per-date exposures and clusters: {len(pdx)} dates ({time.time() - t0:.0f}s)")
-    dirs = directions(eng.at, eng.hist_at, coef, Sz)
-    configs = run_oracles(eng, pdx, dirs)
-    configs.update(run_risk(eng, pdx, W_off))
+    if a.d1_recal:
+        configs = run_risk(eng, pdx, W_off, caps=T.CAP_LEVELS_RECAL, gammas=())
+    else:
+        dirs = directions(eng.at, eng.hist_at, coef, Sz)
+        configs = run_oracles(eng, pdx, dirs)
+        configs.update(run_risk(eng, pdx, W_off))
 
     floor_rows = []
     for name, c in configs.items():
@@ -341,7 +346,7 @@ def main(argv=None) -> int:
                            **{k: v for k, v in c["metrics"].items()}, **f})
     cfg = pd.DataFrame(floor_rows)
     cfg.to_csv(out / "s1_configs.csv", index=False)
-    trials = pd.DataFrame({"stage": "S1", "config": cfg["config"], "sharpe": cfg["sharpe"], "max_drawdown": cfg["max_drawdown"],
+    trials = pd.DataFrame({"stage": "S1_d1_recal" if a.d1_recal else "S1", "config": cfg["config"], "sharpe": cfg["sharpe"], "max_drawdown": cfg["max_drawdown"],
                            "period": f"{eng.at.min().date()}..{eng.at.max().date()}"})
     if not a.sample_per_nature:
         trials.to_csv(out / "transmission_trials.csv", index=False)
@@ -357,6 +362,8 @@ def main(argv=None) -> int:
     for ch in ("a", "a_prime", "b", "c"):
         kept[ch] = bool(cfg[(cfg["oracle"] == "O1") & (cfg["channel"] == ch)]["meets"].any())
     kept["d"] = bool(cfg[cfg["channel"].isin(["d1", "d2"])]["meets"].any())
+    if a.d1_recal:
+        kept = {"d1_recal": kept["d"]}
     summary = {"verdict": "DONE", "sample": a.sample_per_nature, "off_run": str(a.off), "identity": identity, "off_metrics": off["metrics"],
                "kept_at_cp1": kept, "stage_m_coef": coef, "n_trials": int(len(cfg)),
                "variance_share_mean": vd[["between_nature_share", "between_cluster_share"]].mean().to_dict() if len(vd) else {},
