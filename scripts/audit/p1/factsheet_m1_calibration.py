@@ -1,0 +1,111 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""
+factsheet_m1_calibration.py -- FND-0484: calibrate the materiality of the M1 cross-checks (selection attributes vs the DB factsheet). Read-only; a report
+for a person (the decision record doc/audit/SOURCE_M1_FND-0484.md quotes it).
+
+    python scripts/audit/p1/factsheet_m1_calibration.py                 # FX trio, universe funds, tables + 20 divergent ISINs per attribute
+    python scripts/audit/p1/factsheet_m1_calibration.py --sample 50 --no-hedge
+
+For each fund of the current universe it re-derives the primary value from the stored KIID text and the name (the same functions a P1 pass uses:
+kiid_parser.resolve_fund_currency, kiid_parser.derive_hedging_policy, classify_utils.detect_asset_currency_from_kiid_text / _from_name), keeps the
+funds whose stored value that derivation reproduces (EVIDENCED: M1 validates evidence only), and judges them against the latest factsheet edition with
+proyecto1/core/source_m1.fx_judgements. Prints, per attribute, the outcome counts, the distance distribution and the proposed materiality
+(shared/factsheet_evidence/calibrate). `--no-hedge` skips the per-ISIN parse of the stored factsheet texts (the hedge marker).
+Exit codes: 0 report printed.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+for _p in (ROOT, ROOT / "proyecto1"):          # kiid_parser imports its siblings as core.* (the pipeline's layout)
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+RC_OK = 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--sample", type=int, default=20, help="divergent ISINs listed per attribute (default 20)")
+    ap.add_argument("--no-hedge", action="store_true", help="skip the hedge marker (no parse of the stored factsheet texts)")
+    args = ap.parse_args(argv)
+
+    from shared.env_guard import require_db_driver
+    require_db_driver()
+    from shared.db import get_connection
+    from shared import source_policy as sp
+    from shared.factsheet_evidence import calibrate as cal
+    from shared.factsheet_evidence import divergence as dv
+    from proyecto1.core import source_m1 as m1
+    from core.kiid_parser import derive_hedging_policy, resolve_fund_currency
+    from core.classify_utils import detect_asset_currency_from_kiid_text, detect_asset_currency_from_name
+    from proyecto1.harvest.p1_factsheet_sync import factsheet_hedge_evidence
+
+    t0 = time.time()
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT m.isin, m.fund_name, m.fund_currency, m.hedging_policy, m.asset_currency, k.raw_kiid_text, k.language"
+            " FROM silver.fund_master m LEFT JOIN bronze.fund_kiid_metadata k ON k.isin = m.isin AND k.kiid_class = 1"
+            " WHERE m.in_current_universe = 1 ORDER BY m.isin").fetchall()
+        ctx = m1.load_fx_context(conn, [r[0] for r in rows])
+        conn.rollback()
+        dists, states, bad = ({a: [] for a in m1.FX_ATTRIBUTES} for _ in range(3))
+        n_hedge_reads = 0
+        for isin, name, fcy, hp, acy, text, lang in rows:
+            final = {"Fund_Currency": fcy, "Hedging_Policy": hp, "Asset_Currency": acy}
+            derived = {"Fund_Currency": resolve_fund_currency(text, lang, name),
+                       "Hedging_Policy": derive_hedging_policy(text, lang, name)[0],
+                       "Asset_Currency": detect_asset_currency_from_kiid_text(text) or detect_asset_currency_from_name(name)}
+            own = None
+            if not args.no_hedge and m1.primary_state(hp, derived["Hedging_Policy"]) == sp.EVIDENCED:
+                ev = factsheet_hedge_evidence(conn, isin)
+                conn.rollback()
+                n_hedge_reads += 1
+                own = ev.get("own_names") if ev else None
+            edition = ctx["currency"].get(isin)
+            for j in m1.fx_judgements(isin, final=final, derived=derived, profile=ctx["profiles"].get(isin), own_names=own,
+                                      currency_edition=edition):
+                states[j.attribute].append(j.outcome if j.outcome != dv.SKIPPED else j.reason)
+                if j.outcome == dv.SKIPPED and j.reason != "materiality_uncalibrated":
+                    continue                      # not compared (the registry's materiality stays uncalibrated until this report is recorded)
+                if j.attribute == "Fund_Currency":
+                    d = dv.exact_distance(j.primary_value, j.secondary_value)
+                elif j.attribute == "Hedging_Policy":
+                    d = m1.hedging_distance(j.primary_value, j.secondary_value)
+                else:
+                    d = m1.asset_currency_distance(j.primary_value, edition)
+                dists[j.attribute].append(d)
+                if d:
+                    bad[j.attribute].append((d, j))
+    finally:
+        conn.close()
+
+    print(f"# FND-0484 M1 calibration, FX trio -- {len(rows)} universe funds, {n_hedge_reads} factsheet texts parsed, {time.time() - t0:.0f} s")
+    print()
+    for a in m1.FX_ATTRIBUTES:
+        counts: dict = {}
+        for k in states[a]:
+            counts[k] = counts.get(k, 0) + 1
+        print(f"## {a} (materiality in the registry: {sp.policy(a).materiality})")
+        print("outcomes / skip reasons: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
+        prop = cal.propose_numeric(dists[a], floor=0.5, q=0.95) if a == "Asset_Currency" else cal.propose_exact(dists[a])
+        for line in cal.render(a, cal.distribution(dists[a]), prop):
+            print(line)
+        if a == "Asset_Currency":
+            for t in (0.5, 0.6, 0.7, 0.8, 0.9):
+                k, n, share = cal.rate_above(dists[a], t)
+                print(f"  threshold {t:.1f}: {k} of {n} would emit ({100 * (share or 0):.1f} %)")
+        for d, j in sorted(bad[a], key=lambda dj: (-dj[0], dj[1].isin))[: args.sample]:
+            print(f"  {j.isin}: distance {d:.2f}; primary {j.primary_value!r} vs factsheet {j.secondary_value!r} (as_of {j.as_of})")
+        print()
+    return RC_OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())

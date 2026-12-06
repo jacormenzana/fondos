@@ -8369,3 +8369,29 @@ def normalize_factsheet_label(section: str, raw: Optional[str]) -> Optional[str]
     if text.isdigit():
         return FACTSHEET_COUNTRY_NUMERIC.get(text) if section == "geography" else None
     return text
+
+
+# FND-0484: the currency breakdown of DB's monthly factsheet prints English currency names; their ISO 4217 code, for the M1 cross-check of
+# Asset_Currency (proyecto1/core/source_m1.py). Every label observed in the 2,752 editions of 2026-12-06 (60 labels) except 'Other' and 'WIR Bank'
+# (a Swiss complementary currency no fund attribute uses): those, and any label not listed, have no code (UNKNOWN weight, never guessed). Keys are
+# matched case-folded and without accents (the store holds 'guaraní' / 'króna').
+FACTSHEET_CURRENCY_ISO = {
+    "united states dollar": "USD", "euro": "EUR", "pound sterling": "GBP", "japanese yen": "JPY", "swiss franc": "CHF", "hong kong dollar": "HKD",
+    "swedish krona": "SEK", "canadian dollar": "CAD", "australian dollar": "AUD", "danish krone": "DKK", "south korean won": "KRW",
+    "new taiwan dollar": "TWD", "chinese yuan": "CNY", "cnh": "CNH", "norwegian krone": "NOK", "singapore dollar": "SGD", "indian rupee": "INR",
+    "brazilian real": "BRL", "south african rand": "ZAR", "polish zloty": "PLN", "mexican peso": "MXN", "new zealand dollar": "NZD",
+    "colombian peso": "COP", "czech koruna": "CZK", "peruvian nuevo sol": "PEN", "indonesian rupiah": "IDR", "hungarian forint": "HUF",
+    "malaysian ringgit": "MYR", "egyptian pound": "EGP", "thai baht": "THB", "israeli new sheqel": "ILS", "united arab emirates dirham": "AED",
+    "turkish lira": "TRY", "kazakhstani tenge": "KZT", "chilean peso": "CLP", "unidad de fomento": "CLF", "saudi riyal": "SAR",
+    "philippine peso": "PHP", "vietnamese dong": "VND", "nigerian naira": "NGN", "romanian new leu": "RON", "paraguayan guarani": "PYG",
+    "uruguayan peso": "UYU", "russian rouble": "RUB", "moroccan dirham": "MAD", "kenyan shilling": "KES", "argentine peso": "ARS",
+    "uzbekistan som": "UZS", "omani rial": "OMR", "sri lanka rupee": "LKR", "dominican peso": "DOP", "qatari rial": "QAR", "bulgarian lev": "BGN",
+    "kuwaiti dinar": "KWD", "mongolian tugrik": "MNT", "ugandan shilling": "UGX", "icelandic krona": "ISK", "ghanaian cedi": "GHS",
+}
+
+
+def factsheet_currency_iso(label: Optional[str]) -> Optional[str]:
+    """The ISO 4217 code of one currency-breakdown label of the DB factsheet (FACTSHEET_CURRENCY_ISO), None for 'Other', an unlisted label or NULL. Pure."""
+    import unicodedata
+    key = "".join(ch for ch in unicodedata.normalize("NFKD", " ".join((label or "").split())) if not unicodedata.combining(ch)).casefold()
+    return FACTSHEET_CURRENCY_ISO.get(key)

@@ -354,6 +354,47 @@ def _credit_factsheet_context(conn):
     return {"editions": editions, "stored": stored, "params": _cb.factsheet_params(), "today": datetime.date.today()}
 
 
+def _fx_m1_context(conn):
+    """FND-0484: None while FACTSHEET_M1_FX_ENABLED is OFF (nothing is read, nothing is emitted). ON: ONE bulk read per run of the latest factsheet profile and
+    currency edition of every fund (proyecto1/core/source_m1.load_fx_context). A failed read raises (a switch-ON run never silently skips its cross-checks)."""
+    from shared import config as _cfg_m1
+    if not getattr(_cfg_m1, "FACTSHEET_M1_FX_ENABLED", False):
+        return None
+    from core import source_m1 as _m1
+    ctx = _m1.load_fx_context(conn)
+    print(f"[M1-FX] ON: {len(ctx['profiles'])} factsheet profiles, {len(ctx['currency'])} currency editions loaded")
+    return ctx
+
+
+def _fx_m1_issues(conn, isin, record, kiid_text, language, fund_name, ctx) -> list:
+    """FND-0484: the FX trio's M1 rows of one fund (source_m1.fx_judgements on this pass's final values and primary re-derivations); the INFO DQ tuples are
+    returned for the pass's DQ issues, the SOURCE_M1 history lines are written to ingestion_log. The own class-table names are read only for a fund whose
+    Hedging_Policy this pass evidences, in its own SAVEPOINT (a failed read means no marker: M1 abstains, it never invents a divergence)."""
+    from shared import config as _cfg_m1
+    from shared.factsheet_evidence import divergence as _dv
+    from core import source_m1 as _m1
+    from core.kiid_parser import derive_hedging_policy as _derive_hp, resolve_fund_currency as _resolve_fcy
+    derived = {"Fund_Currency": _resolve_fcy(kiid_text, language, fund_name),
+               "Hedging_Policy": _derive_hp(kiid_text, language, fund_name)[0],
+               "Asset_Currency": detect_asset_currency_from_kiid_text(kiid_text) or detect_asset_currency_from_name(fund_name)}
+    final = {a: record.get(a) for a in _m1.FX_ATTRIBUTES}
+    own = None
+    if _m1.primary_state(final["Hedging_Policy"], derived["Hedging_Policy"]) == "EVIDENCED":
+        from proyecto1.harvest.p1_factsheet_sync import factsheet_hedge_evidence as _fs_hedge_evidence
+        try:
+            with fail_soft_block(conn):
+                ev = _fs_hedge_evidence(conn, isin)
+            own = ev.get("own_names") if ev else None
+        except Exception:                                            # noqa: BLE001 -- no marker read = abstain
+            own = None
+    judgements = _m1.fx_judgements(isin, final=final, derived=derived, profile=ctx["profiles"].get(isin), own_names=own,
+                                   currency_edition=ctx["currency"].get(isin))
+    issues, logs = _dv.emitted(judgements, {_m1.FX_SWITCH: bool(getattr(_cfg_m1, _m1.FX_SWITCH, False))})
+    for _isin, step, status, message in logs:
+        log_ingestion(conn, _isin, step, status, message)
+    return issues
+
+
 def _geo_mandate_fallback_enabled() -> bool:
     """FND-0441: lee GEO_MANDATE_FALLBACK_ENABLED en runtime (config = dependency leaf). OFF por defecto."""
     try:
@@ -863,6 +904,7 @@ def run_block(
             "SELECT ISIN, Fund_Nature FROM fund_master WHERE ISIN = ANY(%s)", (list(isins),)).fetchall())
 
     _cq_fs = _credit_factsheet_context(conn)      # FND-0402 S3: None while the switch is OFF
+    _m1_fx = _fx_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_FX_ENABLED is OFF
 
     for idx, isin in enumerate(isins, 1):
         _t_fund_start = time.perf_counter()
@@ -3075,6 +3117,11 @@ def run_block(
 
             # A3: persistir errores y warnings al DQ table (flush abajo en _finalize)
             _dq_issues.extend(semantic_validation_to_dq_tuples(_sem_val_result))
+
+            # FND-0484: M1 cross-checks of the FX trio against the DB factsheet, on the final values (INFO rows: never a value, never the flag)
+            if _m1_fx is not None:
+                _dq_issues.extend(_fx_m1_issues(conn, isin, fund_master_record, kiid_text,
+                                                parsed.get("Language") if parsed else None, fund_name, _m1_fx))
 
             # FIX-DQ-1: rollup final de Data_Quality_Flag -- único punto de
             # escritura, tras acumular todos los issues detectados durante

@@ -167,6 +167,7 @@ PDFs and `Raw_KIID_Text` (in `fund_kiid_metadata`) are **never deleted**.
 | `oc_resolution.py` | `proyecto1/core` |
 | `pipeline.py` | `proyecto1/core` |
 | `priips_cost_extractor.py` | `proyecto1/core` |
+| `source_m1.py` | `proyecto1/core` |
 | `srri_text.py` | `proyecto1/core` |
 | `srri_v4_geometric.py` | `proyecto1/core` |
 | `srri_v5_geometric.py` | `proyecto1/core` |

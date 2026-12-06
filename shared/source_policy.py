@@ -148,6 +148,9 @@ _PL = "proyecto1/core/pipeline.py"
 _FB = "proyecto1/core/fund_family_builder.py"
 _CB = "shared/credit_breakdown.py"
 _FC = "proyecto1/core/fund_characterizer.py"
+_SM1 = "proyecto1/core/source_m1.py"
+_M1FX = "dormant:FACTSHEET_M1_FX_ENABLED"   # FND-0484 slice 1: the FX trio's M1 is built (source_m1.fx_judgements), its switch OFF until the owner's order
+_FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context")
 _M1 = "planned:FND-0484"     # the selection cross-checks against the DB factsheet (FND-0484, after FND-0442), in the owner's order: FX trio, Credit_Quality,
                              # Fund_Nature, then SRRI and costs; NORM-021 (the sync's aggregate KIID-vs-factsheet count) migrates to per-fund INFO rows there
 
@@ -174,16 +177,23 @@ POLICIES: tuple = (
         controls=("config:GEO_MANDATE_FALLBACK_ENABLED",), columns=("geography",)),
     SourcePolicy(
         attribute="Hedging_Policy", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status=_M1, m2_status="planned:FND-0483",
-        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
-        conflict_rule="KIID text then name; the factsheet only keeps a stored 'Hedged' (EXC-HDG-KEEP), never writes one",
-        code_sources=(f"{_KP}::derive_hedging_policy",), columns=("hedging_policy",)),
+        allowed_states=(), source_column=None, m1_status=_M1FX, m2_status="planned:FND-0483",
+        divergence_code="HDG_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="exact", derived_attributes=(),
+        conflict_rule="KIID text then name; the factsheet only keeps a stored 'Hedged' (EXC-HDG-KEEP), never writes one; M1: a present own-class hedge "
+                      "marker against an evidenced 'Unhedged' diverges, a missing marker abstains",
+        code_sources=(f"{_KP}::derive_hedging_policy", f"{_SM1}::fx_judgements", f"{_SM1}::hedging_distance"),
+        feeders=_FX_LOADERS + (f"{_PL}::_fx_m1_issues", f"{_PL}::run_block"), loaders=_FX_LOADERS,
+        controls=("config:FACTSHEET_M1_FX_ENABLED",), columns=("hedging_policy",)),
     SourcePolicy(
         attribute="Asset_Currency", semantics="UNDECIDED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status=_M1, m2_status="planned:FND-0483",
-        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
-        conflict_rule="KIID text and name; no secondary source until its source column exists (FND-0483)",
-        code_sources=(f"{_CU}::detect_asset_currency_from_kiid_text", f"{_CU}::detect_asset_currency_from_name"), columns=("asset_currency",)),
+        allowed_states=(), source_column=None, m1_status=_M1FX, m2_status="planned:FND-0483",
+        divergence_code="ACY_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality=_M1, derived_attributes=(),
+        conflict_rule="KIID text and name; no secondary source until its source column exists (FND-0483); M1 vs the currency breakdown is built but its "
+                      "materiality stays uncalibrated (never emits) until the name detector stops returning the class currency (FND-0484 record)",
+        code_sources=(f"{_CU}::detect_asset_currency_from_kiid_text", f"{_CU}::detect_asset_currency_from_name", f"{_SM1}::fx_judgements",
+                      f"{_SM1}::asset_currency_distance"),
+        feeders=_FX_LOADERS + (f"{_PL}::_fx_m1_issues", f"{_PL}::run_block"), loaders=_FX_LOADERS,
+        controls=("config:FACTSHEET_M1_FX_ENABLED",), columns=("asset_currency",)),
     SourcePolicy(
         attribute="Fund_Nature", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"),
         secondary_sources=("morningstar", "p2_realized", "factsheet_db"), allowed_states=(), source_column=None,
@@ -205,10 +215,12 @@ POLICIES: tuple = (
     #    regulatory document of the class; a new M2 needs an owner decision, §6)
     SourcePolicy(
         attribute="Fund_Currency", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
-        allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",
-        divergence_code=None, divergence_level=None, materiality=_M1, derived_attributes=(),
-        conflict_rule="KIID text, then the name's currency word; factsheet profile.currency is an audit pair (NORM-021, aggregate count today)",
-        code_sources=(f"{_KP}::resolve_fund_currency",), columns=("fund_currency",)),
+        allowed_states=(), source_column=None, m1_status=_M1FX, m2_status="forbidden",
+        divergence_code="FCY_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="exact", derived_attributes=(),
+        conflict_rule="KIID text, then the name's currency word; M1 vs factsheet profile.currency, exact (per-fund rows that replace NORM-021's count)",
+        code_sources=(f"{_KP}::resolve_fund_currency", f"{_SM1}::fx_judgements"),
+        feeders=_FX_LOADERS + (f"{_PL}::_fx_m1_issues", f"{_PL}::run_block"), loaders=_FX_LOADERS,
+        controls=("config:FACTSHEET_M1_FX_ENABLED",), columns=("fund_currency",)),
     SourcePolicy(
         attribute="SRRI", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
         allowed_states=(), source_column=None, m1_status=_M1, m2_status="forbidden",

@@ -594,6 +594,12 @@ CQ_IG_MIN_RATED_SHARE: float = 0.80
 CQ_IG_WINDOW_MONTHS: int = 6
 CQ_USABLE_MIN_RATED_SHARE: float = 0.50
 CQ_RETAINED_STALE_MONTHS: int = 12
+# FND-0484 (NORMAS_FUENTES_EVIDENCIA.md sections 4, 8): the M1 cross-checks of the FX trio (Fund_Currency, Hedging_Policy, Asset_Currency) against the DB factsheet,
+# proyecto1/core/source_m1.py on the FND-0482 framework. ON: the P1 pass judges each fund whose value its own KIID / name derivation reproduces against the latest
+# factsheet edition and writes the divergences as INFO rows (FCY_ / HDG_ / ACY_SRC_DIVERGENCE: never Data_Quality_Flag, never a value) plus a SOURCE_M1 history
+# line in ingestion_log; materialities in shared/source_policy.py from doc/audit/SOURCE_M1_FND-0484.md. Ships OFF (nothing read, nothing written); ON is an owner
+# order after the calibrated thresholds are in that record. Rollback = False.
+FACTSHEET_M1_FX_ENABLED: bool = False
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last

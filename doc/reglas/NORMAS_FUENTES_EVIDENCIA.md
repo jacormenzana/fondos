@@ -105,8 +105,12 @@ decisión del propietario (§6). `UNDECIDED`: el propietario aún no lo ha decid
 |---|---|---|---|
 | `CQ_SRC_DIVERGENCE` | INFO | `Credit_Quality` | planificado: lo emite el módulo `divergence` del marco (FND-0482) cuando FND-0484 calibre su materialidad |
 | `GEO_SRC_DIVERGENCE` | INFO | `Geography` | planificado: lo emite el mismo módulo cuando FND-0482 calibre su materialidad |
+| `FCY_SRC_DIVERGENCE` | INFO | `Fund_Currency` | construido (FND-0484, `proyecto1/core/source_m1.py`), tras `FACTSHEET_M1_FX_ENABLED` (OFF); materialidad `exact` (calibrada: 5 de 2.937, `doc/audit/SOURCE_M1_FND-0484.md`) |
+| `HDG_SRC_DIVERGENCE` | INFO | `Hedging_Policy` | construido, mismo interruptor; materialidad `exact` sobre la marca de cobertura de la propia clase presente (calibrada: 14 de 195) |
+| `ACY_SRC_DIVERGENCE` | INFO | `Asset_Currency` | construido, mismo interruptor; materialidad **sin calibrar** (no emite): el primario del nombre devuelve la divisa de la clase (registro de FND-0484) |
 
-- Las demás políticas de §7 no tienen código todavía: se añadirá cuando exista su emisor (FND-0484), nunca antes.
+- Las demás políticas de §7 no tienen código todavía: se añadirá cuando exista su emisor (FND-0484), nunca antes. Un código construido con la
+  materialidad sin calibrar (`planned:`) no emite aunque su interruptor esté ON (`source_policy.m1_may_emit`).
 - `asset_class` del benchmark: un desacuerdo KIID frente a Morningstar **no es un defecto** (decisión del propietario 2026-09-26); no hay código, las reglas
   SC-H ponderan ambas señales.
 
@@ -151,7 +155,7 @@ Toda decisión debe poder reconstruirse a partir de seis elementos. Cobertura a 
 | Fecha de la evidencia | KIID: `fund_kiid_metadata`; ficha: `as_of` / `data_as_of` de la edición | KIID | KIID; ficha `as_of` en el log `BL66_HP_RETRACT` | KIID | KIID; `srri_nav` por corrida de P2 |
 | Regla que clasificó | mensaje DQ `CQ_FACTSHEET*` / `ingestion_log` | `ingestion_log` | `BL66_HP_RETRACT` | `ingestion_log` | `NATURE_*` en `ingestion_log` |
 | Confianza | no se guarda (FND-0482) | no se guarda (FND-0482) | no se guarda | no se guarda | `NATURE_LOW_CONFIDENCE` |
-| Divergencias | `CQ_SRC_DIVERGENCE` (planificado, FND-0484) | `GEO_SRC_DIVERGENCE` (planificado, FND-0482) | sin código | sin código | sin código |
+| Divergencias | `CQ_SRC_DIVERGENCE` (planificado, FND-0484) | `GEO_SRC_DIVERGENCE` (planificado, FND-0482) | `HDG_SRC_DIVERGENCE` (construido, OFF) | `ACY_SRC_DIVERGENCE` (construido, sin calibrar) | sin código |
 
 Línea base del 2026-12-06 (universo, 2.942 fondos):
 - `geography_source`: `kiid` 1.602, `name` 608, `default` 393, `mandate` 309, `index` 15, `unreproduced` 8, `wrong_doc` 5, NULL 2.
@@ -213,11 +217,11 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 |---|---|---|---|---|---|---|---|---|---|---|
 | `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | planned:FND-0484 | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — | `credit_quality` |
 | `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | planned:FND-0482 | planned:FND-0442 | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status | `geography` |
-| `Hedging_Policy` | DECLARED | KIID, nombre | ficha | — | — | planned:FND-0484 | planned:FND-0483 | — | — | `hedging_policy` |
-| `Asset_Currency` | UNDECIDED | KIID, nombre | ficha | — | — | planned:FND-0484 | planned:FND-0483 | — | — | `asset_currency` |
+| `Hedging_Policy` | DECLARED | KIID, nombre | ficha | — | — | dormant:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `HDG_SRC_DIVERGENCE` | — | `hedging_policy` |
+| `Asset_Currency` | UNDECIDED | KIID, nombre | ficha | — | — | dormant:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `ACY_SRC_DIVERGENCE` | — | `asset_currency` |
 | `Fund_Nature` | DECLARED | KIID, nombre, benchmark KIID | Morningstar, P2 realizado, ficha | — | — | planned:FND-0484 | forbidden | — | — | `fund_nature` |
 | `Benchmark_Asset_Class` | EFFECTIVE | benchmark KIID | Morningstar | — | — | not_a_defect | forbidden | — | — | — |
-| `Fund_Currency` | DECLARED | KIID, nombre | ficha (`currency`) | — | — | planned:FND-0484 | forbidden | — | — | `fund_currency` |
+| `Fund_Currency` | DECLARED | KIID, nombre | ficha (`currency`) | — | — | dormant:FACTSHEET_M1_FX_ENABLED | forbidden | `FCY_SRC_DIVERGENCE` | — | `fund_currency` |
 | `SRRI` | DECLARED | KIID | ficha (`risk_level`) | — | — | planned:FND-0484 | forbidden | — | — | `srri` |
 | `Ongoing_Charge` | DECLARED | KIID | ficha (`ogc_pct`) | — | — | planned:FND-0484 | forbidden | — | — | `ongoing_charge_recurrent` |
 | `One_Off_Fees` | DECLARED | KIID | ficha (condiciones DB: `entry_applied_pct`) | — | — | planned:FND-0484 | forbidden | — | — | `entry_fee_pct`, `exit_fee_pct` |
@@ -269,7 +273,8 @@ decisión del propietario (§6).
 **Regla de la selección (obligatoria; propietario 2026-12-06, FND-0484).** Toda columna de `fund_master` que lea el camino de selección (P3: `proyecto3/src/`,
 `scripts/launch/p3_*.py` y los módulos de `shared/` que importan) tiene **una** de estas dos cosas:
 - una política de §7 que la gobierna (`columns`, su columna de fuente o un derivado) con un M1 contra la ficha DB de su mismo dominio o semántica:
-  `enforced`, o `planned:FND-nnnn` con ticket abierto; un M1 `not_a_defect` o `forbidden` no vale para una columna de selección;
+  `enforced`, `dormant:<SWITCH>` (construido, interruptor OFF) o `planned:FND-nnnn` con ticket abierto; un M1 `not_a_defect` o `forbidden` no vale
+  para una columna de selección;
 - una exención razonada en `SELECTION_EXEMPT` (tabla de §7), cuando no es un atributo con fuente (identidad, pertenencia, marcas técnicas) o la ficha no
   tiene contrapartida.
 
