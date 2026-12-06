@@ -318,6 +318,8 @@ P3_FEE_AWARE_CLASS_SCORE_TOLERANCE: float = 0.02
 GEO_MANDATE_FALLBACK_ENABLED: bool = True
 # FND-0442 Q2a (doc/decisiones/PREREG_FND-0442.md section 6): the benchmark entries of the KIID Global list (classify_utils.GEO_KIID_BENCHMARK_SIGNALS) no longer
 # return Global, and the KIID extractor returns None instead of falling through (a benchmark is not a mandate); the name / mandate / index signals then decide.
+# Owner amendment (PREREG section 10, log 3617): with the switch ON the generic worldwide phrases classify_utils.GEO_KIID_MANDATE_WORLDWIDE_SIGNALS join the Global list,
+# each only inside an investment-mandate sentence.
 # Ships OFF until its sealed holdout passes (PREREG section 7) and the owner orders it. Rollback = False (values already written stay: COALESCE).
 GEO_KIID_BENCHMARK_GUARD_ENABLED: bool = False
 # FND-0436 / Package L step F (doc/decisiones/PREREG_P3_5A.md, signed off 2026-11-21): the four ranking-layer levers of `proyecto3/src/ranking_levers.py`, one function for the live build and the PIT (R3).

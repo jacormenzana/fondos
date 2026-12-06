@@ -1,5 +1,5 @@
-"""FND-0442 Phase 2: the pure pieces of scripts/audit/p1/geo_kiid_global.py (groups, draw-time usability, the sealed draw) and the Q2a guard of
-classify_utils.geography_kiid_trace. No database."""
+"""FND-0442 Phase 2: the pure pieces of scripts/audit/p1/geo_kiid_global.py (groups, draw-time usability, the sealed draw, the source judgement) and the Q2a
+guard of classify_utils.geography_kiid_trace with its amendment (PREREG section 10, log 3617). No database."""
 import sys
 from collections import Counter
 from datetime import date
@@ -97,3 +97,74 @@ def test_the_guard_keeps_a_real_global_phrase_after_the_benchmark():
     assert cu.geography_kiid_trace(text, benchmark_guard=True) == ("Global", "mercados mundiales", "objective")
     em = PAD + "Objetivos: superar al índice MSCI World. Invierte principalmente en mercados emergentes."
     assert cu.geography_kiid_trace(em, benchmark_guard=True) == (None, "msci world", "benchmark_guarded")    # never a later group
+
+
+# --- 2a amendment (owner ruling, PREREG section 10, log 3617): generic worldwide phrases, guard ON only, inside an investment-mandate sentence ---------------
+
+ANY_COUNTRY = PAD + ("Objectives: to outperform the MSCI World Health Care Index. The fund invests at least 80% in shares of companies with a life sciences "
+                     "orientation, in any country. Up to 20% may be invested in developing markets.")
+TODO_MUNDO = PAD + ("Objetivos: principales activos negociados: acciones de empresas que tienen su domicilio social y/o su actividad predominante en todo el "
+                    "mundo. Índice de referencia: MSCI World.")
+CUALQUIER_PAIS = PAD + "Objetivos: batir al MSCI World. El fondo puede invertir en cualquier valor de renta variable de cualquier país o tipo de emisor."
+
+
+def test_the_amendment_phrases_are_ignored_with_the_guard_off():
+    for text in (ANY_COUNTRY, TODO_MUNDO, CUALQUIER_PAIS):
+        assert cu.geography_kiid_trace(text, benchmark_guard=False) == ("Global", "msci world", "objective")
+    assert cu.GEO_KIID_MANDATE_WORLDWIDE_SIGNALS == ("in any country", "de cualquier país", "en todo el mundo")
+
+
+@pytest.mark.parametrize("text, signal", [(ANY_COUNTRY, "in any country"), (TODO_MUNDO, "en todo el mundo"), (CUALQUIER_PAIS, "de cualquier país")])
+def test_a_worldwide_phrase_in_a_mandate_sentence_keeps_global_with_the_guard_on(text, signal):
+    assert cu.geography_kiid_trace(text, benchmark_guard=True) == ("Global", signal, "objective")
+
+
+@pytest.mark.parametrize("tail", [
+    "The fund is available to investors in any country.",                                   # a sales restriction: investors
+    "La gestora tiene oficinas en todo el mundo y gestiona acciones.",                      # manager scope (60 characters before the phrase)
+    "El fondo invierte en bonos, excluyendo en todo el mundo los de alto riesgo.",          # negation before the phrase
+    "Los rendimientos se publican en todo el mundo.",                                       # no verb of investing, no holding noun
+    "El folleto se comercializa en todo el mundo entre bonos.",                             # distribution wording
+])
+def test_a_worldwide_phrase_outside_a_mandate_sentence_is_not_a_signal(tail):
+    text = PAD + "Objetivos: batir al MSCI World. " + tail
+    assert cu.geography_kiid_trace(text, benchmark_guard=True) == (None, "msci world", "benchmark_guarded")
+
+
+def test_every_occurrence_is_tried_and_the_sentence_is_bounded():
+    text = PAD + "Objetivos: batir al MSCI World. Se distribuye en todo el mundo. El fondo invierte en acciones de empresas en todo el mundo."
+    assert cu.geography_kiid_trace(text, benchmark_guard=True) == ("Global", "en todo el mundo", "objective")
+    w = "uno. el fondo invierte 2.5% en bonos en todo el mundo; otra frase."
+    i = w.find("en todo el mundo")
+    assert cu._geo_sentence_at(w, i, len("en todo el mundo")).strip() == "el fondo invierte 2.5% en bonos en todo el mundo;"   # '2.5' is not a sentence end
+
+
+def test_derive_geography_source_measures_both_guard_states():
+    args = ("Global", ANY_COUNTRY, "FUND X", None, "Renta Variable", None)
+    assert cu.derive_geography_source(*args, benchmark_guard=False) == "kiid"
+    assert cu.derive_geography_source(*args, benchmark_guard=True) == "kiid"
+    bench_only = PAD + "Objetivos: superar la rentabilidad del índice MSCI World."
+    assert cu.derive_geography_source("Global", bench_only, "FUND X", None, "Renta Variable", None, benchmark_guard=True) == "default"
+    assert cu.derive_geography_source("Global", bench_only, "FUND X", None, "Renta Variable", None) == "kiid"        # None = the switch, OFF
+
+
+def test_value_and_source_judgement():
+    assert K.value_right("global", "", "Global", "Global/Mixed") and not K.value_right("global", "", "Global", "Emerging")
+    assert K.value_right("emerging", "", "Global", "Frontier") and not K.value_right("emerging", "", "Europe", "Emerging")
+    assert K.value_right("region", "Europe", "Europe", "Developed") and not K.value_right("region", "", "Europe", "Developed")
+    assert not K.value_right("not_stated", "", "Global", "Global/Mixed")
+    assert K.source_right("default", "not_stated", "", "Global", "Global/Mixed") and not K.source_right("default", "global", "", "Global", "Global/Mixed")
+    assert K.source_right("name", "global", "", "Global", "Global/Mixed") and not K.source_right("kiid", "not_stated", "", "Global", "Global/Mixed")
+    assert K.source_right("factsheet", "not_stated", "", "Global", "Global/Mixed") and not K.source_right("unreproduced", "global", "", "Global", "Global/Mixed")
+
+
+def test_measure_sources_counts_the_changed_and_the_right():
+    f = lambda isin, g, off, on, label: {"isin": isin, "group": g, "src_off": off, "src_on": on, "label": label, "region": "", "geography": "Global",
+                                         "development_status": "Global/Mixed"}
+    m = K.measure_sources([f("A", "G1", "kiid", "kiid", "global"), f("B", "G1", "kiid", "name", "global"), f("C", "G1", "kiid", "default", "global"),
+                           f("D", "G2", "kiid", "kiid", "not_stated")])
+    assert (m["G1"]["changed"], m["G1"]["right"], m["G1"]["wrong"]) == (2, 1, ["C"])
+    assert m["G1"]["transitions"] == {"kiid->name": 1, "kiid->default": 1}
+    assert (m["all"]["n"], m["all"]["values_right"], m["G2"]["changed"]) == (4, 3, 0)
+    wl, ex = K.lower_bounds(3, 3)
+    assert 0.52 < wl < 0.53 and 0.36 < ex < 0.37 and K.lower_bounds(0, 0) == (None, None)

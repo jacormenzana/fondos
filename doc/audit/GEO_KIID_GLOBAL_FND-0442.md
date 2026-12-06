@@ -9,7 +9,7 @@ One page, rewritten in place (working method, outcome packages). Specification: 
 | 0 — Q0 parser accuracy | **PASS** (below) |
 | 0 — vocabulary / country map, consumer re-test, exit-metric baseline | **done** (below) |
 | 1 — `shared/factsheet_evidence/` + Credit port | **done** (FND-0482 CLOSED 2026-12-06) |
-| 2 — Geography pilot (2a guard, 2b tier) | **started** 2026-12-06: extractor traced, `GEO_KIID_BENCHMARK_GUARD_ENABLED` built OFF, sampling tool; samples next (below) |
+| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); waiting on the owner's blind inter-rater file; 2b next (below) |
 
 ## Q0 — DB factsheet geography parser vs the PDF
 
@@ -64,10 +64,20 @@ In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-
   `mandate`, **2 fall to `default`** although the document states a global mandate (IE00BRJG6X20 "in any country"; LU1502282632 "actividad predominante en
   todo el mundo"). Changed sources right: 5 of 7. No wrong region (the values stay Global): only the lineage is wrong.
   The design cannot be frozen as pre-registered: the ruling below is the owner's.
-- **Owner decisions needed:** (1) 2a: amend it to add the generic worldwide phrases dev shows ("in any country" / "de cualquier país", "en todo el mundo"
-  bounded to an investing sentence) to the KIID Global list, then re-measure on dev; or keep 2a OFF and go on with 2b alone. (2) The blind inter-rater
-  check: label the 20 rows of `interrater_owner.csv` (dev, md5 order) from the documents, without reading `labels_dev.csv`; kappa >= 0.8 is needed before
-  calibration.
+- **Owner rulings (log 3617):** 2a amended (option a, PREREG section 10, commit e7f8f89 before any code): "in any country", "de cualquier país", "en todo el
+  mundo" join the KIID Global list with the switch ON only, each inside an investment-mandate sentence (a verb of investing or a holding noun; no investor /
+  distribution wording; no negation or manager scope before it). Labels of IE000FZ5BIF1 and LU0618658370 confirmed (Global). The blind inter-rater file is
+  with the owner.
+- **2a amended, re-measured on dev** (`geo_kiid_global.py --stage measure --set dev`): G1 12 stay `kiid` (4 recovered by the new phrases, all labelled
+  global: IE00BRJG6X20, LU1502282632, LU1983261782, IE00B00LSD17), 2 move to `name`, 1 to `mandate`: **changed sources 3, right 3** (one-sided 95 % Wilson
+  lower 0.53, exact 0.37 on n = 3; the gate is judged on the holdouts). G2, G3, G4: no source changes. Stored values right: G1-G3 45 of 45, G4 12 of 15.
+- **Whole corpus, guard OFF:** 0 diffs over 3,775 texts (identity kept). **Guard ON, before vs after the amendment:** 139 traces change (116 in the universe;
+  12 in sealed sets, counted only). 39 G1 funds keep a Global phrase instead of None; the other 100 change lineage only: `mandate` -> `kiid` 68,
+  `default` -> `kiid` 10, `product_name` -> `objective` 13 (same source), and 8 `Europe` / `name` funds unchanged (a specific name beats a KIID Global,
+  FIX-GEO-7). Simulated with the pipeline's order (KIID, FIX-GEO-7/8/11, mandate): **no `Geography` or `Development_Status` value changes** against the
+  stored values; no Emergentes result is pre-empted. Unsealed changed sentences read: global mandates ("invests ... in shares ... in any country", "podrá
+  invertir en todo el mundo, incluidos los mercados emergentes", "emisores de cualquier país, principalmente OCDE").
+- **Next:** kappa on the owner's 20 rows (>= 0.8, else stop and revisit the rules); then 2b (factsheet tier, switch OFF), the freeze commit, the holdouts.
 
 ## Cost log
 

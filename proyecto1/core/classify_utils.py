@@ -4678,7 +4678,9 @@ def geography_kiid_trace(kiid_text: str, benchmark_guard: Optional[bool] = None)
           "a escala mundial","mercados de renta variable mundiales",
           "renta variable mundial","mercados mundiales",
           # Mención directa sin prefijo -- pasa por _geo_worldwide_guard
-          "de cualquier parte del mundo","de todo el mundo"], "Global"),
+          "de cualquier parte del mundo","de todo el mundo"]
+         # FND-0442 2a amendment (PREREG section 10, log 3617): generic worldwide phrases, with the guard ON only, each inside an investment-mandate sentence
+         + (list(GEO_KIID_MANDATE_WORLDWIDE_SIGNALS) if guard else []), "Global"),
         # Emergentes — señal dominante requerida
         (["invierte principalmente en mercados emergentes",
           "mercados emergentes como objetivo principal",
@@ -4712,6 +4714,9 @@ def geography_kiid_trace(kiid_text: str, benchmark_guard: Optional[bool] = None)
             elif s in ("de todo el mundo", "de cualquier parte del mundo"):
                 verdict = _geo_worldwide_guard(w, idx)
                 if verdict in ("NEGATED", "MANAGER_SCOPE"):
+                    continue
+            elif s in GEO_KIID_MANDATE_WORLDWIDE_SIGNALS:
+                if not _geo_mandate_worldwide_hit(w, s):     # every occurrence is tried; none in an investment-mandate sentence: not a signal
                     continue
             elif geo == "Latinoamérica":
                 # FIX-GEO-10b (2026-07-14): "latinoamérica" appearing in a
@@ -4785,6 +4790,43 @@ def geography_kiid_trace(kiid_text: str, benchmark_guard: Optional[bool] = None)
 # FND-0442 Q2a (PREREG_FND-0442 section 6): the benchmark entries of the KIID Global list. A benchmark or performance objective is not a mandate.
 GEO_KIID_BENCHMARK_SIGNALS = frozenset({"jp morgan global government bond", "global government bond index", "world government bond",
                                         "bloomberg global aggregate", "msci world", "msci acwi", "ftse world"})
+
+# FND-0442 2a amendment (owner ruling, PREREG section 10, log 3617): generic worldwide phrases the dev sample showed stating a global mandate where the benchmark
+# guard left nothing (IE00BRJG6X20 "in any country", LU1502282632 "en todo el mundo"). Counted with the guard ON only, each inside an investment-mandate sentence.
+GEO_KIID_MANDATE_WORLDWIDE_SIGNALS = ("in any country", "de cualquier país", "en todo el mundo")
+_GEO_SENTENCE_END = re.compile(r"[.;](?=\s|$)")
+_GEO_SENTENCE_CAP = 400
+# What the fund invests in or holds: a verb of investing (investor nouns are excluded below) or a holding noun. '.' stands for an accented letter, which some
+# stored texts carry as U+FFFD.
+_GEO_MANDATE_TERMS = re.compile(r"\binvi.rte|\binvert|\binvirt|\binversi|\binvest|\bshares\b|\bequit(?:y|ies)\b|\bstocks?\b|\bbonds?\b|\bsecurities\b|\bassets\b"
+                                r"|\bacciones\b|\bbonos\b|\bvalores\b|\bt.tulos\b|\bactivos\b|\brenta (?:variable|fija)\b|\bdeuda\b|\bdebt\b")
+# A sentence about investors or distribution is a sales restriction, not a mandate ("available to investors in any country").
+_GEO_SALES_SCOPE = re.compile(r"\binvestors?\b|\binversor(?:es|as?)?\b|\binversionistas?\b|\bdistribu|\bcomercializ|\bresiden")
+
+
+def _geo_sentence_at(w: str, idx: int, length: int) -> str:
+    """The sentence of w holding w[idx:idx+length]: bounded by a '.' or ';' followed by a space or the end, at most _GEO_SENTENCE_CAP characters each side. Pure."""
+    lo = max(0, idx - _GEO_SENTENCE_CAP)
+    ends = [m.end() for m in _GEO_SENTENCE_END.finditer(w, lo, idx)]
+    start = ends[-1] if ends else lo
+    stop = min(len(w), idx + length + _GEO_SENTENCE_CAP)
+    m = _GEO_SENTENCE_END.search(w, idx + length, stop)
+    return w[start:(m.end() if m else stop)]
+
+
+def _geo_mandate_worldwide_hit(w: str, signal: str) -> bool:
+    """True when an occurrence of `signal` in the objective window w sits in an investment-mandate sentence (PREREG_FND-0442 section 10): no negation or
+    manager-scope marker in the 60 characters before it (_geo_worldwide_guard), no investor / distribution wording in its sentence, and a verb of investing or a
+    holding noun in it. Pure."""
+    for m in re.finditer(re.escape(signal), w):
+        if _geo_worldwide_guard(w, m.start()) != "OK":
+            continue
+        sentence = _geo_sentence_at(w, m.start(), len(signal))
+        if _GEO_SALES_SCOPE.search(sentence):
+            continue
+        if _GEO_MANDATE_TERMS.search(sentence):
+            return True
+    return False
 
 
 def _geo_kiid_benchmark_guard_enabled() -> bool:
@@ -5032,8 +5074,9 @@ GEOGRAPHY_SOURCES: tuple = ("kiid", "name", "mandate", "index", "default", "unre
 
 
 def derive_geography_source(geography: Optional[str], kiid_text: Optional[str], fund_name: Optional[str], benchmark: Optional[str], fund_nature: Optional[str],
-                            theme: Optional[str], kiid_status: Optional[str] = None) -> Optional[str]:
+                            theme: Optional[str], kiid_status: Optional[str] = None, benchmark_guard: Optional[bool] = None) -> Optional[str]:
     """Which signal reproduces the STORED (English) `geography`; None when there is no value. One function for the pipeline (end of a pass) and the one-off backfill.
+    benchmark_guard: passed to geography_kiid_trace (None = the GEO_KIID_BENCHMARK_GUARD_ENABLED switch; an audit measures both states with it, FND-0442).
 
     The signals are read in the pipeline's order (KIID extractor, name, mandate sentence, equity index) and the first that gives this value is credited. 'default': a 'Global' that no signal
     supports. 'unreproduced': any other value no signal supports (older fallbacks, or a 'Global' that a signal contradicts). 'wrong_doc': the document is not the fund's."""
@@ -5043,7 +5086,7 @@ def derive_geography_source(geography: Optional[str], kiid_text: Optional[str], 
         return "wrong_doc"
     name_l = (fund_name or "").lower()
     signals = (
-        ("kiid", lambda: detect_geography_from_kiid(kiid_text) if kiid_text else None),
+        ("kiid", lambda: geography_kiid_trace(kiid_text, benchmark_guard)[0] if kiid_text else None),
         ("name", lambda: detect_geography(name_l)),
         ("mandate", lambda: detect_geography_from_mandate(kiid_text)),
         ("index", lambda: detect_geography_from_equity_index(fund_name, benchmark, fund_nature, theme or detect_theme(name_l))),

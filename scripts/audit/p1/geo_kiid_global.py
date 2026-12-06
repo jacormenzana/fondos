@@ -6,6 +6,9 @@ document text) under doc/audit/geo_kiid_global/.
   --stage sample              draw holdout A + its reserve, holdout B + its reserve, then dev; refuses to overwrite an existing draw (a sealed sample is drawn once).
   --stage read --set dev      print the investing sentences of every fund of the dev sample, in batches, to be labelled by reading (document first, blind to the
                               factsheet). holdout_a / reserve_a / holdout_b / reserve_b are refused until a commit message carries GEO-KIID-GLOBAL-FROZEN.
+  --stage measure --set dev   the 2a guard against the labels (labels_<set>.csv): per group, Geography_Source with the guard OFF and ON (classify_utils.
+                              derive_geography_source, the stored value), and the precision of the changed sources (PREREG section 7: right / changed, one-sided 95 %
+                              Wilson and exact lower bounds). Sealed sets refused before the freeze, like --stage read.
 
 Populations (current universe, KIID status not WRONG_DOC, none of the excluded ISINs):
   G1 / G2 / G3 = Geography 'Global' sourced 'kiid' whose KIID extractor (classify_utils.geography_kiid_trace, the switch OFF) returns Global through the objective
@@ -23,6 +26,7 @@ import csv
 import re
 import subprocess
 import sys
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -182,9 +186,105 @@ def stage_read(name: str, batch: int, size: int, width: int) -> int:
     return 0
 
 
+EMERGING_STATUSES = frozenset({"Emerging", "Frontier"})
+EVIDENCE_SOURCES = frozenset({"kiid", "name", "mandate", "index"})
+Z_ONE_SIDED_95 = 1.6448536269514722
+
+
+def value_right(label: str, region: str, geography, development_status) -> bool:
+    """The stored value against a document label (FND-0441 labelling rules, PREREG section 5): global = Global and not Emerging / Frontier; emerging = Global +
+    Emerging / Frontier (the standard representation); region = that region; not_stated = no value is right (a region for a silent document is wrong). Pure."""
+    em = development_status in EMERGING_STATUSES
+    if label == "global":
+        return geography == "Global" and not em
+    if label == "emerging":
+        return geography == "Global" and em
+    if label == "region":
+        return bool(region) and geography == region
+    return False
+
+
+def source_right(source, label: str, region: str, geography, development_status) -> bool:
+    """PREREG section 7, gate 2: `default` is right only on a document that states no mandate; an evidence source is right when its value is; `factsheet` also
+    when the document states nothing and the value is Global; any other source (unreproduced, None) is wrong. Pure."""
+    if source == "default":
+        return label == "not_stated"
+    if source == "factsheet" and label == "not_stated":
+        return geography == "Global"
+    if source in EVIDENCE_SOURCES or source == "factsheet":
+        return value_right(label, region, geography, development_status)
+    return False
+
+
+def lower_bounds(k: int, n: int) -> tuple:
+    """(one-sided 95 % Wilson lower, exact Clopper-Pearson lower) of k right of n; (None, None) when n is 0."""
+    if n == 0:
+        return None, None
+    from scipy.stats import beta
+    from shared.fee_state import wilson_interval
+    exact = 0.0 if k == 0 else float(beta.ppf(0.05, k, n - k + 1))
+    return wilson_interval(k, n, z=Z_ONE_SIDED_95)[0], exact
+
+
+def measure_sources(funds) -> dict:
+    """funds: dicts with group, src_off, src_on, label, region, geography, development_status. Per group (and 'all'): n, the source transitions, the changed
+    sources and how many are right (PREREG section 7 gate 2), and the stored values right (reported, not gating). Pure."""
+    out = {}
+    for g in sorted({f["group"] for f in funds}) + ["all"]:
+        part = [f for f in funds if g == "all" or f["group"] == g]
+        changed = [f for f in part if f["src_off"] != f["src_on"]]
+        right = [f for f in changed if source_right(f["src_on"], f["label"], f["region"], f["geography"], f["development_status"])]
+        out[g] = {"n": len(part), "transitions": Counter(f"{f['src_off']}->{f['src_on']}" for f in changed),
+                  "changed": len(changed), "right": len(right), "wrong": sorted(f["isin"] for f in changed if f not in right),
+                  "values_right": sum(value_right(f["label"], f["region"], f["geography"], f["development_status"]) for f in part)}
+    return out
+
+
+def _load_measure(isins) -> dict:
+    import shared.config  # noqa: F401  loads .env
+    from shared.db import get_connection
+    conn = get_connection()
+    try:
+        rows = conn.execute("""
+            SELECT fm.isin, fm.geography, fm.development_status, fm.fund_name, fm.benchmark_declared, fm.fund_nature, fm.theme, k.raw_kiid_text, k.kiid_status
+            FROM silver.fund_master fm JOIN bronze.fund_kiid_metadata k ON k.isin = fm.isin AND k.kiid_class = 1 WHERE fm.isin = ANY(%s)
+        """, (list(isins),)).fetchall()
+        conn.rollback()
+    finally:
+        conn.close()
+    keys = ("isin", "geography", "development_status", "name", "benchmark", "nature", "theme", "text", "status")
+    return {r[0]: dict(zip(keys, r)) for r in rows}
+
+
+def stage_measure(name: str) -> int:
+    gt.assert_readable(name, gt.holdout_unlocked(_git_messages(), FROZEN_MARKER), sealed=SEALED)
+    from proyecto1.core import classify_utils as cu
+    with open(OUT / f"{name}.csv", encoding="utf-8") as fh:
+        listed = list(csv.DictReader(fh))
+    with open(OUT / f"labels_{name}.csv", encoding="utf-8") as fh:
+        labels = {r["isin"]: r for r in csv.DictReader(fh, delimiter=";")}
+    db = _load_measure([r["isin"] for r in listed])
+    funds = []
+    for r in listed:
+        d, lab = db.get(r["isin"]), labels.get(r["isin"])
+        if d is None or lab is None:
+            print(f"[SKIP] {r['isin']}: {'not in fund_master' if d is None else 'no label'}")
+            continue
+        args = (d["geography"], d["text"], d["name"], d["benchmark"], d["nature"], d["theme"], d["status"])
+        funds.append({"isin": r["isin"], "group": r.get("group") or r.get("nature_group"), "label": lab["label"], "region": lab.get("region") or "",
+                      "geography": d["geography"], "development_status": d["development_status"],
+                      "src_off": cu.derive_geography_source(*args, benchmark_guard=False), "src_on": cu.derive_geography_source(*args, benchmark_guard=True)})
+    for g, m in measure_sources(funds).items():
+        wl, ex = lower_bounds(m["right"], m["changed"])
+        bounds = f" | Wilson lower {wl:.3f}, exact lower {ex:.3f}" if wl is not None else ""
+        print(f"[{name} {g}] n {m['n']} | changed sources {m['changed']}, right {m['right']}{bounds} | transitions {dict(m['transitions'])}"
+              f" | values right {m['values_right']} of {m['n']}" + (f" | wrong: {', '.join(m['wrong'])}" if m["wrong"] and name not in SEALED else ""))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--stage", choices=["sample", "read"], required=True)
+    ap.add_argument("--stage", choices=["sample", "read", "measure"], required=True)
     ap.add_argument("--set", dest="name", choices=list(_FIELDS), default="dev")
     ap.add_argument("--batch", type=int, default=0)
     ap.add_argument("--size", type=int, default=20)
@@ -193,6 +293,8 @@ def main(argv=None) -> int:
     try:
         if args.stage == "sample":
             return stage_sample(date.today())
+        if args.stage == "measure":
+            return stage_measure(args.name)
         return stage_read(args.name, args.batch, args.size, args.width)
     except PermissionError as exc:
         print(f"[REFUSED] {exc}")
