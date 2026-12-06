@@ -100,3 +100,13 @@ A failure keeps that switch OFF; the other can still ship.
   - **Strata:** holdout A and its reserve by (group, nature group); holdout B and its reserve by nature group (equity / mixed / bonds); dev by group. Excluded,
     beyond section 4: every ISIN named in this page or in the decision record.
   - Tool: `scripts/audit/p1/geo_kiid_global.py` (sealed sets: holdout_a, reserve_a, holdout_b, reserve_b; marker `GEO-KIID-GLOBAL-FROZEN`).
+- 2026-12-06, owner ruling (FND-0442 log 3617), after dev was labelled and before any holdout or reserve was opened. **The 2a rule changes:** on dev, 2a moved
+  2 of 15 G1 funds to `default` although their document states a global mandate in generic words (5 of 7 changed sources right). Section 6's 2a now reads:
+  - the benchmark entries are skipped as before (cae6110), and three generic worldwide phrases join the KIID Global list, **with the switch ON only** (OFF keeps
+    the extractor identical): "in any country", "de cualquier país", "en todo el mundo" (`classify_utils.GEO_KIID_MANDATE_WORLDWIDE_SIGNALS`), after the existing
+    Global entries and before the Emergentes group;
+  - each counts only inside an **investment-mandate sentence**: the sentence that holds it (bounded by a `.` or `;` followed by a space or a line end, at most 400 characters each side) names what the fund invests in or holds (a verb of investing, or a holding noun: shares, equities, bonds, securities, assets and their Spanish forms), does
+    not speak of investors or distribution (a sales restriction is not a mandate), and the 60 characters before the phrase hold no negation or manager-scope marker
+    (`_geo_worldwide_guard`);
+  - re-measured on dev before the freeze: G1 changed-source precision, G2 / G3 unchanged; the effect on funds outside G1-G3 (any route) is counted over the whole
+    corpus and reported as aggregates only (no fund of a sealed set is displayed); it is judged on the holdouts with the gates of section 7, unchanged.
