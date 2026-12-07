@@ -13,7 +13,7 @@ document text) under doc/audit/geo_kiid_global/.
                               same rows (category = label, or region:<region>); refuses while a row of the owner's file is unlabelled; lists the disagreements.
                               Gate: kappa >= 0.8 before any calibration.
   --stage calibrate           T_region / T_em per nature group for the 2b factsheet tier (PREREG section 6: zero false positives + 3 pp; a group with fewer
-                              than 15 regional / emerging cases keeps the tier off) on the FND-0441 labelled sets + dev, the latest usable edition of each;
+                              than 15 regional / emerging cases: + max(3 pp, Wilson upper bound), PREREG section 10) on the FND-0441 labelled sets + dev, the latest usable edition of each;
                               refused until --stage kappa passes. Prints a proposal; writes nothing.
 
 Populations (current universe, KIID status not WRONG_DOC, none of the excluded ISINs):
@@ -332,7 +332,7 @@ def stage_kappa() -> int:
 
 
 CALIBRATION_MARGIN = 0.03          # PREREG section 6: + 3 pp above the highest share among the cases where a label would be a false positive
-MIN_CALIBRATION_CASES = 15         # PREREG section 6: a group with fewer regional (emerging) cases keeps the tier off until the owner rules otherwise
+MIN_CALIBRATION_CASES = 15         # PREREG section 10 (owner 2026-12-07): fewer regional (emerging) cases widen the margin to the Wilson bound
 GROUND_TRUTH = ROOT / "doc" / "audit" / "geo_ground_truth"
 CALIBRATION_LABELS = (GROUND_TRUTH / "labels_dev.csv", GROUND_TRUTH / "labels_holdout.csv", GROUND_TRUTH / "labels_kiidonly.csv", OUT / "labels_dev.csv")
 
@@ -346,14 +346,21 @@ def calibration_edition(editions, usable):
 
 
 def _threshold(fp_shares, n_cases: int, margin: float, min_cases: int) -> tuple:
-    """(threshold or None, note). Zero false positives: the highest share among the false-positive candidates + margin; None when the cases are too few
-    or the threshold would exceed 100 %."""
+    """(threshold or None, note). Zero false positives: the highest share among the false-positive candidates + margin. Fewer than `min_cases` cases
+    (PREREG section 10, owner 2026-12-07): the margin is max(margin, the one-sided 95 % Wilson upper bound of 0 false positives of the candidates). None
+    when the threshold would exceed 100 %, or with no case at all."""
+    from shared.factsheet_evidence.calibrate import wilson_upper
+    if n_cases == 0:
+        return None, "no case: tier off for the group"
+    top = max(fp_shares) if fp_shares else 0.0
+    used, why = margin, f"+ {margin:.0%}"
     if n_cases < min_cases:
-        return None, f"{n_cases} cases < {min_cases}: tier off for the group (owner ruling needed on the Wilson clause)"
-    t = (max(fp_shares) if fp_shares else 0.0) + margin
+        wu = wilson_upper(0, len(fp_shares)) if fp_shares else 1.0
+        used, why = max(margin, wu), f"+ max({margin:.0%}, Wilson upper {wu:.1%} of 0/{len(fp_shares)}) ({n_cases} cases < {min_cases})"
+    t = top + used
     if t > 1.0:
-        return None, f"no threshold: a false-positive candidate reaches {max(fp_shares):.0%}"
-    return round(t, 4), f"max false-positive share {max(fp_shares) if fp_shares else 0.0:.1%} + {margin:.0%}"
+        return None, f"no threshold: {top:.1%} {why} exceeds 100 %"
+    return round(t, 4), f"max false-positive share {top:.1%} {why}"
 
 
 def calibrate_thresholds(cases, *, writable_regions, margin: float = CALIBRATION_MARGIN, min_cases: int = MIN_CALIBRATION_CASES) -> dict:

@@ -198,11 +198,14 @@ def test_calibration_is_zero_false_positives_plus_three_points():
     assert r["t_em"] == 0.13 and r["n_emerging"] == 15 and r["em_recall"] == 15                    # 0.10 + 0.03
 
 
-def test_too_few_cases_keep_the_tier_off_and_no_threshold_above_one():
-    r = K.calibrate_thresholds([_case("bonds", "region", "Europe", "Europe", 0.95)], writable_regions=("Europe",))["bonds"]
-    assert r["t_region"] is None and "tier off" in r["note_region"] and r["t_em"] is None
+def test_small_groups_get_the_wilson_margin_and_no_threshold_above_one():
+    small = ([_case("bonds", "region", "Europe", "Europe", 0.95) for _ in range(10)]
+             + [_case("bonds", "global", top_region="North America", top_share=0.60 - i / 1000) for i in range(50)])
+    r = K.calibrate_thresholds(small, writable_regions=("Europe",))["bonds"]
+    assert r["t_region"] == round(0.60 + 1.6448536 ** 2 / (50 + 1.6448536 ** 2), 4) and "Wilson" in r["note_region"]   # 0.60 + 5.1 %, not + 3 pp
+    assert r["t_em"] is None and "no case" in r["note_em"] and r["region_recall"] == 10
     full = [_case("mixed", "region", "Europe", "Europe", 0.99) for _ in range(15)] + [_case("mixed", "not_stated", top_share=0.99)]
-    assert K.calibrate_thresholds(full, writable_regions=("Europe",))["mixed"]["t_region"] is None
+    assert K.calibrate_thresholds(full, writable_regions=("Europe",))["mixed"]["t_region"] is None                       # 0.99 + 3 pp > 100 %
 
 
 def test_the_calibration_edition_is_the_latest_usable():
