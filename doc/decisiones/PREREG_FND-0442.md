@@ -120,3 +120,9 @@ A failure keeps that switch OFF; the other can still ship.
     candidates + max(3 pp, the one-sided 95 % Wilson upper bound of the observed false-positive rate, 0 of n candidates). Groups with at least 15 cases
     keep + 3 pp. A threshold above 100 % still means no threshold (tier off for that group).
   - Confirmed without change: the country map choices and the hysteresis band 0.05 (`GEO_FACTSHEET_BAND`); the inter-rater check stays (the owner labels).
+- 2026-12-07, owner ruling (FND-0442 log 3634), before calibration and before any holdout or reserve was opened. **The second rater of section 5 is a
+  blind fresh agent**, not the owner: a separate agent with a clean context labels the same 20 dev rows, given ONLY each row's ISIN and the investing
+  sentences `--stage read` prints (no group, no label) and the labelling rules of section 5 / FND-0441 with the label vocabulary. It never sees
+  `labels_dev.csv`, the decision record or any label. Its labels are stored unedited in `doc/audit/geo_kiid_global/interrater.csv` (replacing the
+  unfilled `interrater_owner.csv`); `--stage kappa` and its gate (>= 0.8, else stop and revisit the rules) are unchanged. Caveat: same model family as
+  the first rater, so errors may correlate; this is weaker evidence than a human second rater and is reported as such.
