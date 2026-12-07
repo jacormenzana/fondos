@@ -94,7 +94,7 @@ decisión del propietario (§6). `UNDECIDED`: el propietario aún no lo ha decid
 6. **Sin columna `*_source` no hay M2** (§5).
 
 **Geography, escrito explícitamente:**
-- M1 está siempre activo cuando el KIID está `EVIDENCED`: registra `GEO_SRC_DIVERGENCE` si la diferencia supera la materialidad, sin tocar el valor.
+- M1 (construido, FND-0484, tras `FACTSHEET_M1_GEO_ENABLED`, OFF hasta la orden del propietario) juzga el eje de desarrollo: un par no emergente (`Global` / `Europe` / `North America` / `Japan` con `Global/Mixed` o `Developed`) que una señal primaria del pase reproduce (`geography_source` `kiid` / `name` / `mandate` / `index`) registra `GEO_SRC_DIVERGENCE` (INFO) si la cuota emergente de la última edición utilizable alcanza el T_em de su grupo de naturaleza (`FACTSHEET_M1_GEO_T_EM_BY_GROUP`: renta variable 0,344, bonos 0,9816, mixtos sin umbral = silencio; calibración FND-0442, log 3642); distancia cuota / T_em, materialidad 1,0. Un par emergente, Asia-Pacífico u otra región se abstienen (dirección sin calibrar). Nunca toca el valor (propietario, FND-0442 log 3643).
 - M2 actúa solo en `NOT_DISCOVERED`, `INDETERMINATE` o `DEFAULT` (hoy 393 fondos `default` en el universo), con `min_consecutive_editions = 2` y un límite de
   frescura. Con una sola edición es sombra: evidencia que no escribe. La escritura secundaria guarda `geography_source = 'factsheet'`.
 
@@ -109,7 +109,7 @@ decisión del propietario (§6). `UNDECIDED`: el propietario aún no lo ha decid
 | Código | Nivel | Atributo | Estado |
 |---|---|---|---|
 | `CQ_SRC_DIVERGENCE` | INFO | `Credit_Quality` | construido (FND-0484, sobre el nivel portado de FND-0402), tras `FACTSHEET_M1_CQ_ENABLED` (ON desde 2026-12-06, orden del propietario); materialidad `exact` en pasos IG < Mixed < High Yield (calibrada: 3 de 92) |
-| `GEO_SRC_DIVERGENCE` | INFO | `Geography` | planificado (FND-0484, el 12.º contraste de la selección): lo emite el mismo módulo cuando se calibre su materialidad |
+| `GEO_SRC_DIVERGENCE` | INFO | `Geography` | construido (FND-0484), tras `FACTSHEET_M1_GEO_ENABLED` (OFF); un par no emergente evidenciado cuya última edición de la ficha tiene una cuota emergente igual o superior al T_em de su grupo de naturaleza (distancia cuota / T_em, materialidad 1,0); mixtos y los pares emergentes se abstienen |
 | `FCY_SRC_DIVERGENCE` | INFO | `Fund_Currency` | construido (FND-0484, `proyecto1/core/source_m1.py`), tras `FACTSHEET_M1_FX_ENABLED` (ON desde 2026-12-06, orden del propietario); materialidad `exact` (calibrada: 5 de 2.937, `doc/audit/SOURCE_M1_FND-0484.md`) |
 | `HDG_SRC_DIVERGENCE` | INFO | `Hedging_Policy` | construido, mismo interruptor; materialidad `exact` sobre la marca de cobertura de la propia clase presente (calibrada: 14 de 195) |
 | `ACY_SRC_DIVERGENCE` | INFO | `Asset_Currency` | construido, mismo interruptor; materialidad **sin calibrar** (no emite): el primario del nombre devuelve la divisa de la clase (registro de FND-0484) |
@@ -173,7 +173,7 @@ Toda decisión debe poder reconstruirse a partir de seis elementos. Cobertura a 
 | Fecha de la evidencia | KIID: `fund_kiid_metadata`; ficha: `as_of` / `data_as_of` de la edición | KIID | KIID; ficha `as_of` en el log `BL66_HP_RETRACT` | KIID | KIID; `srri_nav` por corrida de P2 |
 | Regla que clasificó | mensaje DQ `CQ_FACTSHEET*` / `ingestion_log` | `ingestion_log` | `BL66_HP_RETRACT` | `ingestion_log` | `NATURE_*` en `ingestion_log` |
 | Confianza | no se guarda (FND-0482) | no se guarda (FND-0482) | no se guarda | no se guarda | `NATURE_LOW_CONFIDENCE` |
-| Divergencias | `CQ_SRC_DIVERGENCE` (ON) | `GEO_SRC_DIVERGENCE` (planificado, FND-0484) | `HDG_SRC_DIVERGENCE` (ON) | `ACY_SRC_DIVERGENCE` (construido, sin calibrar) | sin código |
+| Divergencias | `CQ_SRC_DIVERGENCE` (ON) | `GEO_SRC_DIVERGENCE` (construido, OFF, FND-0484) | `HDG_SRC_DIVERGENCE` (ON) | `ACY_SRC_DIVERGENCE` (construido, sin calibrar) | sin código |
 
 Línea base del 2026-12-06 (universo, 2.942 fondos):
 - `geography_source`: `kiid` 1.602, `name` 608, `default` 393, `mandate` 309, `index` 15, `unreproduced` 8, `wrong_doc` 5, NULL 2.
@@ -234,7 +234,7 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 | Atributo | Semántica | Primaria | Secundarias (orden) | M2 admitido en | Columna de fuente | M1 | M2 | Código de divergencia | Derivados | Columnas `fund_master` |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | enforced:FACTSHEET_M1_CQ_ENABLED | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — | `credit_quality` |
-| `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | planned:FND-0484 | dormant:GEO_FACTSHEET_TIER_ENABLED | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status | `geography` |
+| `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | dormant:FACTSHEET_M1_GEO_ENABLED | dormant:GEO_FACTSHEET_TIER_ENABLED | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status | `geography` |
 | `Hedging_Policy` | DECLARED | KIID, nombre | ficha | — | — | enforced:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `HDG_SRC_DIVERGENCE` | — | `hedging_policy` |
 | `Asset_Currency` | UNDECIDED | KIID, nombre | ficha | — | — | enforced:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `ACY_SRC_DIVERGENCE` | — | `asset_currency` |
 | `Fund_Nature` | DECLARED | KIID, nombre, benchmark KIID | Morningstar, P2 realizado, ficha | — | — | enforced:FACTSHEET_M1_NATURE_ENABLED | forbidden | `NAT_SRC_DIVERGENCE` | — | `fund_nature` |

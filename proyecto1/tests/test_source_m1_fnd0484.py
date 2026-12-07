@@ -150,7 +150,7 @@ def test_the_pipeline_reads_each_switch_by_its_literal_name():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
     for sw in (m1.FX_SWITCH, m1.CQ_SWITCH, m1.SRRI_SWITCH, m1.OGC_SWITCH, m1.NATURE_SWITCH, m1.FEE_SWITCH, m1.SECTOR_SWITCH,
-               m1.IFOCUS_SWITCH, m1.ACCESS_SWITCH):
+               m1.IFOCUS_SWITCH, m1.ACCESS_SWITCH, m1.GEO_SWITCH):
         assert text.count(f'getattr(_cfg_m1, "{sw}", False)') == 2, sw
     assert "getattr(_cfg_m1, _m1." not in text
 
@@ -588,3 +588,78 @@ def test_access_emits_only_with_its_switch():
     assert dv.emitted([out]) == ([], [])
     issues, logs = dv.emitted([out], {m1.ACCESS_SWITCH: True})
     assert [i[0] for i in issues] == ["ACC_SRC_DIVERGENCE"] and len(logs) == 1
+
+
+# ── slice 10: Geography, development axis (FACTSHEET_M1_GEO_ENABLED, ships OFF) ──────────────────────────────────────────
+GEO_TODAY = date(2026, 12, 7)
+GEO_PARAMS = {"min_mapped_share": 0.70, "domicile_max_share": 0.50, "max_age_days": 120, "today": GEO_TODAY}
+GEO_T_EM = {"equity": 0.344, "bonds": 0.9816, "mixed": None}
+EM_ROWS = [("China", 40.0), ("India", 20.0), ("United States", 30.0), ("Other", 10.0)]          # em 0.60, mapped 0.90
+
+
+def geo_ed(rows=EM_ROWS, as_of=date(2026, 12, 1)):
+    from shared.geo_breakdown import edition_measures
+    return {**edition_measures(rows, sum_max=100.01), "as_of": as_of, "data_as_of": date(2026, 10, 31)}
+
+
+def geo(geography="Global", development="Global/Mixed", source="kiid", nature="Renta Variable", edition=None, t_em=GEO_T_EM):
+    return m1.geo_judgement("LU0000000001", geography=geography, development=development, source=source, nature=nature,
+                            edition=geo_ed() if edition is None else edition, params=GEO_PARAMS, t_em_by_group=t_em)
+
+
+def test_geo_ships_off_dormant_info_with_the_calibrated_thresholds():
+    assert cfg.FACTSHEET_M1_GEO_ENABLED is False
+    assert cfg.FACTSHEET_M1_GEO_T_EM_BY_GROUP == {"equity": 0.344, "bonds": 0.9816, "mixed": None}   # FND-0442 calibration, log 3642
+    p = sp.policy("Geography")
+    assert p.m1_status == f"dormant:{m1.GEO_SWITCH}" and p.divergence_code == "GEO_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert sp.materiality_threshold("Geography") == pytest.approx(1.0)
+    assert not sp.m1_may_emit("Geography") and sp.m1_may_emit("Geography", {m1.GEO_SWITCH: True})
+
+
+def test_geo_state_follows_the_derived_source():
+    assert all(m1.geo_state(s) == sp.EVIDENCED for s in ("kiid", "name", "mandate", "index"))
+    assert m1.geo_state("default") == sp.DEFAULT and m1.geo_state("factsheet") == sp.SECONDARY_HELD
+    assert m1.geo_state("wrong_doc") == sp.INDETERMINATE and m1.geo_state("unreproduced") == sp.UNREPRODUCED
+    assert m1.geo_state(None) == sp.NOT_DISCOVERED
+
+
+def test_geo_em_reading_applies_the_calibration_usability():
+    assert m1.geo_em_reading(geo_ed(), GEO_PARAMS) == pytest.approx(0.6)
+    assert m1.geo_em_reading(geo_ed(as_of=date(2026, 6, 1)), GEO_PARAMS) is None                 # older than 120 days
+    assert m1.geo_em_reading(geo_ed([("Luxembourg", 60.0), ("China", 40.0)]), GEO_PARAMS) is None  # the domicile guard
+    assert m1.geo_em_reading(geo_ed([("China", 30.0), ("Other", 70.0)]), GEO_PARAMS) is None        # mapped share below 0.70
+    assert m1.geo_em_reading(None, GEO_PARAMS) is None
+
+
+def test_geo_distance_judges_non_emerging_pairs_only():
+    d = m1.geo_distance(0.344)
+    assert d("Global|Global/Mixed", 0.688) == pytest.approx(2.0) and d("Europe|Developed", 0.0) == 0.0
+    assert d("Global|Emerging", 0.05) is None and d("Asia-Pacific|Global/Mixed", 0.9) is None and d("China|Emerging", 1.0) is None
+    assert m1.geo_distance(None)("Global|Global/Mixed", 0.9) is None and d("Global|Global/Mixed", None) is None
+
+
+def test_an_emerging_share_above_t_em_diverges_on_a_global_mixed_pair():
+    out = geo()
+    assert out.outcome == dv.DIVERGED and out.distance == pytest.approx(round(0.6 / 0.344, 4))
+    code, level, _, msg = dv.dq_issue(out)
+    rec = dv.parse_record(msg)
+    assert (code, level) == ("GEO_SRC_DIVERGENCE", "INFO") and rec["primary"] == "Global|Global/Mixed" and rec["secondary"] == pytest.approx(0.6)
+    assert rec["primary_source"] == "kiid" and rec["materiality"] == pytest.approx(1.0)
+    low = geo(edition=geo_ed([("United States", 60.0), ("Japan", 30.0), ("China", 10.0)]))
+    assert low.outcome == dv.CONVERGED
+
+
+def test_geo_abstains_where_nothing_is_calibrated():
+    assert geo(nature="Mixtos").reason == "distance_abstains"                   # mixed: no T_em
+    assert geo(nature="Monetario").reason == "distance_abstains"                # no nature group
+    assert geo(development="Emerging").reason == "distance_abstains"            # the stored Emerging direction is uncalibrated
+    assert geo(source="default").reason == "primary_default"                     # an unsupported Global is M2's business
+    assert geo(edition={}).reason == "no_secondary"
+    assert geo(nature="Renta Fija Flexible").outcome == dv.CONVERGED             # bonds T_em 0.9816 > 0.60
+
+
+def test_geo_emits_only_with_its_switch():
+    out = geo()
+    assert dv.emitted([out]) == ([], [])
+    issues, logs = dv.emitted([out], {m1.GEO_SWITCH: True})
+    assert [i[0] for i in issues] == ["GEO_SRC_DIVERGENCE"] and len(logs) == 1

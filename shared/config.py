@@ -664,6 +664,14 @@ FACTSHEET_M1_IFOCUS_ENABLED: bool = True
 # (what the manager sets, what the distributor requires): compared, never merged; never writes a value (M2 forbidden).
 # ON since 2026-12-06 by the owner's order (FND-0484 log 3613) at materiality 0.5 (8 of 257). Rollback = False.
 FACTSHEET_M1_ACCESS_ENABLED: bool = True
+
+# FND-0484 slice 10: the M1 cross-check of Geography on the development axis (GEO_SRC_DIVERGENCE, INFO): a pass's non-emerging pair (Global / Europe /
+# North America / Japan with Global/Mixed or Developed), evidenced by a primary signal, whose latest usable factsheet geography edition holds an Emerging
+# share at or above its nature group's T_em. Never writes a value (owner ruling FND-0442 log 3643: the Emerging-share signal is INFO only).
+# T_em = the FND-0442 calibration (2026-12-07, log 3642: zero false positives on the labelled sets + margin; equity recall 16 of 16, bonds 3 of 9;
+# mixed none = silent). Ships OFF; ON = owner order. Rollback = False.
+FACTSHEET_M1_GEO_ENABLED: bool = False
+FACTSHEET_M1_GEO_T_EM_BY_GROUP: dict = {"equity": 0.344, "bonds": 0.9816, "mixed": None}
 # Universe quarantine of funds whose NAV source is dead (owner directive 2026-11-04, pre-registered rule; FND-0233 / FND-0383). reconcile_universe_membership (P1, every
 # nature-first pass) sets In_Current_Universe=0 for an ISIN whose nav_sources row is STALE_FROZEN (no new NAV in > 365 d while still being checked: the Russia / Eastern
 # Europe cohort frozen since 2022-02-28) OR whose last NAV is older than UNIVERSE_NAV_QUARANTINE_DAYS while the source was checked in the last

@@ -112,6 +112,7 @@ def main(argv=None) -> int:
     _sector(args.sample)
     _ifocus(args.sample)
     _access(args.sample)
+    _geo(args.sample)
     return RC_OK
 
 
@@ -422,6 +423,55 @@ def _access(sample: int) -> None:
     print(f"unit mismatches (abstain): {len(units)}")
     for j in units[:sample]:
         print(f"  {j.isin}: KID {j.primary_value} vs DB {j.secondary_value}")
+    print()
+
+
+
+def _geo(sample: int) -> None:
+    """Geography (development axis): every universe fund's STORED pair and Geography_Source (what the last P1 pass derived) against its latest geography
+    edition, judged by source_m1.geo_judgement with FACTSHEET_M1_GEO_T_EM_BY_GROUP. Also reported, never judged: the Emerging share of the evidenced
+    Emerging / Frontier pairs (the uncalibrated direction)."""
+    from shared.db import get_connection
+    from shared import source_policy as sp
+    from shared.factsheet_evidence import divergence as dv
+    from shared.geo_breakdown import NATURE_GROUP
+    from proyecto1.core import source_m1 as m1
+    conn = get_connection()
+    try:
+        ctx = m1.load_geo_context(conn)
+        rows = conn.execute("SELECT isin, geography, development_status, geography_source, fund_nature FROM silver.fund_master "
+                            "WHERE in_current_universe = 1 ORDER BY isin").fetchall()
+        conn.rollback()
+    finally:
+        conn.close()
+    counts: dict = {}
+    by_group: dict = {}
+    bad, em_side = [], []
+    for isin, geo, dev, src, nature in rows:
+        ed = ctx["geography"].get(isin)
+        j = m1.geo_judgement(isin, geography=geo, development=dev, source=src, nature=nature, edition=ed, params=ctx["params"], t_em_by_group=ctx["t_em"])
+        k = j.outcome if j.outcome != dv.SKIPPED else j.reason
+        counts[k] = counts.get(k, 0) + 1
+        g = NATURE_GROUP.get(nature or "")
+        if j.distance is not None:
+            n, d = by_group.get(g, (0, 0))
+            by_group[g] = (n + 1, d + (j.outcome == dv.DIVERGED))
+            if j.outcome == dv.DIVERGED:
+                bad.append(j)
+        elif m1.geo_state(src) == sp.EVIDENCED and dev in ("Emerging", "Frontier") and g:
+            em = m1.geo_em_reading(ed, ctx["params"])
+            if em is not None:
+                em_side.append((em, g, isin, geo))
+    print(f"## Geography, development axis (materiality in the registry: {sp.policy('Geography').materiality}; T_em {ctx['t_em']})")
+    print("outcomes / skip reasons: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
+    for g, (n, d) in sorted(by_group.items(), key=lambda kv: str(kv[0])):
+        print(f"  group {g}: {d} of {n} compared diverge")
+    for j in sorted(bad, key=lambda j: (-j.distance, j.isin))[:sample]:
+        print(f"  {j.isin}: em share {j.secondary_value} / T_em = {j.distance}; stored {j.primary_value} ({j.primary_source}, as_of {j.as_of})")
+    em_side.sort()
+    print(f"evidenced Emerging / Frontier pairs with a usable edition (not judged): {len(em_side)}; lowest Emerging shares:")
+    for em, g, isin, geo in em_side[:sample]:
+        print(f"  {isin}: em share {em} ({g}, stored {geo})")
     print()
 
 

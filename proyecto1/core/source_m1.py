@@ -29,6 +29,13 @@ DB applies 0 % on almost every class). Judged only on a PRIIPs KID and only when
 Slice 7, Sector_Focus vs the sector breakdown, behind FACTSHEET_M1_SECTOR_ENABLED (ships OFF): the largest share, among the GICS sectors of the edition, of a
 sector OUTSIDE the declared focus's sectors (a dominant foreign sector contradicts the focus; a thematic fund spread over several sectors does not). Renta
 Variable only (a bond fund's sector breakdown is not GICS), and only when the documentary chain (fund_characterizer.documentary_focus) gives the final value.
+Slice 10, Geography (the development axis) vs the geography breakdown's Emerging share, behind FACTSHEET_M1_GEO_ENABLED (ships OFF; owner ruling FND-0442
+log 3643: the Emerging-share signal is never written, it is an INFO cross-check only). A pass's (Geography, Development_Status) pair that is NOT emerging
+(Global / Europe / North America / Japan with Global/Mixed or Developed: the false-positive candidates of the FND-0442 calibration) diverges when the
+latest usable edition's Emerging share reaches the nature group's T_em (FACTSHEET_M1_GEO_T_EM_BY_GROUP: equity 0.344, bonds 0.9816, mixed none = silent); the
+distance is em_share / T_em, so the registry's materiality is 1.0 for every group. A stored Emerging pair, Asia-Pacific and any other region abstain
+(no calibrated threshold in that direction). EVIDENCED only when a primary signal of this pass reproduces the Geography (derive_geography_source:
+kiid / name / mandate / index); 'default', 'unreproduced' and a factsheet-held value are not judged.
 """
 from __future__ import annotations
 
@@ -41,9 +48,9 @@ from shared.factsheet_evidence import measures as ms
 from shared.factsheet_evidence.store import load_editions
 
 try:                                   # the pipeline's layout first (proyecto1/ on sys.path): one copy of classify_utils per process
-    from core.classify_utils import factsheet_currency_iso, factsheet_hedge_marker, resolve_credit_quality_factsheet
+    from core.classify_utils import _geo_usable, factsheet_currency_iso, factsheet_hedge_marker, resolve_credit_quality_factsheet
 except ImportError:
-    from proyecto1.core.classify_utils import factsheet_currency_iso, factsheet_hedge_marker, resolve_credit_quality_factsheet
+    from proyecto1.core.classify_utils import _geo_usable, factsheet_currency_iso, factsheet_hedge_marker, resolve_credit_quality_factsheet
 
 FX_SWITCH = "FACTSHEET_M1_FX_ENABLED"
 CQ_SWITCH = "FACTSHEET_M1_CQ_ENABLED"
@@ -59,6 +66,10 @@ SECTOR_MIN_KNOWN_SHARE = 0.50                  # the sector edition must give a 
 SECTOR_NATURES = frozenset({"Renta Variable"})
 IFOCUS_SWITCH = "FACTSHEET_M1_IFOCUS_ENABLED"
 ACCESS_SWITCH = "FACTSHEET_M1_ACCESS_ENABLED"
+GEO_SWITCH = "FACTSHEET_M1_GEO_ENABLED"
+GEO_PRIMARY_SOURCES = frozenset({"kiid", "name", "mandate", "index"})   # classify_utils.derive_geography_source: a signal of this pass gives the value
+GEO_NOT_EMERGING_GEOGRAPHY = frozenset({"Global", "Europe", "North America", "Japan"})   # the pairs the FND-0442 T_em calibration judged as non-emerging
+GEO_NOT_EMERGING_DEVELOPMENT = frozenset({"Global/Mixed", "Developed"})
 IFOCUS_EXCEPTION = "EXC-IFOC-BROAD"             # the registered exception that lets M1 judge the no-theme default 'Broad' (owner, log 3610)
 NATURE_MIN_KNOWN_SHARE = 0.50                  # the asset edition must give a class to at least half of its printed total
 FX_ATTRIBUTES = ("Fund_Currency", "Hedging_Policy", "Asset_Currency")
@@ -541,6 +552,57 @@ def access_judgement(isin: str, *, kiid_text: Optional[str], terms: Optional[dic
                     rule=f"relative gap of the minimum initial investment, same unit only (DB min_source {t.get('min_source')})", extractor_version=None)
 
 
+# ── slice 10: Geography, development axis (FACTSHEET_M1_GEO_ENABLED, ships OFF) ────────────────────────────────────────────────────────────────
+def geo_state(source: Optional[str]) -> str:
+    """The evidence state of this pass's Geography from its derived Geography_Source: EVIDENCED for a primary signal, DEFAULT for an unsupported
+    'Global', SECONDARY_HELD for a factsheet-tier value, INDETERMINATE for a document that is not the fund's, UNREPRODUCED otherwise."""
+    if not source:
+        return sp.NOT_DISCOVERED
+    if source in GEO_PRIMARY_SOURCES:
+        return sp.EVIDENCED
+    return {"default": sp.DEFAULT, "factsheet": sp.SECONDARY_HELD, "wrong_doc": sp.INDETERMINATE}.get(source, sp.UNREPRODUCED)
+
+
+def geo_pair(geography: Optional[str], development: Optional[str]) -> Optional[str]:
+    """One record value for the stored pair: 'Geography|Development_Status'; None without a Geography."""
+    return f"{geography}|{development}" if geography else None
+
+
+def geo_em_reading(edition: Optional[dict], params: dict) -> Optional[float]:
+    """The Emerging share of the latest geography edition, read as the FND-0442 calibration read it (geo_kiid_global --stage calibrate): None when the
+    edition is unusable (classify_utils._geo_usable: valid, the domicile guard, age) or maps less than params['min_mapped_share'] of its printed total."""
+    if not edition or not _geo_usable(edition, params) or edition.get("mapped_share", 0.0) < params["min_mapped_share"]:
+        return None
+    return round(float(edition["em_share"]), 4)
+
+
+def geo_distance(t_em: Optional[float]):
+    """em_share / T_em for a non-emerging pair (GEO_NOT_EMERGING_*), so a share at or above the group's T_em is a distance >= 1; abstains (None) without a
+    threshold (a nature group with none, e.g. mixed) and for any other pair (Emerging / Frontier, Asia-Pacific, other regions: uncalibrated direction)."""
+    def distance(pair, em_share) -> Optional[float]:
+        if not t_em or em_share is None or not pair:
+            return None
+        geo, _, dev = str(pair).partition("|")
+        if geo not in GEO_NOT_EMERGING_GEOGRAPHY or dev not in GEO_NOT_EMERGING_DEVELOPMENT:
+            return None
+        return round(float(em_share) / float(t_em), 4)
+    return distance
+
+
+def geo_judgement(isin: str, *, geography: Optional[str], development: Optional[str], source: Optional[str], nature: Optional[str],
+                  edition: Optional[dict], params: dict, t_em_by_group: dict):
+    """The Geography M1 judgement of one fund: this pass's (Geography, Development_Status) pair against the latest usable edition's Emerging share. Pure."""
+    from shared.geo_breakdown import NATURE_GROUP
+    ed = edition or {}
+    group = NATURE_GROUP.get(nature or "")
+    t_em = t_em_by_group.get(group) if group else None
+    em = geo_em_reading(edition, params)
+    return dv.judge(isin, "Geography", primary_value=geo_pair(geography, development), primary_source=source, primary_state=geo_state(source),
+                    secondary_value=em, distance=geo_distance(t_em), materiality=sp.materiality_threshold("Geography"),
+                    as_of=ed.get("data_as_of") or ed.get("as_of"),
+                    rule=f"factsheet Emerging share / T_em {t_em} (group {group}), non-emerging pairs only", extractor_version=None)
+
+
 # ── the one bulk reader (claimed as a loader of the FX policies) ────────────────────────────────────────────────────────────────────────────
 _Q_PROFILE = ("SELECT DISTINCT ON (isin) isin, as_of, currency, parser_version, risk_level, ogc_pct, ogc_date FROM silver.fund_factsheet_profile "
               "WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) ORDER BY isin, as_of DESC")
@@ -616,3 +678,13 @@ def load_fx_context(conn, isins=None) -> dict:
         m["as_of"] = eds[0]["as_of"]
         currency[isin] = m
     return {"profiles": profiles, "currency": currency, "today": date.today()}
+
+
+def load_geo_context(conn, isins=None, today: Optional[date] = None) -> dict:
+    """{'geography': {isin: latest geography edition, measured}, 'params': the tier's usability parameters (geo_breakdown.factsheet_params), 't_em':
+    FACTSHEET_M1_GEO_T_EM_BY_GROUP}: one read-only bulk query through shared.geo_breakdown.load_editions (the framework's edition reader, P#11)."""
+    from shared import geo_breakdown as gb
+    from shared.config import GEO_FACTSHEET_SUM_MAX_PCT, FACTSHEET_M1_GEO_T_EM_BY_GROUP
+    wanted = sorted({str(i) for i in isins}) if isins is not None else None
+    eds = gb.load_editions(conn, wanted, n=1, sum_max=GEO_FACTSHEET_SUM_MAX_PCT)
+    return {"geography": {isin: e[0] for isin, e in eds.items() if e}, "params": gb.factsheet_params(today), "t_em": dict(FACTSHEET_M1_GEO_T_EM_BY_GROUP)}

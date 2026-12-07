@@ -157,6 +157,7 @@ _SRRI_LOADERS = (f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_s
 _SECT_LOADERS = (f"{_SM1}::load_sector_context", f"{_PL}::_sector_m1_context")
 _IFOC_LOADERS = (f"{_SM1}::load_ifocus_context", f"{_PL}::_ifocus_m1_context")
 _ACC_LOADERS = (f"{_SM1}::load_access_context", f"{_PL}::_access_m1_context")
+_GEO_M1_LOADERS = (f"{_SM1}::load_geo_context", f"{_PL}::_geo_m1_context")
 _FEE_LOADERS = (f"{_SM1}::load_fee_context", f"{_PL}::_fee_m1_context")
 _NAT_LOADERS = (f"{_SM1}::load_nature_context", f"{_PL}::_nature_m1_context")
 _OGC_LOADERS = (f"{_SM1}::load_ogc_context", f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_ogc_m1_context")
@@ -180,15 +181,18 @@ POLICIES: tuple = (
     SourcePolicy(
         attribute="Geography", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"), secondary_sources=("factsheet_db",),
         allowed_states=(DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD), source_column="geography_source",
-        m1_status="planned:FND-0484", m2_status="dormant:GEO_FACTSHEET_TIER_ENABLED",   # M1: the 12th selection cross-check (FND-0484); M2: FND-0442 Q2b
-        divergence_code="GEO_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="planned:FND-0484",
+        m1_status="dormant:FACTSHEET_M1_GEO_ENABLED", m2_status="dormant:GEO_FACTSHEET_TIER_ENABLED",   # M1: FND-0484 slice 10; M2: FND-0442 Q2b (not viable, log 3643)
+        divergence_code="GEO_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="1.0",   # em_share / T_em of the group (FACTSHEET_M1_GEO_T_EM_BY_GROUP)
         derived_attributes=("Investment_Universe", "Development_Status"),
         conflict_rule="KIID text, then name, then the KIID mandate phrase, then a single-region equity index; the factsheet fills only an unevidenced value "
-                      "after two agreeing editions",
-        code_sources=(f"{_CU}::derive_geography_source", f"{_CU}::resolve_geography_factsheet"),
-        feeders=(f"{_PL}::_geo_factsheet_context", f"{_PL}::run_block", f"{_GB}::load_editions", f"{_GB}::load_stored_pairs", _FE_STORE),
-        loaders=(f"{_PL}::_geo_factsheet_context", f"{_GB}::load_editions", f"{_GB}::load_stored_pairs", _FE_STORE),
-        controls=("config:GEO_MANDATE_FALLBACK_ENABLED",) + tuple(f"config:{c}" for c in (
+                      "after two agreeing editions. M1 (development axis): a non-emerging pair evidenced by a primary signal whose latest usable "
+                      "geography edition holds an Emerging share at or above its nature group's T_em (distance em_share / T_em); INFO only, never a value",
+        code_sources=(f"{_CU}::derive_geography_source", f"{_CU}::resolve_geography_factsheet", f"{_SM1}::geo_judgement", f"{_SM1}::geo_distance",
+                      f"{_SM1}::geo_state", f"{_SM1}::geo_em_reading", f"{_SM1}::geo_pair"),
+        feeders=(f"{_PL}::_geo_factsheet_context", f"{_PL}::run_block", f"{_GB}::load_editions", f"{_GB}::load_stored_pairs", _FE_STORE)
+                + _GEO_M1_LOADERS + (f"{_PL}::_geo_m1_issues",),
+        loaders=(f"{_PL}::_geo_factsheet_context", f"{_GB}::load_editions", f"{_GB}::load_stored_pairs", _FE_STORE) + _GEO_M1_LOADERS,
+        controls=("config:GEO_MANDATE_FALLBACK_ENABLED", "config:FACTSHEET_M1_GEO_ENABLED", "config:FACTSHEET_M1_GEO_T_EM_BY_GROUP") + tuple(f"config:{c}" for c in (
             "GEO_FACTSHEET_TIER_ENABLED", "GEO_FACTSHEET_T_REGION_BY_GROUP", "GEO_FACTSHEET_T_EM_BY_GROUP", "GEO_FACTSHEET_BAND",
             "GEO_FACTSHEET_MIN_MAPPED_SHARE", "GEO_FACTSHEET_DOMICILE_MAX_SHARE", "GEO_FACTSHEET_MAX_AGE_DAYS", "GEO_FACTSHEET_SUM_MAX_PCT",
             "GEO_FACTSHEET_RETAINED_STALE_MONTHS", "GEO_FACTSHEET_WRITABLE_REGIONS", "GEO_FACTSHEET_MIN_EDITIONS")), columns=("geography",)),

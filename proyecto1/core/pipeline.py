@@ -626,6 +626,32 @@ def _access_m1_issues(conn, isin, kiid_text, ctx) -> list:
     return issues
 
 
+def _geo_m1_context(conn):
+    """FND-0484 slice 10: None while FACTSHEET_M1_GEO_ENABLED is OFF (nothing is read). ON: the latest geography edition of every fund, one bulk read per run
+    (source_m1.load_geo_context). A failed read raises."""
+    from shared import config as _cfg_m1
+    if not getattr(_cfg_m1, "FACTSHEET_M1_GEO_ENABLED", False):
+        return None
+    from core import source_m1 as _m1
+    ctx = _m1.load_geo_context(conn)
+    print(f"[M1-GEO] ON: {len(ctx['geography'])} geography editions loaded")
+    return ctx
+
+
+def _geo_m1_issues(conn, isin, geography, development, source, nature, ctx) -> list:
+    """FND-0484 slice 10: the Geography M1 row of one fund (source_m1.geo_judgement on this pass's effective pair and its derived Geography_Source); INFO DQ
+    tuples returned, the SOURCE_M1 history line written to ingestion_log. Never writes a value (owner ruling FND-0442 log 3643)."""
+    from shared import config as _cfg_m1
+    from shared.factsheet_evidence import divergence as _dv
+    from core import source_m1 as _m1
+    j = _m1.geo_judgement(isin, geography=geography, development=development, source=source, nature=nature,
+                          edition=ctx["geography"].get(isin), params=ctx["params"], t_em_by_group=ctx["t_em"])
+    issues, logs = _dv.emitted([j], {_m1.GEO_SWITCH: bool(getattr(_cfg_m1, "FACTSHEET_M1_GEO_ENABLED", False))})   # literal: test_impact
+    for _isin, step, status, message in logs:
+        log_ingestion(conn, _isin, step, status, message)
+    return issues
+
+
 def _geo_mandate_fallback_enabled() -> bool:
     """FND-0441: lee GEO_MANDATE_FALLBACK_ENABLED en runtime (config = dependency leaf). OFF por defecto."""
     try:
@@ -1145,6 +1171,7 @@ def run_block(
     _m1_sector = _sector_m1_context(conn)         # FND-0484: None while FACTSHEET_M1_SECTOR_ENABLED is OFF
     _m1_ifocus = _ifocus_m1_context(conn)         # FND-0484: None while FACTSHEET_M1_IFOCUS_ENABLED is OFF
     _m1_access = _access_m1_context(conn)         # FND-0484: None while FACTSHEET_M1_ACCESS_ENABLED is OFF
+    _m1_geo = _geo_m1_context(conn)               # FND-0484: None while FACTSHEET_M1_GEO_ENABLED is OFF
 
     for idx, isin in enumerate(isins, 1):
         _t_fund_start = time.perf_counter()
@@ -3385,6 +3412,17 @@ def run_block(
                     kiid_meta.get("Fed_Text_For_Cost") or kiid_text, parsed.get("Ongoing_Charge"), fund_master_record, _oc_stored[:7])
             fund_master_record["Ongoing_Charge_Recurrent"] = _oc_value
 
+            # FND-0441 Step 3: where Geography comes from, derived on the EFFECTIVE values of this pass (R-4), after every rule that may change it
+            # (FND-0484 slice 10: moved above the M1 checks, which read it; nothing below changes Geography, the benchmark, the nature or the theme).
+            fund_master_record["Geography_Source"] = derive_geography_source(
+                eff.get("Geography", fund_master_record), kiid_text, fund_name,
+                eff.get("Benchmark_Declared", fund_master_record), eff.get("Fund_Nature", fund_master_record),
+                eff.get("Theme", fund_master_record), kiid_meta.get("KIID_Status"))
+            # FND-0442 Q2b: a value the factsheet tier set this pass, still the effective one, is sourced 'factsheet' (no signal reproduces it).
+            if (_geo_from_factsheet and fund_master_record["Geography_Source"] in ("default", "unreproduced")
+                    and eff.get("Geography", fund_master_record) == _derive_geography_en(_geo_from_factsheet, _geo_name_l)):
+                fund_master_record["Geography_Source"] = "factsheet"
+
             # FND-0484: M1 cross-checks of the FX trio against the DB factsheet, on the final values (INFO rows: never a value, never the flag)
             if _m1_fx is not None:
                 _dq_issues.extend(_fx_m1_issues(conn, isin, fund_master_record, kiid_text,
@@ -3405,6 +3443,9 @@ def run_block(
                 _dq_issues.extend(_ifocus_m1_issues(conn, isin, fund_master_record, kiid_text, fund_name, _m1_ifocus))
             if _m1_access is not None:
                 _dq_issues.extend(_access_m1_issues(conn, isin, kiid_text, _m1_access))
+            if _m1_geo is not None:
+                _dq_issues.extend(_geo_m1_issues(conn, isin, eff.get("Geography", fund_master_record), eff.get("Development_Status", fund_master_record),
+                                                 fund_master_record["Geography_Source"], eff.get("Fund_Nature", fund_master_record), _m1_geo))
 
             # FIX-DQ-1: rollup final de Data_Quality_Flag -- único punto de
             # escritura, tras acumular todos los issues detectados durante
@@ -3465,15 +3506,6 @@ def run_block(
                 from shared.family_refresh import STEP_DONE as _FAMILY_REFRESH_DONE
                 _extra_log = [(_FAMILY_REFRESH_DONE, "OK",
                                f"nature={classification.get('Fund_Nature')} own_evidence={_fam_own_nature}")]
-            # FND-0441 Step 3: where Geography comes from, derived on the EFFECTIVE values of this pass (R-4), after every rule that may change it.
-            fund_master_record["Geography_Source"] = derive_geography_source(
-                eff.get("Geography", fund_master_record), kiid_text, fund_name,
-                eff.get("Benchmark_Declared", fund_master_record), eff.get("Fund_Nature", fund_master_record),
-                eff.get("Theme", fund_master_record), kiid_meta.get("KIID_Status"))
-            # FND-0442 Q2b: a value the factsheet tier set this pass, still the effective one, is sourced 'factsheet' (no signal reproduces it).
-            if (_geo_from_factsheet and fund_master_record["Geography_Source"] in ("default", "unreproduced")
-                    and eff.get("Geography", fund_master_record) == _derive_geography_en(_geo_from_factsheet, _geo_name_l)):
-                fund_master_record["Geography_Source"] = "factsheet"
 
             publish_fund(conn, fund_master_record, None, kiid_record,
                          cost_schedule_rows=_schedule_rows or None, extra_log=_extra_log)
