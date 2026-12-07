@@ -440,26 +440,48 @@ def cohen_kappa(pairs) -> tuple:
     return (1.0 if expected == 1.0 else (observed - expected) / (1.0 - expected)), observed
 
 
-INTERRATER_FILES = {1: "interrater.csv", 2: "interrater_run2.csv"}   # PREREG section 10: blind fresh agents, stored unedited (run 1 log 3634: FAIL 0.519; run 2 log 3637)
+INTERRATER_FILES = {1: "interrater.csv", 2: "interrater_run2.csv", 3: "interrater_run3.csv"}   # PREREG section 10: blind fresh agents, stored unedited
+# (run 1 log 3634: FAIL 0.519; run 2 log 3637: FAIL 0.000 by prevalence, observed 0.95; run 3 log 3639: stratified over the calibration labels)
+
+
+def first_rater_labels() -> dict:
+    """{isin: label row} of the whole calibration label set, an ISIN in several files keeping its first label in CALIBRATION_LABELS order (PREREG s10)."""
+    out = {}
+    for path in CALIBRATION_LABELS:
+        with open(path, encoding="utf-8") as fh:
+            for r in csv.DictReader(fh, delimiter=";"):
+                out.setdefault(r["isin"], r)
+    return out
+
+
+def gwet_ac1(pairs) -> float:
+    """Gwet's AC1 of two raters' categories (robust to a dominant category; reported next to kappa, never gating). Pure."""
+    n = len(pairs)
+    if n == 0:
+        raise ValueError("no pairs")
+    cats = sorted({c for p in pairs for c in p})
+    po = sum(a == b for a, b in pairs) / n
+    pi = {c: (sum(a == c for a, _ in pairs) + sum(b == c for _, b in pairs)) / (2 * n) for c in cats}
+    pe = sum(p * (1 - p) for p in pi.values()) / max(len(cats) - 1, 1)
+    return 1.0 if pe == 1.0 else (po - pe) / (1 - pe)
 
 
 def stage_kappa(run: int = 2) -> int:
     INTERRATER_FILE = INTERRATER_FILES[run]
     with open(OUT / INTERRATER_FILE, encoding="utf-8") as fh:
         owner = list(csv.DictReader(fh, delimiter=";"))
-    with open(OUT / "labels_dev.csv", encoding="utf-8") as fh:
-        mine = {r["isin"]: r for r in csv.DictReader(fh, delimiter=";")}
+    mine = first_rater_labels()
     blank = [r["isin"] for r in owner if not (r.get("label") or "").strip()]
     if blank:
         print(f"[REFUSED] {len(blank)} of {len(owner)} rows of {INTERRATER_FILE} are not labelled yet")
         return 2
     missing = [r["isin"] for r in owner if r["isin"] not in mine]
     if missing:
-        print(f"[REFUSED] not in labels_dev.csv: {', '.join(missing)}")
+        print(f"[REFUSED] no first-rater label: {', '.join(missing)}")
         return 2
     pairs = [(label_category(r), label_category(mine[r["isin"]])) for r in owner]
     kappa, observed = cohen_kappa(pairs)
-    print(f"[KAPPA run {run}] n {len(pairs)} | observed agreement {observed:.3f} | Cohen's kappa {kappa:.3f} | gate >= {KAPPA_GATE}: "
+    print(f"[KAPPA run {run}] n {len(pairs)} | observed agreement {observed:.3f} | Cohen's kappa {kappa:.3f} | Gwet's AC1 {gwet_ac1(pairs):.3f} (reported) | gate >= {KAPPA_GATE}: "
           + ("PASS" if kappa >= KAPPA_GATE else "FAIL (calibration stops; the rules are revisited)"))
     for r, (o, m) in zip(owner, pairs):
         if o != m:

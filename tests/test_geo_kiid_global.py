@@ -280,3 +280,11 @@ def test_measure_counts_wrong_named_regions_for_gate_one():
     m = K.measure_sources([f("A", "Europe", "Developed", "region", "Europe"), f("B", "Europe", "Developed", "global"),
                            f("C", "Global", "Emerging", "global"), f("D", "Global", "Global/Mixed", "not_stated")])
     assert m["equity"]["wrong_named"] == 2 and (m["equity"]["changed"], m["equity"]["right"]) == (4, 2)
+
+
+def test_gwet_ac1_is_robust_where_kappa_collapses():
+    run2 = [("global", "global")] * 19 + [("not_stated", "global")]
+    assert K.cohen_kappa(run2)[0] == 0.0 and 0.94 < K.gwet_ac1(run2) < 0.95                       # the prevalence paradox of run 2
+    assert K.gwet_ac1([("global", "global")] * 5 + [("emerging", "emerging")] * 5) == 1.0
+    with pytest.raises(ValueError):
+        K.gwet_ac1([])
