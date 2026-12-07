@@ -137,3 +137,12 @@ A failure keeps that switch OFF; the other can still ship.
     text the first rater read (every investing sentence of `geo_ground_truth.investment_sentences`, no sentence or character cut; the objective
     excerpt when there is none) and the full rules: section 5, the rule above, and the passive-index ruling of log 3617 (a passive fund's replicated
     index universe is its mandate). Stored unedited in `doc/audit/geo_kiid_global/interrater_run2.csv`; `--stage kappa` judges it; gate 0.8 unchanged.
+- 2026-12-07, inter-rater run 2 FAILED the gate by the prevalence paradox (observed 0.950, 19 of 20; kappa 0.000 because the md5 draw held 20 rows the
+  first rater labelled global, chance agreement 0.95; FND-0442 log 3638; the one disagreement was a packet miss of the investing-sentence filter).
+  Run 1 re-scored against the corrected labels (0.772) is post hoc and is not evidence. Owner ruling (log 3639), before any calibration or holdout:
+  - **Run 3, stratified:** a new blind fresh agent labels 20 rows drawn from the WHOLE calibration label set (FND-0441 `labels_dev`, `labels_holdout`,
+    `labels_kiidonly` and this study's `labels_dev`; an ISIN in several files keeps its first label in that order), 5 per category (global,
+    not_stated, emerging, region), md5 order of the ISIN inside each category, none of the rows of runs 1-2; listed in md5 order overall.
+  - It gets each document's objective section (`objective_excerpt`, 2,500 characters) plus every investing sentence, and the rules of run 2.
+    Stored unedited in `doc/audit/geo_kiid_global/interrater_run3.csv`; `--stage kappa --run 3`; gate kappa >= 0.8 unchanged; Gwet's AC1 reported,
+    not gating. A run-3 failure stops calibration and goes back to the owner.
