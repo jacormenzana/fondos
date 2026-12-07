@@ -1,7 +1,7 @@
-# Handoff: FND-0442 Phase 2 (Geography pilot) waiting on two owner decisions; FND-0484 close-out (NORM-021, then Geography M1)
+# Handoff: FND-0442 Phase 2 (Geography pilot) built, waiting on four owner decisions; FND-0484 close-out (NORM-021, then Geography M1)
 
-One page, rewritten in place. Last rewritten 2026-12-06 (late) at the end of the session that applied the owner's 2a rulings (e7f8f89, 136b8ce) and added
-the kappa stage (d12fd1b).
+One page, rewritten in place. Last rewritten 2026-12-07 at the end of the session that built 2b (8fe0b45 tier, 34520ad calibrate stage, 8a6fc44 pipeline
+wiring), all OFF and uncalibrated.
 
 The owner's directives of 2026-12-06 stand (FND-0484 log 3576):
 - the interleaved sequence;
@@ -13,21 +13,23 @@ The owner's directives of 2026-12-06 stand (FND-0484 log 3576):
 Paste the block below as the session's first message.
 
 ```
-Continue FND-0442 Phase 2 (2a amended; kappa pending), then close out FND-0484. Contract: doc/reglas/NORMAS_FUENTES_EVIDENCIA.md + shared/source_policy.py.
+Continue FND-0442 Phase 2 (2a amended, 2b built; kappa and owner rulings pending), then close out FND-0484. Contract: doc/reglas/NORMAS_FUENTES_EVIDENCIA.md + shared/source_policy.py.
 
 START
 - Preflight: python scripts/gov/repo/preflight_check.py --mine <files>. .claude/settings.local.json and SKILL.md belong to another session: never touch them.
-- Verify the last receipt: python scripts/gov/delivery/delivery_attest.py --verify <full sha of this handoff's commit> (it covers e7f8f89, 136b8ce, d12fd1b).
+- Verify the last receipt: python scripts/gov/delivery/delivery_attest.py --verify <full sha of this handoff's commit> (it covers 8fe0b45, 34520ad, 8a6fc44; 021f8e9 PASSED, 9,371).
   - A FAIL: re-run only the failing file, fix, commit; never one receipt per commit.
   - Receipts run in a detached clone of the commit: editing the working tree while one runs is safe.
   - A stale out/audit/delivery_attest.lock whose PID is dead blocks receipts for 4 h (FND-0485). Check the PID before removing it.
-- Read: doc/decisiones/PREREG_FND-0442.md (sections 4-7, 10), doc/audit/GEO_KIID_GLOBAL_FND-0442.md ("Phase 2"), FND-0442 logs 3614-3618,
+- Read: doc/decisiones/PREREG_FND-0442.md (sections 4-7, 10), doc/audit/GEO_KIID_GLOBAL_FND-0442.md ("Phase 2"), FND-0442 logs 3614-3624,
   doc/audit/SOURCE_M1_FND-0484.md (status table, owner actions).
 - If the owner has filled doc/audit/geo_kiid_global/interrater_owner.csv: python scripts/audit/p1/geo_kiid_global.py --stage kappa (RC 0 = >= 0.8; RC 1 = stop,
   revisit the rules; RC 2 = not filled yet). No calibration and no holdout before it passes.
-- Ask the owner the open choice: (a) build 2b up to calibration, (b) S1 NORM-021, (c) both, (a) first.
+- Ask the owner the four FND-0442 decisions of the decision record ("Owner decisions needed") that are not in the log yet. Kappa passed: python
+  scripts/audit/p1/geo_kiid_global.py --stage calibrate prints the T_region / T_em proposal (write it to the record; config changes only in a commit
+  that cites it). While S2 waits: S1 (NORM-021) on FND-0484.
 
-STATE (verified 2026-12-06; re-verify)
+STATE (verified 2026-12-07; re-verify)
 - FND-0484 (IN_PROGRESS; 2 of 3 sessions spent): 10 of 12 policies built, all ON by owner order: FX trio (FCY, HDG; ACY silent, uncalibrated),
   CQ, SRRI 2+ steps, OGC 0.10, NAT 0.75, FEE any excess, SECT 0.9, IFOC 0.9 (EXC-IFOC-BROAD), ACC 0.5 (logs 3586, 3593, 3604, 3608, 3610, 3613).
   - Left for the exit metric: the Geography M1 (GEO_SRC_DIVERGENCE, after FND-0442's tier) and the NORM-021 retirement.
@@ -46,15 +48,18 @@ STATE (verified 2026-12-06; re-verify)
     only, each inside an investment-mandate sentence (classify_utils._geo_mandate_worldwide_hit). Guard OFF: 0 diffs over 3,775 texts. Dev re-measured
     (--stage measure --set dev): G1 changed sources 3 of 3 right (2 name, 1 mandate), G2-G4 none. Corpus ON before vs after: 139 traces, lineage only,
     no Geography / Development_Status value change (log 3618). d12fd1b: --stage kappa.
+  - 2b (log 3624): 8fe0b45 country map (classify_utils.FACTSHEET_COUNTRY_REGION), shared/geo_breakdown.py, resolve_geography_factsheet (TierSpec N=2);
+    34520ad --stage calibrate; 8a6fc44 pipeline wiring ([NORM-023] keeps the tier off without the CHECK DDL). Collision with FND-0484 adjudicated RELATED.
+  - Finding: ONE geography edition per fund (2,751; downloaded 2026-12-01, next refresh about 2026-12-31): the tier writes nothing before second editions.
+  - Owner decisions pending: interrater file; judge 2b on its shadow result now or wait for second editions; the PREREG Wilson clause (groups < 15
+    cases stay off meanwhile); the map choices (Greece developed, Hong Kong in the China region) and the band 0.05.
 
 SEQUENCE
 S2 (Refs: FND-0442):
    - kappa on the 20 rows (--stage kappa; stop and revisit the rules below 0.8; a contested label is ruled by the owner and logged);
    - 2a: DONE (136b8ce), frozen with the rest at the freeze commit;
-   - 2b: the Geography tier as a TierSpec on shared/factsheet_evidence (N=2, one edition = shadow; structural -> retention -> evidence -> fallthrough),
-     the country -> region map in classify_utils.py (R-1; ISO numeric codes, Namibia = DB's NA, European Union = Europe), the domicile guard, thresholds
-     T_region / T_em per nature group calibrated on the FND-0441 labelled sets + dev (zero false positives, +3 pp, hysteresis), switch
-     GEO_FACTSHEET_TIER_ENABLED OFF;
+   - 2b: BUILT (8fe0b45, 34520ad, 8a6fc44); left: --stage calibrate after kappa, the thresholds into shared/config.py in a commit citing the record,
+     and a 2b replay for holdout B (shadow or written, per the owner's ruling);
    - freeze: one commit whose message carries GEO-KIID-GLOBAL-FROZEN; then the opening check (n_changed >= 55, reserve top-up in md5 order), read and
      label the holdouts, the gates of PREREG section 7 per switch; replay CSVs out/audit/fnd0442_geo/diff_step2a_only.csv, diff_step2a_2b.csv;
    - STOP at the geography_source 'factsheet' CHECK DDL: a [CARGA MANUAL] one-off for the owner, then his order for the live pass and the P2 macro refit.

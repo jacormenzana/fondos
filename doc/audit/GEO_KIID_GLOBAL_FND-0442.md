@@ -77,7 +77,19 @@ In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-
   FIX-GEO-7). Simulated with the pipeline's order (KIID, FIX-GEO-7/8/11, mandate): **no `Geography` or `Development_Status` value changes** against the
   stored values; no Emergentes result is pre-empted. Unsealed changed sentences read: global mandates ("invests ... in shares ... in any country", "podrá
   invertir en todo el mundo, incluidos los mercados emergentes", "emisores de cualquier país, principalmente OCDE").
-- **Next:** kappa on the owner's 20 rows (>= 0.8, else stop and revisit the rules); then 2b (factsheet tier, switch OFF), the freeze commit, the holdouts.
+- **2b built, OFF, uncalibrated (2026-12-07):** 8fe0b45 country map (113 labels; offshore domiciles, `Namibia`, `Other`, `Supranational`, `Global`
+  unmapped; MSCI developed list, euro-area members and Greece developed; Hong Kong / Macao in the China region, Hong Kong developed), measures
+  (`shared/geo_breakdown.py`), `resolve_geography_factsheet` (TierSpec: default only; Monetario / Alternativo structural; 2 agreeing usable editions;
+  usable = valid, Ireland + Luxembourg < 50 %, edition <= 120 days; mapped >= 0.70; top region >= T_region -> that region if writable (Europe, North
+  America, Japan), any other dominant region -> no label; EM >= T_em -> Global + Emerging; else Global; hysteresis band 0.05 (provisional); retention
+  WARN, never a silent revert). 34520ad `--stage calibrate` (refused until kappa passes). 8a6fc44 wired into the P1 pass (tier only where no signal
+  gave a value, before the INTER rules; `Geography_Source` 'factsheet'; off for the run with `[NORM-023]` until the CHECK DDL).
+- **Finding: one geography edition per fund.** All 2,751 funds hold exactly one edition (all downloaded 2026-12-01; next refresh due about 2026-12-31).
+  With N = 2 the tier writes nothing before then: holdout B cannot reach the opening floor (n_changed >= 55) on written values until second editions exist.
+- **Owner decisions needed:** (1) the blind inter-rater file; (2) 2b judgement: judge holdout B on the tier's SHADOW result now (what it writes once a
+  second agreeing edition exists), or wait for the second editions (about 2026-12-31) and judge the written values; (3) PREREG section 6 "fewer than 15
+  regional cases: the larger of + 3 pp and the Wilson upper bound": the Wilson bound of what (the stage keeps such a group off until ruled); (4) confirm
+  the map choices above and the band.
 
 ## Cost log
 
