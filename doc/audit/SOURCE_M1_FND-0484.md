@@ -6,6 +6,8 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 
 - **Exit metric** (owner, 2026-12-06, log 3576): every one of the 12 selection policies has a factsheet M1 cross-check with an empirically calibrated threshold, and NORM-021 is retired.
 - **Time box:** 3 sessions, tracked apart from FND-0482. Session 1 started 2026-12-06; session 3 (the last) 2026-12-07.
+- **Exit metric MET 2026-12-07** (session 3 of 3, within the box): 11 of 12 policies have a calibrated M1, all ON; `Asset_Currency` is WAIVED by the owner
+  (log 3659): its calibration moves to FND-0325 and is done after the name-detector fix (log 3577); NORM-021 retired (log 3628).
 - **Switch policy:** every check ships OFF. Only the owner turns a switch ON, once its measured threshold is recorded here.
 - **Owner rulings of 2026-12-06** (log 3586):
   - `FACTSHEET_M1_FX_ENABLED` ON;
@@ -25,7 +27,7 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Sector_Focus` | **ON** (`enforced:FACTSHEET_M1_SECTOR_ENABLED`, 2026-12-06) | `SECT_SRC_DIVERGENCE` | largest GICS share outside the focus above **0.9** (owner, log 3610), RV only, the documentary chain only | yes (18 of 312 at 0.9; 23 at 0.75) |
 | `Investment_Focus` | **ON** (`enforced:FACTSHEET_M1_IFOCUS_ENABLED`, 2026-12-06) | `IFOC_SRC_DIVERGENCE` | largest GICS share of a `Broad` fund above **0.9** (owner ruling, log 3610), RV only, through `EXC-IFOC-BROAD` | yes (30 of 1,187) |
 | `Class_Access_KID` (minimum) | **ON** (`enforced:FACTSHEET_M1_ACCESS_ENABLED`, 2026-12-06) | `ACC_SRC_DIVERGENCE` | relative gap of the minimum above **0.5** (owner, log 3613), same unit only | yes (8 of 257; the same 8 at any threshold below 0.8) |
-| `Geography` | built, switch OFF (`dormant:FACTSHEET_M1_GEO_ENABLED`, 2026-12-07) | `GEO_SRC_DIVERGENCE` | Emerging share / T_em of the nature group above **1.0** (T_em: equity 0.344, bonds 0.9816, mixed none = silent); non-emerging pairs only | yes (27 of 1,622) |
+| `Geography` | **ON** (`enforced:FACTSHEET_M1_GEO_ENABLED`, 2026-12-07, log 3659) | `GEO_SRC_DIVERGENCE` | Emerging share / T_em of the nature group above **1.0** (T_em: equity 0.344, bonds 0.9816, mixed none = silent); non-emerging pairs only | yes (27 of 1,622) |
 
 NORM-021 (`p1_factsheet_sync.kid_audit`): **retired** 2026-12-07 (owner ruling, log 3628). Criterion as ruled: every pair of a GOVERNED attribute has a per-fund M1 emitter: `currency` (FCY), `risk_level` (SRRI), `ogc` (OGC). `share_type` (Accumulation_Policy), `horizon` (Recommended_Holding_Period) and `mgmt_fee_le_kid_cost` (Management_Fee_Pct) are not selection attributes (P3 reads none, `shared/source_policy.py` governs none): measured on demand with `scripts/audit/p1/factsheet_fields_audit.py`, the same `fmdb_fields.kid_pairs` rule.
 
@@ -320,7 +322,8 @@ These numbers come from the STORED values. The emitter will judge the pass's re-
 
 ## Owner actions
 
-- **Pending:** Geography M1 ON at the calibrated thresholds (`FACTSHEET_M1_GEO_ENABLED`, about 27 INFO rows, never a value)? Rollback = the switch back to False.
+- Geography was ruled 2026-12-07 (log 3659): ON at the calibrated thresholds (about 27 INFO rows, never a value). Rollback = the switch back to False,
+  plus its status back to `dormant:` in the registry and the norm, in the same commit.
 - Sector_Focus was ruled 2026-12-06 (log 3610): ON at 0.9 (about 18 rows, most of them the biotech / medtech defect, fixed in 9d2b9ae; they converge once refreshed).
 - Fund_Nature (ON at 0.75, about 17 rows) and One_Off_Fees (ON, about 1 row) were ruled 2026-12-06 (log 3608; 0.75 corrects the 0.5 of log 3605).
 - Investment_Focus (ON at 0.9 under `EXC-IFOC-BROAD`, about 30 rows) and Class_Access_KID (ON at 0.5, 8 rows) were ordered 2026-12-06 (log 3613).

@@ -181,7 +181,7 @@ POLICIES: tuple = (
     SourcePolicy(
         attribute="Geography", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"), secondary_sources=("factsheet_db",),
         allowed_states=(DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD), source_column="geography_source",
-        m1_status="dormant:FACTSHEET_M1_GEO_ENABLED", m2_status="dormant:GEO_FACTSHEET_TIER_ENABLED",   # M1: FND-0484 slice 10; M2: FND-0442 Q2b (not viable, log 3643)
+        m1_status="enforced:FACTSHEET_M1_GEO_ENABLED", m2_status="dormant:GEO_FACTSHEET_TIER_ENABLED",   # M1: FND-0484 slice 10, ON (owner, log 3659); M2: FND-0442 Q2b (not viable, log 3643)
         divergence_code="GEO_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="1.0",   # em_share / T_em of the group (FACTSHEET_M1_GEO_T_EM_BY_GROUP)
         derived_attributes=("Investment_Universe", "Development_Status"),
         conflict_rule="KIID text, then name, then the KIID mandate phrase, then a single-region equity index; the factsheet fills only an unevidenced value "

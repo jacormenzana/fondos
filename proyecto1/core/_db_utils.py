@@ -52,8 +52,8 @@ except ModuleNotFoundError:
 # ninguna regla INTER actual las necesita); "Type" se renombra a
 # "Vehicle_Structure".
 _EFF_FIELDS_WHITELIST = frozenset({
-    # Geográficos / Universo
-    "Geography", "Investment_Universe", "Investment_Focus",
+    # Geográficos / Universo (Development_Status: FND-0484 slice 10, the Geography M1 reads the effective pair)
+    "Geography", "Investment_Universe", "Investment_Focus", "Development_Status",
     # Cobertura de divisa
     "Hedging_Policy", "Fund_Currency",
     # Sectorial / temático

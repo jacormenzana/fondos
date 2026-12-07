@@ -607,11 +607,11 @@ def geo(geography="Global", development="Global/Mixed", source="kiid", nature="R
                             edition=geo_ed() if edition is None else edition, params=GEO_PARAMS, t_em_by_group=t_em)
 
 
-def test_geo_ships_off_dormant_info_with_the_calibrated_thresholds():
-    assert cfg.FACTSHEET_M1_GEO_ENABLED is False
+def test_geo_is_on_enforced_info_with_the_calibrated_thresholds():
+    assert cfg.FACTSHEET_M1_GEO_ENABLED is True                                        # owner order, FND-0484 log 3659
     assert cfg.FACTSHEET_M1_GEO_T_EM_BY_GROUP == {"equity": 0.344, "bonds": 0.9816, "mixed": None}   # FND-0442 calibration, log 3642
     p = sp.policy("Geography")
-    assert p.m1_status == f"dormant:{m1.GEO_SWITCH}" and p.divergence_code == "GEO_SRC_DIVERGENCE" and p.divergence_level == "INFO"
+    assert p.m1_status == f"enforced:{m1.GEO_SWITCH}" and p.divergence_code == "GEO_SRC_DIVERGENCE" and p.divergence_level == "INFO"
     assert sp.materiality_threshold("Geography") == pytest.approx(1.0)
     assert not sp.m1_may_emit("Geography") and sp.m1_may_emit("Geography", {m1.GEO_SWITCH: True})
 
@@ -663,3 +663,13 @@ def test_geo_emits_only_with_its_switch():
     assert dv.emitted([out]) == ([], [])
     issues, logs = dv.emitted([out], {m1.GEO_SWITCH: True})
     assert [i[0] for i in issues] == ["GEO_SRC_DIVERGENCE"] and len(logs) == 1
+
+
+def test_every_effective_field_the_pipeline_reads_is_whitelisted():
+    """A literal eff.get("X", ...) in pipeline.py with X outside _EFF_FIELDS_WHITELIST raises KeyError for EVERY fund of the pass (the fund is not
+    published): the Geography M1 call site reads Development_Status, which the whitelist lacked until slice 10."""
+    import re
+    from core._db_utils import _EFF_FIELDS_WHITELIST
+    text = (Path(__file__).resolve().parents[1] / "core" / "pipeline.py").read_text(encoding="utf-8")
+    read = set(re.findall(r'\beff\.get\("([A-Za-z_]+)"', text))
+    assert "Development_Status" in read and read - _EFF_FIELDS_WHITELIST == set()
