@@ -9,7 +9,7 @@ One page, rewritten in place (working method, outcome packages). Specification: 
 | 0 — Q0 parser accuracy | **PASS** (below) |
 | 0 — vocabulary / country map, consumer re-test, exit-metric baseline | **done** (below) |
 | 1 — `shared/factsheet_evidence/` + Credit port | **done** (FND-0482 CLOSED 2026-12-06) |
-| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); waiting on the owner's blind inter-rater file; 2b next (below) |
+| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); 2b built OFF, opening check built; waiting on the owner's blind inter-rater file (then calibration, freeze) |
 
 ## Q0 — DB factsheet geography parser vs the PDF
 
@@ -86,10 +86,16 @@ In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-
   gave a value, before the INTER rules; `Geography_Source` 'factsheet'; off for the run with `[NORM-023]` until the CHECK DDL).
 - **Finding: one geography edition per fund.** All 2,751 funds hold exactly one edition (all downloaded 2026-12-01; next refresh due about 2026-12-31).
   With N = 2 the tier writes nothing before then: holdout B cannot reach the opening floor (n_changed >= 55) on written values until second editions exist.
-- **Owner decisions needed:** (1) the blind inter-rater file; (2) 2b judgement: judge holdout B on the tier's SHADOW result now (what it writes once a
-  second agreeing edition exists), or wait for the second editions (about 2026-12-31) and judge the written values; (3) PREREG section 6 "fewer than 15
-  regional cases: the larger of + 3 pp and the Wilson upper bound": the Wilson bound of what (the stage keeps such a group off until ruled); (4) confirm
-  the map choices above and the band.
+- **Owner rulings (logs 3625-3626, PREREG section 10 amended first, d6b14e3):** Q2b is judged on holdout B NOW on the tier's SHADOW result (what it writes
+  once a second agreeing edition exists; a fund changes when that differs from the stored pair); groups with fewer than 15 regional / emerging cases are
+  calibrated with threshold = highest false-positive share + max(3 pp, one-sided 95 % Wilson upper bound of 0 of n candidates), not switched off; the map
+  choices and the band 0.05 confirmed; the owner labels the 20 inter-rater rows himself; FND-0442 / FND-0484 stay RELATED.
+- **Built on the rulings:** 38f4563 `--stage calibrate` applies the Wilson margin; b43ba9f `--stage open` (after the freeze only): prints ONLY n_changed
+  per holdout (A: the 2a guard; B: the 2b tier's written or shadow result), tops up from the reserve in order below 55, writes `opened_<holdout>.csv` once;
+  holdout B refused while no threshold is calibrated; `--stage measure` judges holdout B on the tier's outcome and reports gate 1.
+- **Waiting on:** the owner's `interrater_owner.csv` (0 of 20 labelled on 2026-12-07). Then: `--stage kappa` (>= 0.8) -> `--stage calibrate` -> the
+  proposal here -> thresholds into `shared/config.py` in a commit citing this record -> freeze commit (`GEO-KIID-GLOBAL-FROZEN`) -> `--stage open` per
+  holdout -> label -> gates (PREREG section 7) -> replay CSVs -> STOP at the `Geography_Source` 'factsheet' CHECK DDL.
 
 ## Cost log
 
