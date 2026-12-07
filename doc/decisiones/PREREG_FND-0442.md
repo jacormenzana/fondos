@@ -161,3 +161,8 @@ A failure keeps that switch OFF; the other can still ship.
   - The freeze covers 2a alone. Sections 7 and 9 apply to 2a only: holdout A and its G1 subset are judged; the replay writes
     `diff_step2a_only.csv` only; the `Geography_Source` CHECK DDL (`factsheet` value) is no longer needed.
   - The Emerging-share signal (equity T_em 0.344) is not written. It remains an input to FND-0484's Geography M1, as an INFO divergence only.
+- 2026-12-07, after the freeze (3b8eac5), before holdout A was opened: `--stage open --set holdout_a` printed n_changed 44 over holdout 125 + reserve
+  100 (floor 55) and refused (log 3644; no per-fund outcome shown). Owner ruling (log 3645): **2a is judged at n 44.** For holdout A the section 4
+  floor becomes every changed fund of the holdout plus its whole reserve: 44 at the frozen code, pinned in the tool, so a different count still
+  refuses. No new draw. Section 7 is unchanged: gate 2 tolerates one wrong source at n 44 (Wilson lower bound 0.904); the G1 subset is still
+  judged on its own.
