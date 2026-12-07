@@ -9,7 +9,7 @@ One page, rewritten in place (working method, outcome packages). Specification: 
 | 0 — Q0 parser accuracy | **PASS** (below) |
 | 0 — vocabulary / country map, consumer re-test, exit-metric baseline | **done** (below) |
 | 1 — `shared/factsheet_evidence/` + Credit port | **done** (FND-0482 CLOSED 2026-12-06) |
-| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); 2b built OFF; inter-rater passed (run 3); calibrated: no T_region in any group; **2b not viable (owner, log 3643), OFF for good; 2a frozen**; next: holdout A |
+| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); 2b built OFF; inter-rater passed (run 3); calibrated: no T_region in any group; **2b not viable (owner, log 3643), OFF for good; 2a frozen; holdout A: gate 1 PASS, gate 2 FAIL (33 of 44, Wilson lower 0.630) → 2a stays OFF (PREREG section 7)**; no switch ships; next: owner decision on the package |
 
 ## Q0 — DB factsheet geography parser vs the PDF
 
@@ -122,10 +122,30 @@ In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-
   CHECK DDL is no longer needed. The Emerging-share signal is not written; it remains an input to FND-0484's Geography M1 (INFO only).
 - **2a frozen (`GEO-KIID-GLOBAL-FROZEN`, 2026-12-07)** on the code of 3bbd011; blobs: `proyecto1/core/classify_utils.py` 223df41a,
   `scripts/audit/p1/geo_kiid_global.py` d128d4c6, `shared/config.py` 589f6da2 (`GEO_KIID_BENCHMARK_GUARD_ENABLED = False`). Last full receipt on
-  that classifier code: 146d050 PASS (9,398 passed). Next: `--stage open --set holdout_a` (n_changed only), label, gates (PREREG section 7).
+  that classifier code: 146d050 PASS (9,398 passed).
+- **Holdout A opened** at the floor ruled by the owner (log 3645, PREREG section 10, 8599588 / 366bceb): n_changed 44 over holdout 125 + reserve 77;
+  `opened_holdout_a.csv` 202 funds (386e507). **Labelled blind before measuring** (`labels_holdout_a.csv`, 049c3d6, sha256 2ee2b40a…): objective
+  section + every investing sentence, blind to the factsheet and to which funds changed; 189 global, 7 emerging, 6 not_stated, 0 named region.
+- **Gates on holdout A (`--stage measure --set holdout_a`, 2026-12-07; changed sources all in G1):**
+
+  | Gate | Result |
+  |---|---|
+  | 1 — wrong named regions / Emerging | 0 → **PASS** |
+  | 2 — changed-source precision (G1 = all) | 33 of 44 right; one-sided Wilson lower **0.630**, exact lower 0.620 (gate 0.90) → **FAIL** |
+  | 3 — values that stay `kiid` (reported) | 157 of 158 right (G1 68/68, G2 51/51, G3 38/39); unchanged by the switch |
+
+  Transitions: kiid→name 34, kiid→default 7, kiid→mandate 3. The 11 wrong, by cause (aggregate; the ISINs are not printed for this set):
+  - 5 kiid→default on a KIID that states a worldwide mandate: the guard discards real evidence (value stays Global, source falls to "no evidence");
+  - 3 kiid→name on a KIID that states no geography: the name is not evidence the document gives;
+  - 3 on Emerging-mandate funds stored `Global/Mixed` (2 →name, 1 →mandate): the value is wrong before and after the switch (a pre-existing
+    `Development_Status` defect, not caused by 2a). Without them: 33 of 41, still far below the gate.
+
+  **Verdict: 2a stays OFF (PREREG section 7: a failure keeps that switch OFF).** With 2b not viable, Phase 2 ships no switch; the replay
+  (`diff_step2a_only.csv`) and the live pass have no approved combination to cover. The exit metric is not met.
 
 ## Cost log
 
 | Phase | Documents read | Sessions | Defects found |
 |---|---|---|---|
 | 0 | 30 factsheet PDFs | 1 (shared with FND-0481) | 0 parser defects; 3 design inputs (ISO codes, `Namibia` = NA, domicile guard) |
+| 2 (holdout A) | 202 KIIDs (objective + investing sentences) | — | 2a: 11 of 44 changed sources wrong; 3 Emerging-mandate funds stored `Global/Mixed`; 28 of 59 FND-0441 `not_stated` labels wrong |
