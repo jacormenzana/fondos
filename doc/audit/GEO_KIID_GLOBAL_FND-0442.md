@@ -9,7 +9,7 @@ One page, rewritten in place (working method, outcome packages). Specification: 
 | 0 — Q0 parser accuracy | **PASS** (below) |
 | 0 — vocabulary / country map, consumer re-test, exit-metric baseline | **done** (below) |
 | 1 — `shared/factsheet_evidence/` + Credit port | **done** (FND-0482 CLOSED 2026-12-06) |
-| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); 2b built OFF; inter-rater passed (run 3); calibrated: **no T_region in any group, so 2b is off everywhere**; owner decision on 2b before the freeze |
+| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); 2b built OFF; inter-rater passed (run 3); calibrated: no T_region in any group; **2b not viable (owner, log 3643), OFF for good; 2a frozen**; next: holdout A |
 
 ## Q0 — DB factsheet geography parser vs the PDF
 
@@ -117,9 +117,12 @@ In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-
   cases: funds whose KIID states a GLOBAL mandate routinely hold 92-100 % in one region (LU1679113404 "invierte a escala global": 100 % North
   America; LU1041599405 "mercados desarrollados y emergentes": 96 % North America), so a factsheet breakdown cannot separate a regional mandate from
   a concentrated global one at zero false positives. Only the Emerging share separates (equity: every emerging fund recalled at 0.344).
-- **Owner decision needed before the freeze:** (a) record 2b as not viable (switch OFF for good) and freeze 2a alone; or (b) amend the PREREG before
-  any holdout to an Emerging-only tier (writes Emergentes where the EM share reaches T_em, never a region, never a factsheet-sourced Global),
-  then freeze both.
+- **Owner ruling (log 3643): Q2b is not viable** (PREREG section 10, fc84682). `GEO_FACTSHEET_TIER_ENABLED` stays OFF for good, no threshold is
+  written; holdout B and reserve B stay sealed and unread for good (3bbd011: the tool refuses them after the freeze too); the `Geography_Source`
+  CHECK DDL is no longer needed. The Emerging-share signal is not written; it remains an input to FND-0484's Geography M1 (INFO only).
+- **2a frozen (`GEO-KIID-GLOBAL-FROZEN`, 2026-12-07)** on the code of 3bbd011; blobs: `proyecto1/core/classify_utils.py` 223df41a,
+  `scripts/audit/p1/geo_kiid_global.py` d128d4c6, `shared/config.py` 589f6da2 (`GEO_KIID_BENCHMARK_GUARD_ENABLED = False`). Last full receipt on
+  that classifier code: 146d050 PASS (9,398 passed). Next: `--stage open --set holdout_a` (n_changed only), label, gates (PREREG section 7).
 
 ## Cost log
 
