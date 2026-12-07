@@ -12,6 +12,9 @@ document text) under doc/audit/geo_kiid_global/.
   --stage kappa               the blind inter-rater check (PREREG section 5): Cohen's kappa of the owner's interrater_owner.csv against labels_dev.csv on the
                               same rows (category = label, or region:<region>); refuses while a row of the owner's file is unlabelled; lists the disagreements.
                               Gate: kappa >= 0.8 before any calibration.
+  --stage calibrate           T_region / T_em per nature group for the 2b factsheet tier (PREREG section 6: zero false positives + 3 pp; a group with fewer
+                              than 15 regional / emerging cases keeps the tier off) on the FND-0441 labelled sets + dev, the latest usable edition of each;
+                              refused until --stage kappa passes. Prints a proposal; writes nothing.
 
 Populations (current universe, KIID status not WRONG_DOC, none of the excluded ISINs):
   G1 / G2 / G3 = Geography 'Global' sourced 'kiid' whose KIID extractor (classify_utils.geography_kiid_trace, the switch OFF) returns Global through the objective
@@ -47,7 +50,7 @@ SIZES = {"holdout_a": 125, "reserve_a": 100, "holdout_b": 80, "reserve_b": 100, 
 MIN_PER_GROUP_A = 20
 EDITION_MAX_AGE_DAYS = 120
 DOMICILES = frozenset({"Ireland", "Luxembourg"})
-NATURE_GROUP = {"Renta Variable": "equity", "Mixtos": "mixed", "Renta Fija Flexible": "bonds", "Renta Fija Corto Plazo": "bonds"}
+from shared.geo_breakdown import NATURE_GROUP                                 # noqa: E402  -- one map for the draw strata and the tier
 _ISIN = re.compile(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b")
 _FIELDS = {"holdout_a": ("isin", "group", "nature_group", "language"), "reserve_a": ("isin", "group", "nature_group", "language"),
            "holdout_b": ("isin", "nature_group", "language"), "reserve_b": ("isin", "nature_group", "language"), "dev": ("isin", "group", "nature_group", "language")}
@@ -328,9 +331,95 @@ def stage_kappa() -> int:
     return 0 if kappa >= KAPPA_GATE else 1
 
 
+CALIBRATION_MARGIN = 0.03          # PREREG section 6: + 3 pp above the highest share among the cases where a label would be a false positive
+MIN_CALIBRATION_CASES = 15         # PREREG section 6: a group with fewer regional (emerging) cases keeps the tier off until the owner rules otherwise
+GROUND_TRUTH = ROOT / "doc" / "audit" / "geo_ground_truth"
+CALIBRATION_LABELS = (GROUND_TRUTH / "labels_dev.csv", GROUND_TRUTH / "labels_holdout.csv", GROUND_TRUTH / "labels_kiidonly.csv", OUT / "labels_dev.csv")
+
+
+def calibration_edition(editions, usable):
+    """The edition a labelled fund is calibrated on: the latest usable one of its latest editions (None when none is usable). Pure."""
+    for e in sorted(editions or (), key=lambda e: e["as_of"], reverse=True):
+        if usable(e):
+            return e
+    return None
+
+
+def _threshold(fp_shares, n_cases: int, margin: float, min_cases: int) -> tuple:
+    """(threshold or None, note). Zero false positives: the highest share among the false-positive candidates + margin; None when the cases are too few
+    or the threshold would exceed 100 %."""
+    if n_cases < min_cases:
+        return None, f"{n_cases} cases < {min_cases}: tier off for the group (owner ruling needed on the Wilson clause)"
+    t = (max(fp_shares) if fp_shares else 0.0) + margin
+    if t > 1.0:
+        return None, f"no threshold: a false-positive candidate reaches {max(fp_shares):.0%}"
+    return round(t, 4), f"max false-positive share {max(fp_shares) if fp_shares else 0.0:.1%} + {margin:.0%}"
+
+
+def calibrate_thresholds(cases, *, writable_regions, margin: float = CALIBRATION_MARGIN, min_cases: int = MIN_CALIBRATION_CASES) -> dict:
+    """PREREG section 6 calibration per nature group. cases: dicts with group, label, region, and the calibration edition's top_region, top_share,
+    em_share, mapped_share. T_region: zero false positives among the cases a region label would make wrong (any case whose labelled region is not the
+    edition's top region: global, emerging, not stated, another region) + margin; T_em: among the cases labelled global, not stated or a writable
+    (developed) region. Only cases at or above the mapped-share floor are judged by the rules, so the caller passes those. Returns {group: {...}}. Pure."""
+    out = {}
+    for g in sorted({c["group"] for c in cases}):
+        part = [c for c in cases if c["group"] == g]
+        regional = [c for c in part if c["label"] == "region" and c["region"] in writable_regions]
+        hits = [c for c in regional if c["top_region"] == c["region"]]
+        fp_region = [c["top_share"] for c in part if not (c["label"] == "region" and c["region"] == c["top_region"])]
+        emerging = [c for c in part if c["label"] == "emerging"]
+        fp_em = [c["em_share"] for c in part if c["label"] in ("global", "not_stated") or (c["label"] == "region" and c["region"] in writable_regions)]
+        t_region, note_r = _threshold(fp_region, len(regional), margin, min_cases)
+        t_em, note_e = _threshold(fp_em, len(emerging), margin, min_cases)
+        out[g] = {"n": len(part), "n_regional": len(regional), "n_emerging": len(emerging), "t_region": t_region, "t_em": t_em,
+                  "region_recall": sum(1 for c in hits if t_region is not None and c["top_share"] >= t_region),
+                  "em_recall": sum(1 for c in emerging if t_em is not None and c["em_share"] >= t_em), "note_region": note_r, "note_em": note_e}
+    return out
+
+
+def stage_calibrate() -> int:
+    if stage_kappa() != 0:
+        print("[REFUSED] calibration needs the blind inter-rater check to pass first (PREREG section 5)")
+        return 2
+    import shared.config  # noqa: F401  loads .env
+    from shared import geo_breakdown as gb
+    from shared.db import get_connection
+    from proyecto1.core import classify_utils as cu
+    labels = {}
+    for path in CALIBRATION_LABELS:
+        with open(path, encoding="utf-8") as fh:
+            labels.update({r["isin"]: r for r in csv.DictReader(fh, delimiter=";")})
+    params = gb.factsheet_params(date.today())
+    conn = get_connection()
+    try:
+        natures = dict(conn.execute("SELECT isin, fund_nature FROM silver.fund_master WHERE isin = ANY(%s)", (list(labels),)).fetchall())
+        editions = gb.load_editions(conn, list(labels), n=params["min_editions"], sum_max=shared.config.GEO_FACTSHEET_SUM_MAX_PCT)
+        conn.rollback()
+    finally:
+        conn.close()
+    cases, skipped = [], Counter()
+    for isin, lab in labels.items():
+        group = NATURE_GROUP.get(natures.get(isin))
+        e = calibration_edition(editions.get(isin), lambda x: cu._geo_usable(x, params))
+        if group is None or e is None:
+            skipped["no group" if group is None else "no usable edition"] += 1
+            continue
+        if e["mapped_share"] < params["min_mapped_share"]:
+            skipped["mapped share below the floor"] += 1
+            continue
+        cases.append({"isin": isin, "group": group, "label": lab["label"], "region": lab.get("region") or "", "top_region": e["top_region"],
+                      "top_share": e["top_share"], "em_share": e["em_share"], "mapped_share": e["mapped_share"]})
+    print(f"[CALIBRATE] {len(labels)} labelled funds, {len(cases)} judged; skipped {dict(skipped)}")
+    for g, r in calibrate_thresholds(cases, writable_regions=params["writable_regions"]).items():
+        print(f"[CALIBRATE {g}] n {r['n']} | T_region {r['t_region']} ({r['note_region']}; regional {r['n_regional']}, recall {r['region_recall']}) | "
+              f"T_em {r['t_em']} ({r['note_em']}; emerging {r['n_emerging']}, recall {r['em_recall']})")
+    print("[CALIBRATE] a proposal for the decision record; shared/config.py changes only in a commit that cites it")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--stage", choices=["sample", "read", "measure", "kappa"], required=True)
+    ap.add_argument("--stage", choices=["sample", "read", "measure", "kappa", "calibrate"], required=True)
     ap.add_argument("--set", dest="name", choices=list(_FIELDS), default="dev")
     ap.add_argument("--batch", type=int, default=0)
     ap.add_argument("--size", type=int, default=20)
@@ -343,6 +432,8 @@ def main(argv=None) -> int:
             return stage_measure(args.name)
         if args.stage == "kappa":
             return stage_kappa()
+        if args.stage == "calibrate":
+            return stage_calibrate()
         return stage_read(args.name, args.batch, args.size, args.width)
     except PermissionError as exc:
         print(f"[REFUSED] {exc}")

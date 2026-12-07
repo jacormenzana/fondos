@@ -178,3 +178,35 @@ def test_cohen_kappa_and_label_categories():
     assert K.cohen_kappa([("a", "b"), ("b", "a")])[0] < 0 and K.KAPPA_GATE == 0.8
     with pytest.raises(ValueError):
         K.cohen_kappa([])
+
+
+# --- 2b calibration (PREREG section 6) -------------------------------------------------------------------------------------------------------------
+
+def _case(group, label, region="", top_region="Europe", top_share=0.5, em_share=0.0):
+    return {"isin": f"X{label}{top_share}{em_share}", "group": group, "label": label, "region": region, "top_region": top_region, "top_share": top_share,
+            "em_share": em_share, "mapped_share": 0.9}
+
+
+def test_calibration_is_zero_false_positives_plus_three_points():
+    cases = ([_case("equity", "region", "Europe", "Europe", 0.90 + i / 1000) for i in range(15)]
+             + [_case("equity", "global", top_region="North America", top_share=0.62, em_share=0.10),
+                _case("equity", "not_stated", top_region="Europe", top_share=0.70),
+                _case("equity", "region", "North America", "Europe", 0.75)]                       # a wrong region would be written: a candidate too
+             + [_case("equity", "emerging", top_region="China", top_share=0.30, em_share=0.80 + i / 100) for i in range(15)])
+    r = K.calibrate_thresholds(cases, writable_regions=("Europe", "North America", "Japan"))["equity"]
+    assert r["t_region"] == 0.78 and r["n_regional"] == 16 and r["region_recall"] == 15            # 0.75 + 0.03
+    assert r["t_em"] == 0.13 and r["n_emerging"] == 15 and r["em_recall"] == 15                    # 0.10 + 0.03
+
+
+def test_too_few_cases_keep_the_tier_off_and_no_threshold_above_one():
+    r = K.calibrate_thresholds([_case("bonds", "region", "Europe", "Europe", 0.95)], writable_regions=("Europe",))["bonds"]
+    assert r["t_region"] is None and "tier off" in r["note_region"] and r["t_em"] is None
+    full = [_case("mixed", "region", "Europe", "Europe", 0.99) for _ in range(15)] + [_case("mixed", "not_stated", top_share=0.99)]
+    assert K.calibrate_thresholds(full, writable_regions=("Europe",))["mixed"]["t_region"] is None
+
+
+def test_the_calibration_edition_is_the_latest_usable():
+    from datetime import date as d
+    eds = [{"as_of": d(2026, 11, 30), "ok": False}, {"as_of": d(2026, 10, 31), "ok": True}, {"as_of": d(2026, 9, 30), "ok": True}]
+    assert K.calibration_edition(eds, lambda e: e["ok"])["as_of"] == d(2026, 10, 31)
+    assert K.calibration_edition([], lambda e: True) is None and K.calibration_edition(None, lambda e: True) is None
