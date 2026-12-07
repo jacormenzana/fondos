@@ -300,7 +300,8 @@ decisión del propietario (§6).
 Una lectura nueva sin ninguna de las dos hace fallar el test, igual que una exención que la selección ya no lee. El M1 de la selección se despliega en
 FND-0484, tras cerrar FND-0442, por impacto en la selección: trío FX (`Fund_Currency`, `Hedging_Policy`, `Asset_Currency`) → `Credit_Quality` →
 `Fund_Nature` → `SRRI`, gastos y comisiones. Todas las filas son `INFO` y se emiten solo con su umbral de materialidad calibrado empíricamente. NORM-021 (el
-recuento agregado KIID frente a ficha de `p1_factsheet_sync`) migra allí a filas de divergencia `INFO` por fondo.
+recuento agregado KIID frente a ficha de `p1_factsheet_sync`) está retirado (propietario, 2026-12-07): los pares de atributos gobernados tienen filas de
+divergencia `INFO` por fondo; los no gobernados (tipo de participación, horizonte, comisión pura) se miden a demanda con `scripts/audit/p1/factsheet_fields_audit.py`.
 
 **Qué comprueba el test** (`tests/test_source_policy.py`):
 - el escáner: todo uso de una fuente no KIID en `proyecto1/` y `shared/` está declarado. Incluye las constantes SQL de módulo y los llamantes de un

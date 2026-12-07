@@ -19,7 +19,7 @@ Rules learned in Phase A:
     other code keeps only its raw label.
 Owner decisions (2026-12-03): the management fee is new data (P1's Management_Fee_Pct is the KID's ongoing-cost row); beta, alpha, TE and IR
 are new data; Sharpe and maximum drawdown are stored, never audited against P2. Nothing here writes fund_master.
-Audit pairs (kid_pairs, one rule for the sync's NORM-021 line and for scripts/audit/p1/factsheet_fields_audit.py): currency, share type,
+Audit pairs (kid_pairs, the rule of scripts/audit/p1/factsheet_fields_audit.py; the sync's NORM-021 line is retired, FND-0484): currency, share type,
 horizon, OGC and risk level against the KIID values in fund_master, and the pure fee against the KID's cost row; volatility against P2 is
 judged by the audit script only (P1 never reads P2).
 """

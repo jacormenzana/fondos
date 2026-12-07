@@ -463,7 +463,7 @@ Decisión: `doc/analisis/P1/ANALISIS_CAMPOS_FICHA_DB.md`. Las tres tablas las es
 documento y detrás del mismo canario (se retienen juntas), desde el texto guardado (`proyecto1/harvest/fmdb_fields.py`). Clave del documento `(isin, distributor, as_of)` =
 la de su fila en `silver.fund_distributor_terms` (FK, `ON DELETE CASCADE`). Migración: `scripts/mig/fondos/migrate_factsheet_fields.py` (dry run por defecto); hasta
 que exista, la sincronización escribe solo las condiciones (`NORM-020`); `--reparse-stored` la llena en segundos. Lectura BI: `superset_ro` sí. **Datos de la ficha,
-nunca escritos en `fund_master`**: lo que el KIID ya da es solo par de auditoría (`NORM-021`, `scripts/audit/p1/factsheet_fields_audit.py`). NULL = no impreso o no leído;
+nunca escritos en `fund_master`**: lo que el KIID ya da es solo par de auditoría (M1 por fondo de `proyecto1/core/source_m1.py` y `scripts/audit/p1/factsheet_fields_audit.py`; `NORM-021` retirado). NULL = no impreso o no leído;
 un parseo vacío no escribe nada.
 
 ### `silver.fund_factsheet_profile` — cabecera, comisiones, patrimonio y estadísticas a 3 años (una fila por documento)

@@ -27,7 +27,7 @@ One page, rewritten in place. Contract: `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`
 | `Class_Access_KID` (minimum) | **ON** (`enforced:FACTSHEET_M1_ACCESS_ENABLED`, 2026-12-06) | `ACC_SRC_DIVERGENCE` | relative gap of the minimum above **0.5** (owner, log 3613), same unit only | yes (8 of 257; the same 8 at any threshold below 0.8) |
 | `Geography` | planned:FND-0484 (moved from FND-0482 when that ticket closed, 2026-12-06) | `GEO_SRC_DIVERGENCE` | planned | sessions 2 and 3, after the FND-0442 calibration of its tier |
 
-NORM-021 (`p1_factsheet_sync.kid_audit`): still live. It is retired when every pair it counts has a per-fund M1 emitter. `currency` is done; `risk_level`, `ogc`, `mgmt_fee_le_kid_cost`, `share_type` and `horizon` are not.
+NORM-021 (`p1_factsheet_sync.kid_audit`): **retired** 2026-12-07 (owner ruling, log 3628). Criterion as ruled: every pair of a GOVERNED attribute has a per-fund M1 emitter: `currency` (FCY), `risk_level` (SRRI), `ogc` (OGC). `share_type` (Accumulation_Policy), `horizon` (Recommended_Holding_Period) and `mgmt_fee_le_kid_cost` (Management_Fee_Pct) are not selection attributes (P3 reads none, `shared/source_policy.py` governs none): measured on demand with `scripts/audit/p1/factsheet_fields_audit.py`, the same `fmdb_fields.kid_pairs` rule.
 
 ## How M1 judges (applies to every slice)
 

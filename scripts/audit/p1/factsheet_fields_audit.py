@@ -8,7 +8,9 @@ factsheet_fields_audit.py -- FND-0476: the stored DB factsheet fields against th
 
 Pairs (owner decisions 2026-12-03; decision record doc/analisis/P1/ANALISIS_CAMPOS_FICHA_DB.md):
   - against the KIID values of silver.fund_master: currency, share type, horizon, OGC, risk level, and the pure management fee against the KID's
-    ongoing-cost row (proyecto1/harvest/fmdb_fields.kid_pairs: the same rule as the sync's NORM-021 line);
+    ongoing-cost row (proyecto1/harvest/fmdb_fields.kid_pairs). The sync's aggregate NORM-021 line is retired (FND-0484, owner 2026-12-07): currency,
+    risk level and OGC are judged per fund by the P1 pass's M1 checks (FCY / SRRI / OGC_SRC_DIVERGENCE); share type, horizon and the pure fee are not
+    selection attributes and are measured here, on demand;
   - against P2: the 3-year volatility only (gold.fund_metrics vol_ann, horizon rolling_3y, latest calculation_date), within VOL_TOL_PP. The
     end dates and the method differ (Phase A: 73.4% within 2 pp, median gap 1.1 pp): a gap is a lead to read, never a defect by itself.
     Sharpe and drawdown are never compared (decision 3).

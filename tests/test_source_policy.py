@@ -31,7 +31,7 @@ SCAN_EXCLUDE = frozenset({"shared/source_policy.py"})   # the registry holds the
 # and metric catalogues. Each entry: 'path::unit' -> (kind, reason). `<module>` = module-level statements. A loader here (its return value carries
 # secondary-source data) is listed in INGESTION_LOADERS so that its callers are scanned too.
 INGESTION_ALLOWLIST: dict = {
-    # the DB factsheet harvest (FND-0475 / FND-0476): download, parse, store; NORM-021 compares with the KIID and never corrects
+    # the DB factsheet harvest (FND-0475 / FND-0476): download, parse, store; never corrects (the KIID comparison is the M1 of source_m1)
     "proyecto1/harvest/p1_factsheet_sync.py::<module>": ("ingestion", "table names of the factsheet store"),
     "proyecto1/harvest/p1_factsheet_sync.py::load_sources": ("ingestion", "reads control.factsheet_sources to plan downloads"),
     "proyecto1/harvest/p1_factsheet_sync.py::load_text_index": ("ingestion", "SHA index of stored texts"),

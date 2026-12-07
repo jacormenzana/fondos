@@ -4,7 +4,7 @@
 (shared/factsheet_evidence; norm doc/reglas/NORMAS_FUENTES_EVIDENCIA.md sections 1, 4, 8). M1 never writes an attribute: it emits INFO divergence rows.
 
 Slice 1, the FX trio (owner order: Fund_Currency, Hedging_Policy, Asset_Currency), behind FACTSHEET_M1_FX_ENABLED (ships OFF):
-  * Fund_Currency  vs the profile's class currency (`currency`), exact. It replaces the sync's aggregate NORM-021 count for this pair with per-fund rows.
+  * Fund_Currency  vs the profile's class currency (`currency`), exact. It replaced the sync's aggregate NORM-021 count for this pair (retired 2026-12-07).
   * Hedging_Policy vs the hedge marker of the class's OWN rows in the factsheet's class table (classify_utils.factsheet_hedge_marker). Only a marker
     that is present is evidence: 'HEDGED' against a primary 'Unhedged' diverges; a missing or ambiguous marker abstains (a class name often omits the
     H, so absence is not evidence of an unhedged class -- the same reading as EXC-HDG-KEEP, which stays untouched).

@@ -161,7 +161,7 @@ _FEE_LOADERS = (f"{_SM1}::load_fee_context", f"{_PL}::_fee_m1_context")
 _NAT_LOADERS = (f"{_SM1}::load_nature_context", f"{_PL}::_nature_m1_context")
 _OGC_LOADERS = (f"{_SM1}::load_ogc_context", f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_ogc_m1_context")
 _M1 = "planned:FND-0484"     # the selection cross-checks against the DB factsheet (FND-0484, after FND-0442), in the owner's order: FX trio, Credit_Quality,
-                             # Fund_Nature, then SRRI and costs; NORM-021 (the sync's aggregate KIID-vs-factsheet count) migrates to per-fund INFO rows there
+                             # Fund_Nature, then SRRI and costs; NORM-021 (the sync's aggregate KIID-vs-factsheet count) retired for per-fund INFO rows (2026-12-07)
 
 POLICIES: tuple = (
     SourcePolicy(
@@ -238,7 +238,7 @@ POLICIES: tuple = (
         attribute="Fund_Currency", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
         allowed_states=(), source_column=None, m1_status=_M1FX, m2_status="forbidden",
         divergence_code="FCY_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="exact", derived_attributes=(),
-        conflict_rule="KIID text, then the name's currency word; M1 vs factsheet profile.currency, exact (per-fund rows that replace NORM-021's count)",
+        conflict_rule="KIID text, then the name's currency word; M1 vs factsheet profile.currency, exact (per-fund rows; NORM-021's count retired)",
         code_sources=(f"{_KP}::resolve_fund_currency", f"{_SM1}::fx_judgements"),
         feeders=_FX_LOADERS + (f"{_PL}::_fx_m1_issues", f"{_PL}::run_block"), loaders=_FX_LOADERS,
         controls=("config:FACTSHEET_M1_FX_ENABLED",), columns=("fund_currency",)),
