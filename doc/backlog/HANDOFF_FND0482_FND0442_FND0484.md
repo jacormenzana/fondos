@@ -1,7 +1,7 @@
-# Handoff: FND-0442 Phase 2 (Geography pilot) built and ruled, waiting on the owner's inter-rater labels; FND-0484 close-out (NORM-021, then Geography M1)
+# Handoff: FND-0442 Phase 2 (Geography pilot) built and ruled, waiting on the owner's inter-rater labels; FND-0484 close-out (NORM-021 retired; Geography M1 left)
 
 One page, rewritten in place. Last rewritten 2026-12-07 after the owner's rulings (logs 3625-3626, PREREG amended d6b14e3) and the tooling built on them
-(38f4563 Wilson margin, b43ba9f opening check); 2b still OFF and uncalibrated.
+(38f4563 Wilson margin, b43ba9f opening check); 2b still OFF and uncalibrated. FND-0484 S1 done: NORM-021 retired (owner ruling log 3628, b315e83).
 
 The owner's directives of 2026-12-06 stand (FND-0484 log 3576):
 - the interleaved sequence;
@@ -17,7 +17,7 @@ Continue FND-0442 Phase 2 (2a amended, 2b built, owner rulings in; kappa pending
 
 START
 - Preflight: python scripts/gov/repo/preflight_check.py --mine <files>. .claude/settings.local.json and SKILL.md belong to another session: never touch them.
-- Verify the last receipt: python scripts/gov/delivery/delivery_attest.py --verify <full sha of this handoff's commit> (it covers d6b14e3, 38f4563, b43ba9f; 946aa5e PASSED, 9,393).
+- Verify the last receipt: python scripts/gov/delivery/delivery_attest.py --verify <full sha of this handoff's commit> (it covers d6b14e3, 38f4563, b43ba9f, b315e83; 946aa5e PASSED, 9,393).
   - A FAIL: re-run only the failing file, fix, commit; never one receipt per commit.
   - Receipts run in a detached clone of the commit: editing the working tree while one runs is safe.
   - A stale out/audit/delivery_attest.lock whose PID is dead blocks receipts for 4 h (FND-0485). Check the PID before removing it.
@@ -26,12 +26,13 @@ START
 - If the owner has filled doc/audit/geo_kiid_global/interrater_owner.csv: python scripts/audit/p1/geo_kiid_global.py --stage kappa (RC 0 = >= 0.8; RC 1 = stop,
   revisit the rules; RC 2 = not filled yet). No calibration and no holdout before it passes.
 - Kappa passed: python scripts/audit/p1/geo_kiid_global.py --stage calibrate prints the T_region / T_em proposal (write it to the record; config
-  changes only in a commit that cites it). While S2 waits: S1 (NORM-021) on FND-0484.
+  changes only in a commit that cites it). Nothing else is open while S2 waits: FND-0484's last item (Geography M1) needs S2's calibrated tier.
 
 STATE (verified 2026-12-07; re-verify)
 - FND-0484 (IN_PROGRESS; 2 of 3 sessions spent): 10 of 12 policies built, all ON by owner order: FX trio (FCY, HDG; ACY silent, uncalibrated),
   CQ, SRRI 2+ steps, OGC 0.10, NAT 0.75, FEE any excess, SECT 0.9, IFOC 0.9 (EXC-IFOC-BROAD), ACC 0.5 (logs 3586, 3593, 3604, 3608, 3610, 3613).
-  - Left for the exit metric: the Geography M1 (GEO_SRC_DIVERGENCE, after FND-0442's tier) and the NORM-021 retirement.
+  - Left for the exit metric: the Geography M1 (GEO_SRC_DIVERGENCE, after FND-0442's tier). NORM-021 RETIRED (owner ruling log 3628, b315e83): governed pairs
+    have per-fund M1 rows; share type, horizon, pure fee (not selection attributes) on demand via scripts/audit/p1/factsheet_fields_audit.py.
   - Theme fix 9d2b9ae: 18 biotech / medtech funds refreshed (log 3611); Sector_Focus 0 rows at 0.9 since.
   - Divergence history = ingestion_log, step SOURCE_M1, key=value record (divergence.parse_record). No DDL.
   - After the next P1 pass: INFO rows per code against the record's calibrated counts (about 54 OGC, 17 NAT, 1 FEE, 0 SECT, 30 IFOC, 8 ACC, 29 FX/CQ/SRRI).
@@ -64,9 +65,8 @@ S2 (Refs: FND-0442):
    - freeze: one commit whose message carries GEO-KIID-GLOBAL-FROZEN; then --stage open per holdout (n_changed >= 55, reserve top-up in order), --stage
      read and label the opened lists (labels_holdout_a.csv / labels_holdout_b.csv), --stage measure, the gates of PREREG section 7 per switch; replay CSVs out/audit/fnd0442_geo/diff_step2a_only.csv, diff_step2a_2b.csv;
    - STOP at the geography_source 'factsheet' CHECK DDL: a [CARGA MANUAL] one-off for the owner, then his order for the live pass and the P2 macro refit.
-S1 (Refs: FND-0484) in parallel when S2 waits on the owner: retire NORM-021 (p1_factsheet_sync.kid_audit) once every pair it counts has a per-fund
-   emitter (risk_level, ogc, entry fee and the KID minimum do; check mgmt_fee_le_kid_cost, share_type, horizon); then S3, the Geography M1, on the S2
-   tier's editions.
+S1 (Refs: FND-0484): DONE (b315e83, NORM-021 retired by owner ruling, log 3628). Then S3, the Geography M1 (GEO_SRC_DIVERGENCE), on the S2
+   tier's editions once calibrated.
 
 STANDING ORDERS
 - FONDOS_ACTOR=agent:claude-opus-5-5 (load .env with shared.config.load_env_file in a script); shared.backlog_client only.
