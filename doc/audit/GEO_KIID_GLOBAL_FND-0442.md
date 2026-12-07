@@ -2,14 +2,15 @@
 
 One page, rewritten in place (working method, outcome packages). Specification: `doc/decisiones/PREREG_FND-0442.md` (never edited for results).
 
-## State (2026-12-06)
+## State (2026-12-07: CLOSED, part (3) REJECTED)
 
 | Phase | State |
 |---|---|
 | 0 — Q0 parser accuracy | **PASS** (below) |
 | 0 — vocabulary / country map, consumer re-test, exit-metric baseline | **done** (below) |
 | 1 — `shared/factsheet_evidence/` + Credit port | **done** (FND-0482 CLOSED 2026-12-06) |
-| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); 2b built OFF; inter-rater passed (run 3); calibrated: no T_region in any group; **2b not viable (owner, log 3643), OFF for good; 2a frozen; holdout A: gate 1 PASS, gate 2 FAIL (33 of 44, Wilson lower 0.630) → 2a stays OFF (PREREG section 7)**; no switch ships; next: owner decision on the package |
+| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); 2b built OFF; inter-rater passed (run 3); calibrated: no T_region in any group; **2b not viable (owner, log 3643), OFF for good; 2a frozen; holdout A: gate 1 PASS, gate 2 FAIL (33 of 44, Wilson lower 0.630) → 2a stays OFF (PREREG section 7)**; no switch ships |
+| Closure (owner, logs 3647 and 3660) | **part (3) REJECTED**; parts (1) and (2) moved to a deferred LOW successor ticket (below) |
 
 ## Q0 — DB factsheet geography parser vs the PDF
 
@@ -142,6 +143,19 @@ In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-
 
   **Verdict: 2a stays OFF (PREREG section 7: a failure keeps that switch OFF).** With 2b not viable, Phase 2 ships no switch; the replay
   (`diff_step2a_only.csv`) and the live pass have no approved combination to cover. The exit metric is not met.
+
+## Closure (owner rulings 2026-12-07, FND-0442 logs 3647 and 3660)
+
+- **Part (3) REJECTED.** Both pre-registered switches failed their gates: 2a failed gate 2 on holdout A (33 of 44, Wilson lower 0.630, gate
+  0.90); 2b was ruled not viable after calibration (no T_region in any group). `GEO_KIID_BENCHMARK_GUARD_ENABLED` and
+  `GEO_FACTSHEET_TIER_ENABLED` stay OFF; the replay and the live pass of PREREG section 9 are not run.
+- **A later study** of the guard logic starts from a NEW pre-registration. Holdout B and reserve B stay sealed and unread for it (the tool refuses
+  them, 3bbd011); holdout A, its reserve, dev and the calibration set are seen data and cannot judge it.
+- **Parts (1) and (2)** (467 `default` Globals and the P#10 NULL question; 59 `unreproduced` values) are not part of the rejection: they move to a
+  LOW successor ticket, DEFERRED with review date 2027-03-01. No scoring or selection reads Geography.
+- **Side findings, ticketed:** the Emerging-mandate funds stored `Global/Mixed` (3 on holdout A; 16 confirmed by the FND-0484 Geography M1) are
+  FND-0486. The Emerging-share signal survives only as that INFO cross-check (FND-0484 slice 10, `GEO_SRC_DIVERGENCE`).
+- **Exit metric** (PREREG section 8): not met; the package ends by rejection, not by its metric.
 
 ## Cost log
 
