@@ -444,13 +444,21 @@ INTERRATER_FILES = {1: "interrater.csv", 2: "interrater_run2.csv", 3: "interrate
 # (run 1 log 3634: FAIL 0.519; run 2 log 3637: FAIL 0.000 by prevalence, observed 0.95; run 3 log 3639: stratified over the calibration labels)
 
 
-def first_rater_labels() -> dict:
-    """{isin: label row} of the whole calibration label set, an ISIN in several files keeping its first label in CALIBRATION_LABELS order (PREREG s10)."""
+def first_rater_labels(corrected: bool = False) -> dict:
+    """{isin: label row} of the whole calibration label set, an ISIN in several files keeping its first label in CALIBRATION_LABELS order (PREREG s10).
+    corrected=True applies label_corrections.csv on top (the owner-ruled disputes and the re-read, PREREG s10 log 3641): calibration uses it; the kappa
+    gate never does (it judges the labels as they stood when rated)."""
     out = {}
     for path in CALIBRATION_LABELS:
         with open(path, encoding="utf-8") as fh:
             for r in csv.DictReader(fh, delimiter=";"):
                 out.setdefault(r["isin"], r)
+    if corrected and LABEL_CORRECTIONS.exists():
+        with open(LABEL_CORRECTIONS, encoding="utf-8") as fh:
+            for r in csv.DictReader(fh, delimiter=";"):
+                if r["isin"] not in out:
+                    raise ValueError(f"label_corrections.csv corrects an unlabelled ISIN: {r['isin']}")
+                out[r["isin"]] = r
     return out
 
 
@@ -466,7 +474,7 @@ def gwet_ac1(pairs) -> float:
     return 1.0 if pe == 1.0 else (po - pe) / (1 - pe)
 
 
-def stage_kappa(run: int = 2) -> int:
+def stage_kappa(run: int = 3) -> int:
     INTERRATER_FILE = INTERRATER_FILES[run]
     with open(OUT / INTERRATER_FILE, encoding="utf-8") as fh:
         owner = list(csv.DictReader(fh, delimiter=";"))
@@ -492,6 +500,7 @@ def stage_kappa(run: int = 2) -> int:
 CALIBRATION_MARGIN = 0.03          # PREREG section 6: + 3 pp above the highest share among the cases where a label would be a false positive
 MIN_CALIBRATION_CASES = 15         # PREREG section 10 (owner 2026-12-07): fewer regional (emerging) cases widen the margin to the Wilson bound
 GROUND_TRUTH = ROOT / "doc" / "audit" / "geo_ground_truth"
+LABEL_CORRECTIONS = OUT / "label_corrections.csv"   # PREREG s10 (log 3641): owner-ruled disputes and the re-read of the weak not_stated labels
 CALIBRATION_LABELS = (GROUND_TRUTH / "labels_dev.csv", GROUND_TRUTH / "labels_holdout.csv", GROUND_TRUTH / "labels_kiidonly.csv", OUT / "labels_dev.csv")
 
 
@@ -543,17 +552,14 @@ def calibrate_thresholds(cases, *, writable_regions, margin: float = CALIBRATION
 
 
 def stage_calibrate() -> int:
-    if stage_kappa() != 0:
-        print("[REFUSED] calibration needs the blind inter-rater check to pass first (PREREG section 5)")
+    if stage_kappa(max(INTERRATER_FILES)) != 0:
+        print("[REFUSED] calibration needs the latest blind inter-rater run to pass first (PREREG sections 5 and 10)")
         return 2
     import shared.config  # noqa: F401  loads .env
     from shared import geo_breakdown as gb
     from shared.db import get_connection
     from proyecto1.core import classify_utils as cu
-    labels = {}
-    for path in CALIBRATION_LABELS:
-        with open(path, encoding="utf-8") as fh:
-            labels.update({r["isin"]: r for r in csv.DictReader(fh, delimiter=";")})
+    labels = first_rater_labels(corrected=True)
     params = gb.factsheet_params(date.today())
     conn = get_connection()
     try:
@@ -586,7 +592,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--stage", choices=["sample", "read", "open", "measure", "kappa", "calibrate"], required=True)
     ap.add_argument("--set", dest="name", choices=list(_FIELDS), default="dev")
-    ap.add_argument("--run", type=int, choices=sorted(INTERRATER_FILES), default=2, help="--stage kappa: the inter-rater run")
+    ap.add_argument("--run", type=int, choices=sorted(INTERRATER_FILES), default=max(INTERRATER_FILES), help="--stage kappa: the inter-rater run")
     ap.add_argument("--batch", type=int, default=0)
     ap.add_argument("--size", type=int, default=20)
     ap.add_argument("--width", type=int, default=620)

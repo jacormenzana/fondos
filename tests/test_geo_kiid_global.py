@@ -288,3 +288,18 @@ def test_gwet_ac1_is_robust_where_kappa_collapses():
     assert K.gwet_ac1([("global", "global")] * 5 + [("emerging", "emerging")] * 5) == 1.0
     with pytest.raises(ValueError):
         K.gwet_ac1([])
+
+
+def test_label_corrections_apply_to_calibration_only(tmp_path, monkeypatch):
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    a.write_text("isin;label;region;quote\nX1;not_stated;;q\nX2;global;;q\n", encoding="utf-8")
+    b.write_text("isin;label;region;quote\nX1;global;;later file\n", encoding="utf-8")
+    corr = tmp_path / "corr.csv"
+    corr.write_text("isin;label;region;quote;basis\nX1;region;North America;q;ruling\n", encoding="utf-8")
+    monkeypatch.setattr(K, "CALIBRATION_LABELS", (a, b))
+    monkeypatch.setattr(K, "LABEL_CORRECTIONS", corr)
+    assert K.label_category(K.first_rater_labels()["X1"]) == "not_stated"                       # first file wins; the kappa gate sees the label as rated
+    assert K.label_category(K.first_rater_labels(corrected=True)["X1"]) == "region:North America"
+    corr.write_text("isin;label;region;quote;basis\nZZ;global;;q;ruling\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        K.first_rater_labels(corrected=True)                                                    # never a label for an unlabelled ISIN
