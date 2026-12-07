@@ -15,6 +15,7 @@ This package is finished. Nothing in it is left for an agent; one owner action r
     About 27 INFO `GEO_SRC_DIVERGENCE` rows per P1 pass; it never writes a value.
   - That commit also whitelists `Development_Status` in `core/_db_utils._EFF_FIELDS_WHITELIST`. Without it, every fund of a pass would have raised
     `KeyError` once the switch was ON. A test now guards every `eff.get("...")` literal in pipeline.py.
+  - Full receipt on a49929f: **PASS** (scope full, 9,409 passed). FND-0484 is READY_FOR_DEPLOY; the probe is pinned to that sha.
   - Asset_Currency is WAIVED (owner, log 3659): its M1 calibration moves to FND-0325, after the name-detector fix (`doc/backlog/HANDOFF_FND0325.md`).
 
 Paste the block below as the next session's first message only if the owner asks to continue this line.
