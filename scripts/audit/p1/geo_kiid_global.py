@@ -440,10 +440,11 @@ def cohen_kappa(pairs) -> tuple:
     return (1.0 if expected == 1.0 else (observed - expected) / (1.0 - expected)), observed
 
 
-INTERRATER_FILE = "interrater.csv"   # PREREG section 10 (owner, log 3634): the blind fresh agent's labels, stored unedited
+INTERRATER_FILES = {1: "interrater.csv", 2: "interrater_run2.csv"}   # PREREG section 10: blind fresh agents, stored unedited (run 1 log 3634: FAIL 0.519; run 2 log 3637)
 
 
-def stage_kappa() -> int:
+def stage_kappa(run: int = 2) -> int:
+    INTERRATER_FILE = INTERRATER_FILES[run]
     with open(OUT / INTERRATER_FILE, encoding="utf-8") as fh:
         owner = list(csv.DictReader(fh, delimiter=";"))
     with open(OUT / "labels_dev.csv", encoding="utf-8") as fh:
@@ -458,7 +459,7 @@ def stage_kappa() -> int:
         return 2
     pairs = [(label_category(r), label_category(mine[r["isin"]])) for r in owner]
     kappa, observed = cohen_kappa(pairs)
-    print(f"[KAPPA] n {len(pairs)} | observed agreement {observed:.3f} | Cohen's kappa {kappa:.3f} | gate >= {KAPPA_GATE}: "
+    print(f"[KAPPA run {run}] n {len(pairs)} | observed agreement {observed:.3f} | Cohen's kappa {kappa:.3f} | gate >= {KAPPA_GATE}: "
           + ("PASS" if kappa >= KAPPA_GATE else "FAIL (calibration stops; the rules are revisited)"))
     for r, (o, m) in zip(owner, pairs):
         if o != m:
@@ -563,6 +564,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--stage", choices=["sample", "read", "open", "measure", "kappa", "calibrate"], required=True)
     ap.add_argument("--set", dest="name", choices=list(_FIELDS), default="dev")
+    ap.add_argument("--run", type=int, choices=sorted(INTERRATER_FILES), default=2, help="--stage kappa: the inter-rater run")
     ap.add_argument("--batch", type=int, default=0)
     ap.add_argument("--size", type=int, default=20)
     ap.add_argument("--width", type=int, default=620)
@@ -575,7 +577,7 @@ def main(argv=None) -> int:
         if args.stage == "measure":
             return stage_measure(args.name)
         if args.stage == "kappa":
-            return stage_kappa()
+            return stage_kappa(args.run)
         if args.stage == "calibrate":
             return stage_calibrate()
         return stage_read(args.name, args.batch, args.size, args.width)
