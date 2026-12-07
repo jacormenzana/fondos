@@ -9,7 +9,7 @@ One page, rewritten in place (working method, outcome packages). Specification: 
 | 0 — Q0 parser accuracy | **PASS** (below) |
 | 0 — vocabulary / country map, consumer re-test, exit-metric baseline | **done** (below) |
 | 1 — `shared/factsheet_evidence/` + Credit port | **done** (FND-0482 CLOSED 2026-12-06) |
-| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); 2b built OFF, opening check built; waiting on the owner's blind inter-rater file (then calibration, freeze) |
+| 2 — Geography pilot (2a guard, 2b tier) | **in progress**: samples sealed, dev labelled, 2a amended by owner ruling and re-measured on dev (3 of 3 changed sources right); 2b built OFF; inter-rater passed (run 3); calibrated: **no T_region in any group, so 2b is off everywhere**; owner decision on 2b before the freeze |
 
 ## Q0 — DB factsheet geography parser vs the PDF
 
@@ -93,9 +93,33 @@ In-universe `Global`: 1,832 of 2,942 funds; by source kiid 1,030 (438 benchmark-
 - **Built on the rulings:** 38f4563 `--stage calibrate` applies the Wilson margin; b43ba9f `--stage open` (after the freeze only): prints ONLY n_changed
   per holdout (A: the 2a guard; B: the 2b tier's written or shadow result), tops up from the reserve in order below 55, writes `opened_<holdout>.csv` once;
   holdout B refused while no threshold is calibrated; `--stage measure` judges holdout B on the tier's outcome and reports gate 1.
-- **Waiting on:** the owner's `interrater_owner.csv` (0 of 20 labelled on 2026-12-07). Then: `--stage kappa` (>= 0.8) -> `--stage calibrate` -> the
-  proposal here -> thresholds into `shared/config.py` in a commit citing this record -> freeze commit (`GEO-KIID-GLOBAL-FROZEN`) -> `--stage open` per
-  holdout -> label -> gates (PREREG section 7) -> replay CSVs -> STOP at the `Geography_Source` 'factsheet' CHECK DDL.
+- **Inter-rater (PREREG sections 5 and 10; second rater = blind fresh agent by owner ruling, log 3634):**
+  - run 1 (`interrater.csv`, 20 dev rows, 620-character excerpts): kappa 0.519 FAIL. 7 disagreements, all first rater global vs not_stated: 3
+    excerpt too narrow, 1 owner rule not given, 2 rule ambiguity (a global sector word), 1 first-rater error (a currency quote). Rulings (log 3637):
+    a global word on a sector / theme is not a mandate; 4 dev labels corrected (ef290d2).
+  - run 2 (`interrater_run2.csv`, 20 other dev rows, full investing sentences): observed 0.95, kappa 0.000 FAIL by the prevalence paradox (all 20
+    first-rater global); the one disagreement was a filter miss of the packet.
+  - run 3 (`interrater_run3.csv`, 5 per category over the whole calibration set, objective section + investing sentences): **kappa 0.810 PASS**,
+    AC1 0.814. Disclosed deviation: the agent's rule 5 also said "a single country inside a region counts as that region". 3 disputes ruled (log 3641).
+- **Label re-read (owner ruling, log 3641):** the 59 FND-0441 holdout `not_stated` labels quoted "no mandate sentence found" were re-read from the
+  objective section: **28 of 59 were wrong** (3 ruled + 25 re-read: 14 global, 8 North America, 4 Europe, 2 emerging), kept in
+  `geo_kiid_global/label_corrections.csv` (e542617; FND-0441's files untouched). Calibration set after: global 233, not_stated 92, emerging 31,
+  Europe 19, North America 14, Japan 1.
+- **Calibration (`--stage calibrate`, 2026-12-07; 390 labelled, 299 judged; skipped 23 no group, 61 no usable edition, 7 mapped share < 0.70):**
+
+  | Group | n | T_region | T_em |
+  |---|---|---|---|
+  | equity | 146 | **none**: a global-labelled fund at 100 % Europe (8 regional cases) | **0.344** (max FP 31.4 % + 3 pp; emerging 16, recall 16) |
+  | bonds | 99 | **none**: global-labelled funds at 100 % North America / China (8 regional) | **0.9816** (95.2 % + Wilson 2.9 %; emerging 9, recall 3) |
+  | mixed | 54 | **none**: 98.1 % + Wilson 5.0 % > 100 % (3 regional) | none (no emerging case) |
+
+  **Result: under the pre-registered rule (a group without both thresholds keeps the tier off) the 2b tier is OFF in every group.** Cause, read on the
+  cases: funds whose KIID states a GLOBAL mandate routinely hold 92-100 % in one region (LU1679113404 "invierte a escala global": 100 % North
+  America; LU1041599405 "mercados desarrollados y emergentes": 96 % North America), so a factsheet breakdown cannot separate a regional mandate from
+  a concentrated global one at zero false positives. Only the Emerging share separates (equity: every emerging fund recalled at 0.344).
+- **Owner decision needed before the freeze:** (a) record 2b as not viable (switch OFF for good) and freeze 2a alone; or (b) amend the PREREG before
+  any holdout to an Emerging-only tier (writes Emergentes where the EM share reaches T_em, never a region, never a factsheet-sourced Global),
+  then freeze both.
 
 ## Cost log
 
