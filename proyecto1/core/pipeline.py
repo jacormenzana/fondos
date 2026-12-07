@@ -239,6 +239,7 @@ from core.classify_utils import (
     natural_currency_hedging_default,                       # FND-0325: the v22 default, one definition (pipeline + replay)
     resolve_credit_quality,                                 # FND-0402 S1: P14 defaults + BL-B6-HY-KIID as (value, source)
     resolve_credit_quality_factsheet,                       # FND-0402 S3: the DB factsheet tier (behind its switch)
+    resolve_geography_factsheet,                            # FND-0442 Q2b: the DB factsheet Geography tier (behind its switch)
     CQ_SOURCE_KEY,                                          # FND-0402 S1: private record key of the Credit_Quality source
 )
 try:
@@ -352,6 +353,25 @@ def _credit_factsheet_context(conn):
     stored = _cb.load_stored_pairs(conn)
     print(f"[CQ-FACTSHEET] ON: {len(editions)} credit editions, {len(stored)} stored pairs loaded")
     return {"editions": editions, "stored": stored, "params": _cb.factsheet_params(), "today": datetime.date.today()}
+
+
+def _geo_factsheet_context(conn):
+    """FND-0442 Q2b: None while GEO_FACTSHEET_TIER_ENABLED is OFF (nothing is read). ON: ONE bulk read per run of the latest geography editions of every fund
+    (shared.geo_breakdown, the framework's reader) and of the stored factsheet pairs (retention / hysteresis memory). Without the owner's Geography_Source CHECK
+    DDL ('factsheet') the tier stays off for the run with one [NORM-023] warning: writing the value would fail every fund it touches. A failed read raises."""
+    from shared import config as _cfg_geo
+    if not getattr(_cfg_geo, "GEO_FACTSHEET_TIER_ENABLED", False):
+        return None
+    from shared import geo_breakdown as _gb
+    if not _gb.factsheet_source_allowed(conn):
+        print("  [NORM-023] GEO_FACTSHEET_TIER_ENABLED is ON but fund_master.geography_source does not allow 'factsheet' yet: the owner applies the "
+              "Geography_Source CHECK DDL first; the tier stays off for this run")
+        return None
+    params = _gb.factsheet_params()
+    editions = _gb.load_editions(conn, None, n=params["min_editions"], sum_max=float(_cfg_geo.GEO_FACTSHEET_SUM_MAX_PCT))
+    stored = _gb.load_stored_pairs(conn)
+    print(f"[GEO-FACTSHEET] ON: {len(editions)} funds with geography editions, {len(stored)} stored factsheet pairs loaded")
+    return {"editions": editions, "stored": stored, "params": params}
 
 
 def _fx_m1_context(conn):
@@ -1115,6 +1135,7 @@ def run_block(
             "SELECT ISIN, Fund_Nature FROM fund_master WHERE ISIN = ANY(%s)", (list(isins),)).fetchall())
 
     _cq_fs = _credit_factsheet_context(conn)      # FND-0402 S3: None while the switch is OFF
+    _geo_fs = _geo_factsheet_context(conn)        # FND-0442 Q2b: None while GEO_FACTSHEET_TIER_ENABLED is OFF
     _m1_fx = _fx_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_FX_ENABLED is OFF
     _m1_cq = _cq_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_CQ_ENABLED is OFF
     _m1_srri = _srri_m1_context(conn)             # FND-0484: None while FACTSHEET_M1_SRRI_ENABLED is OFF
@@ -1134,6 +1155,7 @@ def run_block(
 
         kiid_text = kiid_meta = parsed = classification = pdf_bytes = None
         _nature_low_conf_msg = None   # FND-0456: carried to _dq_issues (created later) when P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED is ON
+        _geo_from_factsheet = None    # FND-0442 Q2b: the token the factsheet tier set this pass (read when Geography_Source is derived)
 
         # BL-49/50: lector de valor efectivo (dict ciclo > BD > None) con
         # caché por ISIN. Centraliza el patrón de fallback a BD para todas
@@ -1633,6 +1655,18 @@ def run_block(
                     fund_name, eff.get("Benchmark_Declared", {"Benchmark_Declared": parsed.get("Benchmark_Declared")}),
                     classification.get("Fund_Nature"), _theme_idx)
                 _geo_from_index = bool(_geo_es_final)
+            # FND-0442 Q2b: the DB factsheet, the LOWEST tier, only where no signal gave a value (the no-evidence `default` would follow), before the
+            # INTER rules derive Investment_Universe / Development_Status from it. None while the switch is OFF.
+            _geo_from_factsheet = None
+            if not _geo_es_final and _geo_fs is not None:
+                _geo_st = _geo_fs["stored"].get(isin, (None, None))
+                _geo_tok, _geo_fs_src, _geo_fs_dq = resolve_geography_factsheet(
+                    None, "default", nature=classification.get("Fund_Nature"), editions=_geo_fs["editions"].get(isin, ()),
+                    stored_value=_geo_st[0], stored_source=_geo_st[1], params=_geo_fs["params"])
+                if _geo_fs_src == "factsheet" and _geo_tok:
+                    _geo_es_final = _geo_from_factsheet = _geo_tok
+                if _geo_fs_dq:
+                    _dq_issues.append((_geo_fs_dq[0], _geo_fs_dq[1], _geo_fs_dq[2], f"[{isin}] {_geo_fs_dq[3]}"))
             _geo_en_final = _derive_geography_en(_geo_es_final, _geo_name_l)
             _devstat_final = derive_development_status(_geo_es_final, _geo_en_final, _geo_name_l)
 
@@ -3436,6 +3470,10 @@ def run_block(
                 eff.get("Geography", fund_master_record), kiid_text, fund_name,
                 eff.get("Benchmark_Declared", fund_master_record), eff.get("Fund_Nature", fund_master_record),
                 eff.get("Theme", fund_master_record), kiid_meta.get("KIID_Status"))
+            # FND-0442 Q2b: a value the factsheet tier set this pass, still the effective one, is sourced 'factsheet' (no signal reproduces it).
+            if (_geo_from_factsheet and fund_master_record["Geography_Source"] in ("default", "unreproduced")
+                    and eff.get("Geography", fund_master_record) == _derive_geography_en(_geo_from_factsheet, _geo_name_l)):
+                fund_master_record["Geography_Source"] = "factsheet"
 
             publish_fund(conn, fund_master_record, None, kiid_record,
                          cost_schedule_rows=_schedule_rows or None, extra_log=_extra_log)

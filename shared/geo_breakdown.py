@@ -83,6 +83,12 @@ def load_stored_pairs(conn, isins: Optional[Iterable[str]] = None) -> dict:
     return {isin: (token(geo, dev), src) for isin, geo, dev, src in rows}
 
 
+def factsheet_source_allowed(conn) -> bool:
+    """Whether fund_master.geography_source accepts 'factsheet' (the owner's CHECK DDL, PREREG section 9). Read-only, one catalog query."""
+    rows = conn.execute("SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c WHERE c.conrelid = 'silver.fund_master'::regclass AND c.contype = 'c'").fetchall()
+    return any("geography_source" in d and "'factsheet'" in d for (d,) in rows)
+
+
 def factsheet_params(today: Optional[date] = None) -> dict:
     """The parameters of the tier (classify_utils.resolve_geography_factsheet), read by name from shared.config: one reading for the pipeline, the replay and
     the tests. `today` dates the usability check (edition age)."""

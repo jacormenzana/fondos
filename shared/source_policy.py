@@ -186,8 +186,8 @@ POLICIES: tuple = (
         conflict_rule="KIID text, then name, then the KIID mandate phrase, then a single-region equity index; the factsheet fills only an unevidenced value "
                       "after two agreeing editions",
         code_sources=(f"{_CU}::derive_geography_source", f"{_CU}::resolve_geography_factsheet"),
-        feeders=(f"{_GB}::load_editions", f"{_GB}::load_stored_pairs", _FE_STORE),
-        loaders=(f"{_GB}::load_editions", f"{_GB}::load_stored_pairs", _FE_STORE),
+        feeders=(f"{_PL}::_geo_factsheet_context", f"{_PL}::run_block", f"{_GB}::load_editions", f"{_GB}::load_stored_pairs", _FE_STORE),
+        loaders=(f"{_PL}::_geo_factsheet_context", f"{_GB}::load_editions", f"{_GB}::load_stored_pairs", _FE_STORE),
         controls=("config:GEO_MANDATE_FALLBACK_ENABLED",) + tuple(f"config:{c}" for c in (
             "GEO_FACTSHEET_TIER_ENABLED", "GEO_FACTSHEET_T_REGION_BY_GROUP", "GEO_FACTSHEET_T_EM_BY_GROUP", "GEO_FACTSHEET_BAND",
             "GEO_FACTSHEET_MIN_MAPPED_SHARE", "GEO_FACTSHEET_DOMICILE_MAX_SHARE", "GEO_FACTSHEET_MAX_AGE_DAYS", "GEO_FACTSHEET_SUM_MAX_PCT",

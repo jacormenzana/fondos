@@ -132,3 +132,33 @@ def test_the_switch_ships_off_and_the_thresholds_are_uncalibrated():
     assert set(cfg.GEO_FACTSHEET_T_REGION_BY_GROUP.values()) == {None} and set(cfg.GEO_FACTSHEET_T_EM_BY_GROUP.values()) == {None}
     p = gb.factsheet_params(TODAY)
     assert p["min_editions"] == 2 and p["min_mapped_share"] == 0.70 and p["writable_regions"] == ("Europe", "North America", "Japan")
+
+
+# --- wiring (static: the pipeline is not imported, R-7) ----------------------------------------------------------------------------------------
+
+class _Conn:
+    def __init__(self, defs):
+        self.defs = defs
+
+    def execute(self, sql, params=None):
+        assert "pg_constraint" in sql
+        return self
+
+    def fetchall(self):
+        return [(d,) for d in self.defs]
+
+
+def test_the_ddl_guard_reads_the_geography_source_check():
+    before = "CHECK (((geography_source IS NULL) OR (geography_source = ANY (ARRAY['kiid'::text, 'default'::text]))))"
+    after = before.replace("'default'::text", "'default'::text, 'factsheet'::text")
+    assert gb.factsheet_source_allowed(_Conn([before])) is False
+    assert gb.factsheet_source_allowed(_Conn([after, "CHECK ((srri >= 1))"])) is True
+    assert gb.factsheet_source_allowed(_Conn(["CHECK ((credit_quality_source = ANY (ARRAY['factsheet'::text])))"])) is False
+
+
+def test_the_pipeline_reads_the_switch_by_name_and_calls_the_tier_only_when_nothing_else_gave_a_value():
+    src = (_ROOT / "proyecto1" / "core" / "pipeline.py").read_text(encoding="utf-8")
+    assert 'getattr(_cfg_geo, "GEO_FACTSHEET_TIER_ENABLED", False)' in src
+    assert "if not _geo_es_final and _geo_fs is not None:" in src
+    assert src.index("_geo_from_index = bool(_geo_es_final)") < src.index("resolve_geography_factsheet(\n") < src.index("_geo_en_final = _derive_geography_en(")
+    assert src.count("_geo_from_factsheet = None") == 2                                        # per fund, and at the tier slot
