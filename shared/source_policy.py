@@ -147,6 +147,7 @@ _KP = "proyecto1/core/kiid_parser.py"
 _PL = "proyecto1/core/pipeline.py"
 _FB = "proyecto1/core/fund_family_builder.py"
 _CB = "shared/credit_breakdown.py"
+_GB = "shared/geo_breakdown.py"
 _FC = "proyecto1/core/fund_characterizer.py"
 _SM1 = "proyecto1/core/source_m1.py"
 _M1FX = "enforced:FACTSHEET_M1_FX_ENABLED"   # FND-0484 slice 1: the FX trio's M1 (source_m1.fx_judgements), ON by the owner's order of 2026-12-06 (log 3586)
@@ -179,13 +180,18 @@ POLICIES: tuple = (
     SourcePolicy(
         attribute="Geography", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"), secondary_sources=("factsheet_db",),
         allowed_states=(DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD), source_column="geography_source",
-        m1_status="planned:FND-0484", m2_status="planned:FND-0442",      # M1: the 12th selection cross-check (FND-0484); FND-0482 delivered the framework
+        m1_status="planned:FND-0484", m2_status="dormant:GEO_FACTSHEET_TIER_ENABLED",   # M1: the 12th selection cross-check (FND-0484); M2: FND-0442 Q2b
         divergence_code="GEO_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="planned:FND-0484",
         derived_attributes=("Investment_Universe", "Development_Status"),
         conflict_rule="KIID text, then name, then the KIID mandate phrase, then a single-region equity index; the factsheet fills only an unevidenced value "
                       "after two agreeing editions",
-        code_sources=(f"{_CU}::derive_geography_source",),
-        controls=("config:GEO_MANDATE_FALLBACK_ENABLED",), columns=("geography",)),
+        code_sources=(f"{_CU}::derive_geography_source", f"{_CU}::resolve_geography_factsheet"),
+        feeders=(f"{_GB}::load_editions", f"{_GB}::load_stored_pairs", _FE_STORE),
+        loaders=(f"{_GB}::load_editions", f"{_GB}::load_stored_pairs", _FE_STORE),
+        controls=("config:GEO_MANDATE_FALLBACK_ENABLED",) + tuple(f"config:{c}" for c in (
+            "GEO_FACTSHEET_TIER_ENABLED", "GEO_FACTSHEET_T_REGION_BY_GROUP", "GEO_FACTSHEET_T_EM_BY_GROUP", "GEO_FACTSHEET_BAND",
+            "GEO_FACTSHEET_MIN_MAPPED_SHARE", "GEO_FACTSHEET_DOMICILE_MAX_SHARE", "GEO_FACTSHEET_MAX_AGE_DAYS", "GEO_FACTSHEET_SUM_MAX_PCT",
+            "GEO_FACTSHEET_RETAINED_STALE_MONTHS", "GEO_FACTSHEET_WRITABLE_REGIONS", "GEO_FACTSHEET_MIN_EDITIONS")), columns=("geography",)),
     SourcePolicy(
         attribute="Hedging_Policy", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
         allowed_states=(), source_column=None, m1_status=_M1FX, m2_status="planned:FND-0483",

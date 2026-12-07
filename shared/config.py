@@ -322,6 +322,25 @@ GEO_MANDATE_FALLBACK_ENABLED: bool = True
 # each only inside an investment-mandate sentence.
 # Ships OFF until its sealed holdout passes (PREREG section 7) and the owner orders it. Rollback = False (values already written stay: COALESCE).
 GEO_KIID_BENCHMARK_GUARD_ENABLED: bool = False
+# FND-0442 Q2b (doc/decisiones/PREREG_FND-0442.md section 6): the DB factsheet geographic breakdown as the LOWEST Geography tier (classify_utils.
+# resolve_geography_factsheet, measures in shared/geo_breakdown.py): only where the result would otherwise be the no-evidence `default`, never Monetario /
+# Alternativo. A label needs GEO_FACTSHEET_MIN_EDITIONS consecutive usable editions that agree (fewer = shadow evidence, nothing written) and a mapped share
+# of at least GEO_FACTSHEET_MIN_MAPPED_SHARE; a top region at or above T_region (its nature group) gives that region when it is writable, else no label;
+# an emerging share at or above T_em gives Global + Emerging; otherwise Global. A stored factsheet value without a usable edition is retained with DQ WARN
+# GEO_FACTSHEET_RETAINED (_STALE past GEO_FACTSHEET_RETAINED_STALE_MONTHS). Thresholds are None until calibrated on the labelled sets (zero false positives,
+# +3 pp; after the owner's inter-rater check): a group without both thresholds keeps the primary pair. Ships OFF; writing needs the owner's
+# Geography_Source CHECK DDL ('factsheet') and his order. Rollback = False (values already written stay: COALESCE).
+GEO_FACTSHEET_TIER_ENABLED: bool = False
+GEO_FACTSHEET_T_REGION_BY_GROUP: dict = {"equity": None, "mixed": None, "bonds": None}
+GEO_FACTSHEET_T_EM_BY_GROUP: dict = {"equity": None, "mixed": None, "bonds": None}
+GEO_FACTSHEET_BAND: float = 0.05                    # hysteresis: a stored factsheet region / Emerging stays while its share >= threshold - band
+GEO_FACTSHEET_MIN_MAPPED_SHARE: float = 0.70        # PREREG section 6: no label at all, Global included, below this mapped share
+GEO_FACTSHEET_DOMICILE_MAX_SHARE: float = 0.50      # Ireland + Luxembourg at or above this share = fund domiciles, not exposure: unusable
+GEO_FACTSHEET_MAX_AGE_DAYS: int = 120               # an edition older than this is unusable (the draw-time usability of holdout B)
+GEO_FACTSHEET_SUM_MAX_PCT: float = 100.01           # a total printed weight above this is unusable
+GEO_FACTSHEET_RETAINED_STALE_MONTHS: int = 12
+GEO_FACTSHEET_WRITABLE_REGIONS: tuple = ("Europe", "North America", "Japan")   # the regions the labelled sets can calibrate; any other dominant region: no label
+GEO_FACTSHEET_MIN_EDITIONS: int = 2
 # FND-0436 / Package L step F (doc/decisiones/PREREG_P3_5A.md, signed off 2026-11-21): the four ranking-layer levers of `proyecto3/src/ranking_levers.py`, one function for the live build and the PIT (R3).
 # Each ships OFF (R2): with all four OFF the scorer and every PIT cache key are exactly what they were. The values below are the FIRST (less intrusive) preregistered value of each lever; the 11 preregistered
 # trials run with explicit `LeverConfig`s and do not read them. Adoption is the owner's order after the forward shadow (R7); turning a switch ON live also needs the P2 metrics the lever reads

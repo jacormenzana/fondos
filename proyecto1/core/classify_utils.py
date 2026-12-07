@@ -8113,6 +8113,156 @@ def resolve_credit_quality_factsheet(value, source, *, nature, edition, stored_v
     return resolve(credit_quality_tier(), case).triple
 
 
+# ── FND-0442 Q2b: the DB factsheet Geography tier (behind GEO_FACTSHEET_TIER_ENABLED; PREREG_FND-0442 section 6) ─────────────────────────────────
+# Internal tokens, as the rest of the Geography chain (_GEO_ES_TO_EN, derive_development_status): "Emergentes" = Global + Emerging.
+GEO_DQ_APPLIED = "GEO_FACTSHEET"
+GEO_DQ_RETAINED = "GEO_FACTSHEET_RETAINED"
+GEO_DQ_RETAINED_STALE = "GEO_FACTSHEET_RETAINED_STALE"
+_GEO_TIER_STRUCTURAL_NATURES = frozenset({"Monetario", "Alternativo"})
+
+
+def geography_es_token(geography_en: Optional[str], development_status: Optional[str]) -> Optional[str]:
+    """The internal token of a stored (Geography, Development_Status) pair: the inverse of _GEO_ES_TO_EN, with Global + Emerging / Frontier = 'Emergentes'. Pure."""
+    if not geography_en:
+        return None
+    if geography_en == "Global" and development_status in ("Emerging", "Frontier"):
+        return "Emergentes"
+    return next((es for es, en in _GEO_ES_TO_EN.items() if en == geography_en and es != "Italia"), None)
+
+
+def _geo_group(case) -> Optional[str]:
+    from shared.geo_breakdown import NATURE_GROUP
+    return NATURE_GROUP.get(case.ctx.get("nature"))
+
+
+def _geo_out_of_scope(case):
+    """Structural: only a no-evidence `default` result is the tier's (every other source, and a value, stay unchanged)."""
+    return case.keep if case.source != "default" or case.value not in (None, "Global") else None
+
+
+def _geo_structural_nature(case):
+    """Structural: Monetario / Alternativo, and a nature outside the equity / mixed / bonds groups, keep the primary pair."""
+    return case.keep if case.ctx.get("nature") in _GEO_TIER_STRUCTURAL_NATURES or _geo_group(case) is None else None
+
+
+def _geo_no_label(case, edition, why: str):
+    """No label this pass: the primary pair, or a stored factsheet value retained with its DQ WARN (never a silent revert to `default`)."""
+    return _geo_retention(case, edition, why) if case.stored_source == "factsheet" and case.stored_value else case.keep
+
+
+def _geo_no_threshold(case):
+    """Structural: a group without both calibrated thresholds keeps the tier off (PREREG section 6: too few regional cases)."""
+    g = _geo_group(case)
+    if case.params["t_region"].get(g) is None or case.params["t_em"].get(g) is None:
+        return _geo_no_label(case, None, "no threshold for the group")
+    return None
+
+
+def _geo_usable(edition, params) -> bool:
+    """A valid edition, not dominated by fund domiciles (Ireland + Luxembourg), no older than max_age_days."""
+    if not edition or not edition.get("valid") or edition.get("domicile_share", 1.0) >= params["domicile_max_share"]:
+        return False
+    as_of = edition.get("as_of")
+    return as_of is not None and (params["today"] - as_of).days <= params["max_age_days"]
+
+
+def _geo_retention(case, edition, mode):
+    """A stored factsheet value without a written result this pass is kept with a DQ WARN (no silent revert to `default`)."""
+    from shared.factsheet_evidence.measures import months_old
+    why = mode if mode not in (None, "none", "shadow", "disagree", "unusable") else ("no geography edition" if not edition else f"evidence '{mode}'")
+    age = months_old(edition.get("data_as_of"), case.params["today"]) if edition else None
+    code = GEO_DQ_RETAINED_STALE if age is not None and age > case.params["retained_stale_months"] else GEO_DQ_RETAINED
+    return case.stored_value, "factsheet", (code, "WARN", "WARN", f"Geography '{case.stored_value}' (factsheet) retained: {why}")
+
+
+def _geo_applied(case, edition, token, rule) -> tuple:
+    """The tier's write; its INFO row only when the stored pair changes (an unchanged factsheet value is not re-reported every pass)."""
+    if case.stored_source == "factsheet" and case.stored_value == token:
+        return token, "factsheet", None
+    return token, "factsheet", (GEO_DQ_APPLIED, "INFERRED", "INFO",
+                                f"Geography default->{token} ({rule}; factsheet mapped {edition['mapped_share']:.0%}, top {edition['top_region']} "
+                                f"{edition['top_share']:.0%}, EM {edition['em_share']:.0%}, data to {edition.get('data_as_of')})")
+
+
+def _geo_stored_factsheet(case, token) -> bool:
+    return case.stored_source == "factsheet" and case.stored_value == token
+
+
+def _geo_rule_unmapped(case, edition):
+    """No label at all, Global included, below the minimum mapped share."""
+    return _geo_no_label(case, edition, "mapped share below the minimum") if edition["mapped_share"] < case.params["min_mapped_share"] else None
+
+
+def _geo_rule_region(case, edition):
+    """Top region share >= T_region: that region when it is writable, else no label (a dominant region the tier cannot write is never called Global)."""
+    if edition["top_region"] and edition["top_share"] >= case.params["t_region"][_geo_group(case)]:
+        if edition["top_region"] in case.params["writable_regions"]:
+            token = geography_es_token(edition["top_region"], None)
+            return _geo_applied(case, edition, token, f"region >= T_region {case.params['t_region'][_geo_group(case)]:.0%}")
+        return _geo_no_label(case, edition, f"dominant region {edition['top_region']} not writable")
+    return None
+
+
+def _geo_rule_region_hysteresis(case, edition):
+    """A stored factsheet region stays while its share >= T_region - band."""
+    exit_at = case.params["t_region"][_geo_group(case)] - case.params["band"]
+    for region in case.params["writable_regions"]:
+        token = geography_es_token(region, None)
+        if _geo_stored_factsheet(case, token) and edition["region_shares"].get(region, 0.0) >= exit_at:
+            return _geo_applied(case, edition, token, f"hysteresis, exit below {exit_at:.0%}")
+    return None
+
+
+def _geo_rule_emerging(case, edition):
+    """Emerging share >= T_em: Global + Emerging; a stored factsheet Emerging stays while it is >= T_em - band."""
+    t_em = case.params["t_em"][_geo_group(case)]
+    if edition["em_share"] >= t_em:
+        return _geo_applied(case, edition, "Emergentes", f"EM >= T_em {t_em:.0%}")
+    if _geo_stored_factsheet(case, "Emergentes") and edition["em_share"] >= t_em - case.params["band"]:
+        return _geo_applied(case, edition, "Emergentes", f"hysteresis, exit below {t_em - case.params['band']:.0%}")
+    return None
+
+
+def _geo_rule_global(case, edition):
+    """Mapped, no dominant region, not emerging: Global, backed by the factsheet."""
+    return _geo_applied(case, edition, "Global", "no dominant region")
+
+
+_GEO_TIER = None
+
+
+def geography_factsheet_tier(min_editions: int = 2):
+    """The Geography factsheet tier (FND-0442 Q2b) as a TierSpec of the framework (built once per N)."""
+    global _GEO_TIER
+    if _GEO_TIER is None or _GEO_TIER.min_consecutive_editions != min_editions:
+        from shared.factsheet_evidence.tier import TierSpec
+        _GEO_TIER = TierSpec(name="Geography", secondary_source="factsheet", usable=_geo_usable,
+                             structural=(_geo_out_of_scope, _geo_structural_nature, _geo_no_threshold), retention=_geo_retention,
+                             rules=(_geo_rule_unmapped, _geo_rule_region, _geo_rule_region_hysteresis, _geo_rule_emerging, _geo_rule_global),
+                             min_consecutive_editions=min_editions)
+    return _GEO_TIER
+
+
+def resolve_geography_factsheet(value, source, *, nature, editions, stored_value=None, stored_source=None, params, detail: bool = False):
+    """(Geography token, source, dq) after the factsheet tier, given the primary pair of this pass (FND-0442 Q2b, PREREG_FND-0442 section 6). Pure.
+
+    `value` / `source` = the pair the chain reached (the tier acts only on the no-evidence `default`); `editions` = shared.geo_breakdown measures of the
+    latest geography editions (any order); `stored_value` / `stored_source` = fund_master's (token, Geography_Source), the retention and hysteresis memory;
+    `params` = shared.geo_breakdown.factsheet_params(). Order (the framework's template, shared/factsheet_evidence/tier.py):
+      1. structural: a source other than `default`; Monetario / Alternativo or a nature outside equity / mixed / bonds; a group without both thresholds;
+      2. evidence: the latest params['min_editions'] editions, each usable (valid, Ireland + Luxembourg below the domicile guard, no older than
+         max_age_days) and reaching the same result; fewer = shadow (nothing written);
+      3. retention: a stored factsheet value with no written result is kept with DQ WARN GEO_FACTSHEET_RETAINED (_STALE past retained_stale_months);
+      4. rules on one edition: mapped share below the minimum -> no label; top region >= T_region -> that region if writable, else no label; a stored
+         factsheet region within the hysteresis band stays; EM share >= T_em (or a stored Emerging within the band) -> Emergentes; else Global.
+    `detail` True returns the framework's TierResult (step, evidence, shadow) for the replay and the calibration instead of the triple."""
+    from shared.factsheet_evidence.tier import TierCase, resolve
+    case = TierCase(value, source, editions=tuple(editions or ()), stored_value=stored_value, stored_source=stored_source, params=params,
+                    ctx={"nature": nature})
+    r = resolve(geography_factsheet_tier(params["min_editions"]), case)
+    return r if detail else r.triple
+
+
 def derive_liquidity_profile(name_l):
     """Frecuencia de contratación (dealing). UCITS retail (KIID) → Daily por norma
     (liquidez mínima reglamentaria; >95% diaria). Degradar solo con señal explícita."""
@@ -8511,6 +8661,53 @@ FACTSHEET_COUNTRY_NUMERIC = {
     "024": "Angola", "032": "Argentina", "036": "Australia", "040": "Austria", "044": "Bahamas", "056": "Belgium",
     "060": "Bermuda", "068": "Bolivia", "076": "Brazil", "092": "British Virgin Islands", "531": "Curacao",
 }
+
+
+# FND-0442 2b (PREREG_FND-0442 section 6): the country -> Geography region of every country label of the geographic breakdown (the 113 labels of the
+# latest in-universe editions, 2026-12-07; ISO numeric codes arrive already named by normalize_factsheet_label). Regions are the English values of
+# DOMAIN_VALUES['Geography']. NOT mapped (unknown weight, never given a meaning): 'Other', 'Not available', 'Namibia' (DB's "NA" = not available, decision
+# record), 'Supranational', 'Global', and the offshore domiciles whose issuers operate elsewhere (Cayman Islands, Bermuda, Jersey, Guernsey, British Virgin
+# Islands, Marshall Islands, Bahamas, Curacao, Liberia, Mauritius) plus French Guiana. 'European Union' (EU issuers) is Europe.
+FACTSHEET_COUNTRY_REGION = {
+    **dict.fromkeys(("United States", "Canada"), "North America"),
+    **dict.fromkeys(("United Kingdom", "France", "Germany", "Netherlands", "Spain", "Ireland", "Italy", "Switzerland", "Luxembourg", "Sweden", "Denmark",
+                     "Belgium", "Norway", "Finland", "Austria", "Portugal", "Greece", "Slovenia", "Slovakia", "Lithuania", "Latvia", "Estonia", "Cyprus",
+                     "Iceland", "Greenland", "European Union"), "Europe"),
+    **dict.fromkeys(("Poland", "Hungary", "Czechia", "Romania", "Turkey", "Russian Federation", "Ukraine", "Serbia", "Georgia", "Kazakhstan",
+                     "Uzbekistan"), "Eastern Europe"),
+    "Japan": "Japan",
+    **dict.fromkeys(("China", "Hong Kong", "Macao"), "China"),
+    "India": "India",
+    **dict.fromkeys(("Australia", "New Zealand", "Singapore", "Taiwan", "Korea (Republic of)", "Indonesia", "Thailand", "Malaysia", "Philippines", "Viet Nam",
+                     "Mongolia", "Sri Lanka", "Pakistan", "Lao People's Democratic Republic", "Cambodia"), "Asia-Pacific"),
+    **dict.fromkeys(("Brazil", "Mexico", "Colombia", "Argentina", "Peru", "Chile", "Venezuela (Bolivarian Republic of)", "Ecuador", "Guatemala", "Honduras",
+                     "Dominican Republic", "Suriname", "Bolivia", "Uruguay", "Panama"), "Latin America"),
+    **dict.fromkeys(("Israel", "South Africa", "United Arab Emirates", "Egypt", "Saudi Arabia", "Morocco", "Nigeria", "Democratic Republic of the Congo",
+                     "Oman", "Côte d'Ivoire", "Angola", "Mali", "Cameroon", "Zambia", "Qatar", "Kenya", "Burkina Faso", "Ghana", "Uganda", "Kuwait",
+                     "Congo", "Tanzania, United Republic of", "Gabon"), "Middle East & Africa"),
+}
+# The developed markets among the mapped countries (MSCI's classification; the euro-area members and the EU are developed). Every other mapped country is
+# emerging or frontier (Development_Status 'Emerging' / 'Frontier' are one bucket here: the tier never writes Frontier).
+FACTSHEET_DEVELOPED_COUNTRIES = frozenset({
+    "United States", "Canada", "United Kingdom", "France", "Germany", "Netherlands", "Spain", "Ireland", "Italy", "Switzerland", "Luxembourg", "Sweden",
+    "Denmark", "Belgium", "Norway", "Finland", "Austria", "Portugal", "Greece", "Slovenia", "Slovakia", "Lithuania", "Latvia", "Estonia", "Cyprus", "Iceland",
+    "Greenland", "European Union", "Israel", "Japan", "Australia", "New Zealand", "Singapore", "Hong Kong",
+})
+# The fund domiciles of the Phase 0 finding (funds of funds print where their target funds are domiciled, not where they invest): the domicile guard.
+FACTSHEET_FUND_DOMICILES = frozenset({"Ireland", "Luxembourg"})
+
+
+def factsheet_geo_region(label: Optional[str]) -> str:
+    """The Geography region (English) of one factsheet country label, 'UNKNOWN' when unmapped. Pure."""
+    return FACTSHEET_COUNTRY_REGION.get((label or "").strip(), "UNKNOWN")
+
+
+def factsheet_geo_development(label: Optional[str]) -> str:
+    """'DM' | 'EM' | 'UNKNOWN' for one factsheet country label (an unmapped label is UNKNOWN). Pure."""
+    lab = (label or "").strip()
+    if lab not in FACTSHEET_COUNTRY_REGION:
+        return "UNKNOWN"
+    return "DM" if lab in FACTSHEET_DEVELOPED_COUNTRIES else "EM"
 
 
 def normalize_factsheet_label(section: str, raw: Optional[str]) -> Optional[str]:

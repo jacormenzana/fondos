@@ -234,7 +234,7 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 | Atributo | Semántica | Primaria | Secundarias (orden) | M2 admitido en | Columna de fuente | M1 | M2 | Código de divergencia | Derivados | Columnas `fund_master` |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | enforced:FACTSHEET_M1_CQ_ENABLED | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — | `credit_quality` |
-| `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | planned:FND-0484 | planned:FND-0442 | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status | `geography` |
+| `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | planned:FND-0484 | dormant:GEO_FACTSHEET_TIER_ENABLED | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status | `geography` |
 | `Hedging_Policy` | DECLARED | KIID, nombre | ficha | — | — | enforced:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `HDG_SRC_DIVERGENCE` | — | `hedging_policy` |
 | `Asset_Currency` | UNDECIDED | KIID, nombre | ficha | — | — | enforced:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `ACY_SRC_DIVERGENCE` | — | `asset_currency` |
 | `Fund_Nature` | DECLARED | KIID, nombre, benchmark KIID | Morningstar, P2 realizado, ficha | — | — | enforced:FACTSHEET_M1_NATURE_ENABLED | forbidden | `NAT_SRC_DIVERGENCE` | — | `fund_nature` |
