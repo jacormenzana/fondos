@@ -110,3 +110,13 @@ A failure keeps that switch OFF; the other can still ship.
     (`_geo_worldwide_guard`);
   - re-measured on dev before the freeze: G1 changed-source precision, G2 / G3 unchanged; the effect on funds outside G1-G3 (any route) is counted over the whole
     corpus and reported as aggregates only (no fund of a sealed set is displayed); it is judged on the holdouts with the gates of section 7, unchanged.
+- 2026-12-07, owner rulings (FND-0442 logs 3625-3626), before calibration and before any holdout or reserve was opened. Measured first: every fund holds
+  exactly ONE geography edition (2,751; all downloaded 2026-12-01, next refresh about 2026-12-31), so with `min_consecutive_editions = 2` the tier writes
+  nothing before then.
+  - **Q2b is judged on the SHADOW result** (section 7 unchanged otherwise): on holdout B, a fund "changes" when the tier's shadow result (what it writes once
+    a second agreeing edition exists) differs from the stored pair; the opening floor (n_changed >= 55) counts those. A later write needs the next edition
+    to reach the same result as today's, so every value the tier can write from today's editions is judged now.
+  - **Groups with fewer than 15 regional (or emerging) cases** are calibrated, not switched off: threshold = the highest share among the false-positive
+    candidates + max(3 pp, the one-sided 95 % Wilson upper bound of the observed false-positive rate, 0 of n candidates). Groups with at least 15 cases
+    keep + 3 pp. A threshold above 100 % still means no threshold (tier off for that group).
+  - Confirmed without change: the country map choices and the hysteresis band 0.05 (`GEO_FACTSHEET_BAND`); the inter-rater check stays (the owner labels).
