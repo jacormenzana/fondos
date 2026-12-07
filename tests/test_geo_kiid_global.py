@@ -274,6 +274,17 @@ def test_the_opening_check_refuses_before_the_freeze_and_a_dev_set(monkeypatch):
     assert K.main(["--stage", "open", "--set", "holdout_a"]) == 3                                            # refused, sealed
 
 
+def test_holdout_b_stays_sealed_after_the_freeze(monkeypatch):
+    monkeypatch.setattr(K, "_git_messages", lambda: ["docs: freeze\n\nGEO-KIID-GLOBAL-FROZEN"])            # Q2b not viable (log 3643)
+    for name in ("holdout_b", "reserve_b"):
+        with pytest.raises(PermissionError, match="sealed for good"):
+            K._assert_readable(name)
+    with pytest.raises(PermissionError, match="sealed for good"):
+        K.stage_open("holdout_b")
+    K._assert_readable("holdout_a")                                                                          # unlocked by the marker
+    K._assert_readable("dev")
+
+
 def test_measure_counts_wrong_named_regions_for_gate_one():
     f = lambda isin, geo, dev, label, region="": {"isin": isin, "group": "equity", "src_off": "default", "src_on": "factsheet", "label": label,
                                                   "region": region, "geography": geo, "development_status": dev}

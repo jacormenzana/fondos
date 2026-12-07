@@ -6,7 +6,7 @@ document text) under doc/audit/geo_kiid_global/.
   --stage sample              draw holdout A + its reserve, holdout B + its reserve, then dev; refuses to overwrite an existing draw (a sealed sample is drawn once).
   --stage read --set dev      print the investing sentences of every fund of the dev sample, in batches, to be labelled by reading (document first, blind to the
                               factsheet). holdout_a / reserve_a / holdout_b / reserve_b are refused until a commit message carries GEO-KIID-GLOBAL-FROZEN.
-  --stage open --set holdout_a|holdout_b
+  --stage open --set holdout_a  (holdout_b / reserve_b stay sealed for good: Q2b not viable, PREREG section 10, log 3643)
                               after the freeze only: the frozen code on the holdout prints ONLY n_changed (Geography, Development_Status or
                               Geography_Source would change; holdout B on the 2b tier's SHADOW result, PREREG section 10); below 55 it extends from the reserve
                               in order; writes opened_<holdout>.csv once (ISIN and strata, never an outcome). read / measure on a holdout use that list.
@@ -51,6 +51,7 @@ import geo_ground_truth as ggt                                                # 
 OUT = ROOT / "doc" / "audit" / "geo_kiid_global"
 FROZEN_MARKER = "GEO-KIID-GLOBAL-FROZEN"
 SEALED = ("holdout_a", "reserve_a", "holdout_b", "reserve_b")
+SEALED_FOR_GOOD = ("holdout_b", "reserve_b")                                  # Q2b not viable (PREREG section 10, log 3643): never opened, kept unseen
 SIZES = {"holdout_a": 125, "reserve_a": 100, "holdout_b": 80, "reserve_b": 100, "dev_per_group": 15}
 MIN_PER_GROUP_A = 20
 EDITION_MAX_AGE_DAYS = 120
@@ -160,6 +161,13 @@ def _git_messages() -> list:
         return []
 
 
+def _assert_readable(name: str) -> None:
+    """Sealed sets wait for the freeze; holdout B / reserve B stay sealed after it too (Q2b not viable, PREREG section 10, log 3643)."""
+    if name in SEALED_FOR_GOOD:
+        raise PermissionError(f"{name} stays sealed for good: Q2b is not viable (PREREG section 10, FND-0442 log 3643)")
+    gt.assert_readable(name, gt.holdout_unlocked(_git_messages(), FROZEN_MARKER), sealed=SEALED)
+
+
 def stage_sample(today: date) -> int:
     if OUT.exists() and any(OUT.glob("*.csv")):
         print(f"[REFUSED] {OUT} already holds a draw: a sealed sample is drawn once")
@@ -184,7 +192,7 @@ def stage_sample(today: date) -> int:
 
 
 def stage_read(name: str, batch: int, size: int, width: int) -> int:
-    gt.assert_readable(name, gt.holdout_unlocked(_git_messages(), FROZEN_MARKER), sealed=SEALED)
+    _assert_readable(name)
     listed = _listed(name)
     part = listed[batch * size: (batch + 1) * size]
     docs = {x["isin"]: x for x in ggt._load({r["isin"] for r in part})}
@@ -349,7 +357,7 @@ def stage_open(name: str) -> int:
     if name not in RESERVE_OF:
         print(f"[REFUSED] --stage open takes holdout_a or holdout_b, not {name}")
         return 2
-    gt.assert_readable(name, gt.holdout_unlocked(_git_messages(), FROZEN_MARKER), sealed=SEALED)
+    _assert_readable(name)
     target = OUT / f"opened_{name}.csv"
     if target.exists():
         print(f"[REFUSED] {target.name} exists: a holdout is opened once")
@@ -388,7 +396,7 @@ def _listed(name: str) -> list:
 
 
 def stage_measure(name: str) -> int:
-    gt.assert_readable(name, gt.holdout_unlocked(_git_messages(), FROZEN_MARKER), sealed=SEALED)
+    _assert_readable(name)
     from proyecto1.core import classify_utils as cu
     listed = _listed(name)
     with open(OUT / f"labels_{name}.csv", encoding="utf-8") as fh:
