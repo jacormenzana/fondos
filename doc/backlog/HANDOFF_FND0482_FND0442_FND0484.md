@@ -22,11 +22,10 @@ START
 - Preflight: python scripts/gov/repo/preflight_check.py --mine <files>.
   - .claude/settings.local.json and SKILL.md belong to another session: never touch them.
 - Verify the receipts:
-  - delivery_attest.py --verify <full sha of 366bceb>: the last code commit (audit tool + tests; it covers 3bbd011). The run was started at the end of the last session.
+  - delivery_attest.py --verify <full sha of 366bceb>: the last code commit (audit tool + tests; its tree includes 3bbd011). PASSED 2026-12-07, scope area, 270 passed.
   - delivery_attest.py --verify <full sha of c0e3dcc>: docs_only receipt, PASSED.
   - The previous full receipt was 27d2de4, PASS (9,400).
-  - If the 366bceb receipt is missing or died with the session, run ONE receipt in the background: --head <sha of 366bceb>.
-  - If it FAILS, re-run only the failing file, fix, commit.
+  - A later code commit gets ONE receipt at the end of its slice. If it FAILS, re-run only the failing file, fix, commit.
   - A stale out/audit/delivery_attest.lock with a dead PID blocks receipts for 4 h (FND-0485). Check the PID before removing it.
 - Read:
   - doc/audit/GEO_KIID_GLOBAL_FND-0442.md: "State" and the Phase 2 bullets from "Owner ruling (log 3643)" on;
