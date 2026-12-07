@@ -53,9 +53,9 @@ LU0143551892;global;;las empresas pueden estar en cualquier parte del mundo, inc
 LU1932912527;not_stated;;tendencias y temas geopolíticos, sociales y económicos, no region stated
 LU0113993801;emerging;;sociedades de mercados emergentes
 LU0280438648;emerging;;bonos empresariales y gubernamentales emitidos en mercados emergentes
-LU2632499682;global;;emisores del segmento de las infraestructuras globales
-IE00B9CCRM71;global;;bonos en USD o cubiertos; inversiones de cualquier lugar del mundo
+LU2632499682;not_stated;;global sector word only (segmento de las infraestructuras globales) [corrected 2026-12-07, PREREG s10, log 3637]
+IE00B9CCRM71;not_stated;;currency only (bonos en USD o cubiertos), rule 1 [first-rater error corrected 2026-12-07, log 3637]
 LU0618658370;global;;high yield de empresas norteamericanas y europeas [two regions, North America + Europe: Global by the derivation; flag for the owner]
 LU2409249781;emerging;;sociedades de mercados emergentes
-LU0554840073;global;;cambios estructurales en el gasto de consumo mundial
-LU1277647431;global;;emisores del segmento de las infraestructuras globales
+LU0554840073;not_stated;;theme only (gasto de consumo mundial) [corrected 2026-12-07, PREREG s10, log 3637]
+LU1277647431;not_stated;;global sector word only (segmento de las infraestructuras globales) [corrected 2026-12-07, PREREG s10, log 3637]
