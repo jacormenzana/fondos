@@ -146,3 +146,10 @@ A failure keeps that switch OFF; the other can still ship.
   - It gets each document's objective section (`objective_excerpt`, 2,500 characters) plus every investing sentence, and the rules of run 2.
     Stored unedited in `doc/audit/geo_kiid_global/interrater_run3.csv`; `--stage kappa --run 3`; gate kappa >= 0.8 unchanged; Gwet's AC1 reported,
     not gating. A run-3 failure stops calibration and goes back to the owner.
+- 2026-12-07, inter-rater run 3 PASSED (kappa 0.810, AC1 0.814; log 3640; disclosed: the agent's rule 5 also said "a single country inside a region
+  counts as that region"). Owner rulings (log 3641), before calibration:
+  - Disputes: LU2842969151 and IE0005300136 -> `global`; LU2132880910 -> `region` North America.
+  - The first rater re-reads the 59 FND-0441 holdout `not_stated` labels quoted "no mandate sentence found" (objective section plus every investing
+    sentence) under the settled rules.
+  - Corrections live in `doc/audit/geo_kiid_global/label_corrections.csv` (isin, label, region, quote, basis), applied on top of the label files by
+    `--stage kappa` and `--stage calibrate`; the FND-0441 files stay as that study measured them. Every change is listed in the decision record.
