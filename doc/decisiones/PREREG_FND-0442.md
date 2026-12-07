@@ -153,3 +153,11 @@ A failure keeps that switch OFF; the other can still ship.
     sentence) under the settled rules.
   - Corrections live in `doc/audit/geo_kiid_global/label_corrections.csv` (isin, label, region, quote, basis), applied on top of the label files by
     `--stage kappa` and `--stage calibrate`; the FND-0441 files stay as that study measured them. Every change is listed in the decision record.
+- 2026-12-07, after calibration (FND-0442 log 3642: no T_region in any nature group, so under section 6 the 2b tier is off in every group) and before
+  the freeze and any holdout or reserve was opened. Owner ruling (log 3643): **Q2b is not viable.**
+  - `GEO_FACTSHEET_TIER_ENABLED` stays OFF for good; no threshold is written to `shared.config`.
+  - Holdout B and reserve B are never opened: they stay sealed and unread after the `GEO-KIID-GLOBAL-FROZEN` commit (the tool refuses them), so a
+    later study can still use them as unseen data.
+  - The freeze covers 2a alone. Sections 7 and 9 apply to 2a only: holdout A and its G1 subset are judged; the replay writes
+    `diff_step2a_only.csv` only; the `Geography_Source` CHECK DDL (`factsheet` value) is no longer needed.
+  - The Emerging-share signal (equity T_em 0.344) is not written. It remains an input to FND-0484's Geography M1, as an INFO divergence only.
