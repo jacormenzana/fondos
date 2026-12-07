@@ -126,3 +126,14 @@ A failure keeps that switch OFF; the other can still ship.
   `labels_dev.csv`, the decision record or any label. Its labels are stored unedited in `doc/audit/geo_kiid_global/interrater.csv` (replacing the
   unfilled `interrater_owner.csv`); `--stage kappa` and its gate (>= 0.8, else stop and revisit the rules) are unchanged. Caveat: same model family as
   the first rater, so errors may correlate; this is weaker evidence than a human second rater and is reported as such.
+- 2026-12-07, inter-rater run 1 FAILED (kappa 0.519, n 20, gate 0.8; FND-0442 log 3636; `interrater.csv` kept on record) and calibration stopped;
+  owner rulings (log 3637), before any re-run, calibration or holdout:
+  - **Section 5 rule added:** a word of global scope that says WHERE the fund invests ("invierte a escala mundial", "empresas de todo el mundo", a
+    globally / internationally diversified portfolio, world markets) is a global mandate; one attached to a sector, segment, theme or trend
+    ("segmento de las infraestructuras globales", "gasto de consumo mundial") is not (as rule 2): `not_stated` unless another sentence states where.
+  - **First-rater corrections** under that rule and rule 1, made in one commit before run 2 and listed in the decision record: LU2632499682,
+    LU1277647431, LU0554840073 (sector / theme) and IE00B9CCRM71 (a currency quote) -> `not_stated`. Every other dev label re-checked against both rules.
+  - **Run 2:** a NEW blind fresh agent labels 20 OTHER dev rows: the 40 dev rows not in run 1, in md5 order of the ISIN, the first 20. It gets the same
+    text the first rater read (every investing sentence of `geo_ground_truth.investment_sentences`, no sentence or character cut; the objective
+    excerpt when there is none) and the full rules: section 5, the rule above, and the passive-index ruling of log 3617 (a passive fund's replicated
+    index universe is its mandate). Stored unedited in `doc/audit/geo_kiid_global/interrater_run2.csv`; `--stage kappa` judges it; gate 0.8 unchanged.
