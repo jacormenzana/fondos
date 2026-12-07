@@ -6,9 +6,14 @@ document text) under doc/audit/geo_kiid_global/.
   --stage sample              draw holdout A + its reserve, holdout B + its reserve, then dev; refuses to overwrite an existing draw (a sealed sample is drawn once).
   --stage read --set dev      print the investing sentences of every fund of the dev sample, in batches, to be labelled by reading (document first, blind to the
                               factsheet). holdout_a / reserve_a / holdout_b / reserve_b are refused until a commit message carries GEO-KIID-GLOBAL-FROZEN.
+  --stage open --set holdout_a|holdout_b
+                              after the freeze only: the frozen code on the holdout prints ONLY n_changed (Geography, Development_Status or
+                              Geography_Source would change; holdout B on the 2b tier's SHADOW result, PREREG section 10); below 55 it extends from the reserve
+                              in order; writes opened_<holdout>.csv once (ISIN and strata, never an outcome). read / measure on a holdout use that list.
   --stage measure --set dev   the 2a guard against the labels (labels_<set>.csv): per group, Geography_Source with the guard OFF and ON (classify_utils.
                               derive_geography_source, the stored value), and the precision of the changed sources (PREREG section 7: right / changed, one-sided 95 %
-                              Wilson and exact lower bounds). Sealed sets refused before the freeze, like --stage read.
+                              Wilson and exact lower bounds), and gate 1 (wrong named regions / Emerging). holdout_b / reserve_b: the 2b tier's outcome on the
+                              SHADOW result (PREREG section 10). Sealed sets refused before the freeze, like --stage read.
   --stage kappa               the blind inter-rater check (PREREG section 5): Cohen's kappa of the owner's interrater_owner.csv against labels_dev.csv on the
                               same rows (category = label, or region:<region>); refuses while a row of the owner's file is unlabelled; lists the disagreements.
                               Gate: kappa >= 0.8 before any calibration.
@@ -180,8 +185,7 @@ def stage_sample(today: date) -> int:
 
 def stage_read(name: str, batch: int, size: int, width: int) -> int:
     gt.assert_readable(name, gt.holdout_unlocked(_git_messages(), FROZEN_MARKER), sealed=SEALED)
-    with open(OUT / f"{name}.csv", encoding="utf-8") as fh:
-        listed = list(csv.DictReader(fh))
+    listed = _listed(name)
     part = listed[batch * size: (batch + 1) * size]
     docs = {x["isin"]: x for x in ggt._load({r["isin"] for r in part})}
     print(f"[{name}] batch {batch}: funds {batch * size + 1}-{batch * size + len(part)} of {len(listed)}")
@@ -240,13 +244,15 @@ def measure_sources(funds) -> dict:
         part = [f for f in funds if g == "all" or f["group"] == g]
         changed = [f for f in part if f["src_off"] != f["src_on"]]
         right = [f for f in changed if source_right(f["src_on"], f["label"], f["region"], f["geography"], f["development_status"])]
+        named = [f for f in changed if f["geography"] != "Global" or f["development_status"] in EMERGING_STATUSES]
         out[g] = {"n": len(part), "transitions": Counter(f"{f['src_off']}->{f['src_on']}" for f in changed),
                   "changed": len(changed), "right": len(right), "wrong": sorted(f["isin"] for f in changed if f not in right),
+                  "wrong_named": sum(not value_right(f["label"], f["region"], f["geography"], f["development_status"]) for f in named),   # gate 1
                   "values_right": sum(value_right(f["label"], f["region"], f["geography"], f["development_status"]) for f in part)}
     return out
 
 
-def _load_measure(isins) -> dict:
+def _load_measure(isins, params=None) -> dict:
     import shared.config  # noqa: F401  loads .env
     from shared.db import get_connection
     conn = get_connection()
@@ -259,31 +265,157 @@ def _load_measure(isins) -> dict:
     finally:
         conn.close()
     keys = ("isin", "geography", "development_status", "name", "benchmark", "nature", "theme", "text", "status")
-    return {r[0]: dict(zip(keys, r)) for r in rows}
+    out = {r[0]: dict(zip(keys, r)) for r in rows}
+    if params is not None:                                             # holdout B: the 2b tier's inputs, read as the pipeline reads them
+        from shared.config import GEO_FACTSHEET_SUM_MAX_PCT
+        from shared.geo_breakdown import load_editions, load_stored_pairs
+        conn = get_connection()
+        try:
+            editions = load_editions(conn, list(isins), n=params["min_editions"], sum_max=float(GEO_FACTSHEET_SUM_MAX_PCT))
+            stored = load_stored_pairs(conn, list(isins))
+            conn.rollback()
+        finally:
+            conn.close()
+        for isin, d in out.items():
+            d["editions"], d["stored"] = editions.get(isin, []), stored.get(isin)
+    return out
+
+
+# --- the opening check (PREREG section 4; Q2b on the shadow result, section 10) ---------------------------------------------------------------------
+OPENING_FLOOR = 55                 # PREREG section 4: a holdout opens with at least 55 funds whose Geography, Development_Status or Geography_Source change
+OPENED_FIELDS = {"holdout_a": _FIELDS["holdout_a"] + ("origin",), "holdout_b": _FIELDS["holdout_b"] + ("origin",)}
+RESERVE_OF = {"holdout_a": "reserve_a", "holdout_b": "reserve_b"}
+
+
+def tier_outcome(result, keep: tuple) -> tuple:
+    """The (token, source) Q2b is judged on (PREREG section 10, owner 2026-12-07): the written pair when N editions agree, else the SHADOW result (what the
+    tier writes once a second agreeing edition exists), else `keep`. Pure."""
+    from shared.factsheet_evidence.tier import WRITE
+    if result.evidence == WRITE:
+        return result.value, result.source
+    if result.shadow is not None:
+        return result.shadow[0], result.shadow[1]
+    return keep
+
+
+def b_outcome(d: dict, params: dict) -> tuple:
+    """(Geography, Development_Status, Geography_Source) of one holdout-B fund under the 2b tier, judged on its shadow result; the stored triple when the
+    tier gives no label. The token is derived as the pipeline derives it (_derive_geography_en, derive_development_status). d: geography,
+    development_status, name, nature, editions, stored. Pure apart from the classifier."""
+    from proyecto1.core import classify_utils as cu
+    token = cu.geography_es_token(d["geography"], d["development_status"])
+    stored = d.get("stored") or (None, None)
+    r = cu.resolve_geography_factsheet(token, "default", nature=d["nature"], editions=d.get("editions") or [], stored_value=stored[0],
+                                       stored_source=stored[1], params=params, detail=True)
+    value, source = tier_outcome(r, (token, "default"))
+    if source == "default" or not value:
+        return d["geography"], d["development_status"], "default"
+    name_l = (d.get("name") or "").lower()
+    geo = cu._derive_geography_en(value, name_l)
+    return geo, cu.derive_development_status(value, geo, name_l), source
+
+
+def a_changed(d: dict) -> bool:
+    """Whether the 2a guard changes one holdout-A fund: its Geography_Source (derive_geography_source OFF vs ON) or its KIID value. Pure apart from the
+    classifier."""
+    from proyecto1.core import classify_utils as cu
+    args = (d["geography"], d["text"], d["name"], d["benchmark"], d["nature"], d["theme"], d["status"])
+    if cu.derive_geography_source(*args, benchmark_guard=False) != cu.derive_geography_source(*args, benchmark_guard=True):
+        return True
+    return cu.geography_kiid_trace(d["text"] or "", benchmark_guard=False)[0] != cu.geography_kiid_trace(d["text"] or "", benchmark_guard=True)[0]
+
+
+def b_changed(d: dict, params: dict) -> bool:
+    return b_outcome(d, params) != (d["geography"], d["development_status"], "default")
+
+
+def open_holdout(holdout, reserve, changed, floor: int = OPENING_FLOOR) -> tuple:
+    """(opened list, n_changed, reserve funds used, floor met): the holdout, extended from the reserve in its order until `floor` changed funds (PREREG
+    section 4). `changed(isin)` -> bool. Pure."""
+    opened = [{**r, "origin": "holdout"} for r in holdout]
+    n = sum(bool(changed(r["isin"])) for r in holdout)
+    used = 0
+    for r in reserve:
+        if n >= floor:
+            break
+        opened.append({**r, "origin": "reserve"})
+        used += 1
+        n += bool(changed(r["isin"]))
+    return opened, n, used, n >= floor
+
+
+def stage_open(name: str) -> int:
+    """Run the frozen code on a holdout and print ONLY n_changed; write opened_<holdout>.csv (ISIN and strata, never an outcome) once the floor is met."""
+    if name not in RESERVE_OF:
+        print(f"[REFUSED] --stage open takes holdout_a or holdout_b, not {name}")
+        return 2
+    gt.assert_readable(name, gt.holdout_unlocked(_git_messages(), FROZEN_MARKER), sealed=SEALED)
+    target = OUT / f"opened_{name}.csv"
+    if target.exists():
+        print(f"[REFUSED] {target.name} exists: a holdout is opened once")
+        return 2
+    lists = {}
+    for key in (name, RESERVE_OF[name]):
+        with open(OUT / f"{key}.csv", encoding="utf-8") as fh:
+            lists[key] = list(csv.DictReader(fh))
+    params = None
+    if name == "holdout_b":
+        from shared.geo_breakdown import factsheet_params
+        params = factsheet_params(date.today())
+        if not any(params["t_region"].values()) and not any(params["t_em"].values()):
+            print("[REFUSED] no T_region / T_em in shared.config: calibrate first (--stage calibrate, then the config commit)")
+            return 2
+    db = _load_measure([r["isin"] for rows in lists.values() for r in rows], params=params)
+    check = (lambda i: i in db and a_changed(db[i])) if name == "holdout_a" else (lambda i: i in db and b_changed(db[i], params))
+    opened, n, used, ok = open_holdout(lists[name], lists[RESERVE_OF[name]], check)
+    print(f"[OPEN {name}] n_changed {n} (floor {OPENING_FLOOR}) | holdout {len(lists[name])} + reserve {used} of {len(lists[RESERVE_OF[name]])}")
+    if not ok:
+        print(f"[REFUSED] {name} stays sealed: the reserve is exhausted below the floor (PREREG section 4); report to the owner")
+        return 1
+    text = gt.sample_csv(opened, OPENED_FIELDS[name])
+    target.write_bytes(text.encode("utf-8"))
+    print(f"[OPEN {name}] {target.name}: {len(opened)} funds, sha256 {gt.digest(text)}")
+    return 0
+
+
+def _listed(name: str) -> list:
+    """The funds of one set: an opened holdout (opened_<name>.csv, from --stage open) or the drawn list. A holdout not yet opened is refused."""
+    path = OUT / (f"opened_{name}.csv" if name in RESERVE_OF else f"{name}.csv")
+    if not path.exists():
+        raise PermissionError(f"{name} is not opened: run --stage open --set {name} first (PREREG section 4)")
+    with open(path, encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
 
 
 def stage_measure(name: str) -> int:
     gt.assert_readable(name, gt.holdout_unlocked(_git_messages(), FROZEN_MARKER), sealed=SEALED)
     from proyecto1.core import classify_utils as cu
-    with open(OUT / f"{name}.csv", encoding="utf-8") as fh:
-        listed = list(csv.DictReader(fh))
+    listed = _listed(name)
     with open(OUT / f"labels_{name}.csv", encoding="utf-8") as fh:
         labels = {r["isin"]: r for r in csv.DictReader(fh, delimiter=";")}
-    db = _load_measure([r["isin"] for r in listed])
+    params = None
+    if name in ("holdout_b", "reserve_b"):                             # Q2b: the 2b tier on the stored (2a-independent) default funds, shadow result
+        from shared.geo_breakdown import factsheet_params
+        params = factsheet_params(date.today())
+    db = _load_measure([r["isin"] for r in listed], params=params)
     funds = []
     for r in listed:
         d, lab = db.get(r["isin"]), labels.get(r["isin"])
         if d is None or lab is None:
             print(f"[SKIP] {r['isin']}: {'not in fund_master' if d is None else 'no label'}")
             continue
+        base = {"isin": r["isin"], "group": r.get("group") or r.get("nature_group"), "label": lab["label"], "region": lab.get("region") or ""}
+        if params is not None:
+            geo, dev, src = b_outcome(d, params)
+            funds.append({**base, "geography": geo, "development_status": dev, "src_off": "default", "src_on": src})
+            continue
         args = (d["geography"], d["text"], d["name"], d["benchmark"], d["nature"], d["theme"], d["status"])
-        funds.append({"isin": r["isin"], "group": r.get("group") or r.get("nature_group"), "label": lab["label"], "region": lab.get("region") or "",
-                      "geography": d["geography"], "development_status": d["development_status"],
+        funds.append({**base, "geography": d["geography"], "development_status": d["development_status"],
                       "src_off": cu.derive_geography_source(*args, benchmark_guard=False), "src_on": cu.derive_geography_source(*args, benchmark_guard=True)})
     for g, m in measure_sources(funds).items():
         wl, ex = lower_bounds(m["right"], m["changed"])
         bounds = f" | Wilson lower {wl:.3f}, exact lower {ex:.3f}" if wl is not None else ""
-        print(f"[{name} {g}] n {m['n']} | changed sources {m['changed']}, right {m['right']}{bounds} | transitions {dict(m['transitions'])}"
+        print(f"[{name} {g}] n {m['n']} | changed sources {m['changed']}, right {m['right']}{bounds} | wrong named regions / Emerging {m['wrong_named']} | transitions {dict(m['transitions'])}"
               f" | values right {m['values_right']} of {m['n']}" + (f" | wrong: {', '.join(m['wrong'])}" if m["wrong"] and name not in SEALED else ""))
     return 0
 
@@ -426,7 +558,7 @@ def stage_calibrate() -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--stage", choices=["sample", "read", "measure", "kappa", "calibrate"], required=True)
+    ap.add_argument("--stage", choices=["sample", "read", "open", "measure", "kappa", "calibrate"], required=True)
     ap.add_argument("--set", dest="name", choices=list(_FIELDS), default="dev")
     ap.add_argument("--batch", type=int, default=0)
     ap.add_argument("--size", type=int, default=20)
@@ -435,6 +567,8 @@ def main(argv=None) -> int:
     try:
         if args.stage == "sample":
             return stage_sample(date.today())
+        if args.stage == "open":
+            return stage_open(args.name)
         if args.stage == "measure":
             return stage_measure(args.name)
         if args.stage == "kappa":

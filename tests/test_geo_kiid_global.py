@@ -213,3 +213,70 @@ def test_the_calibration_edition_is_the_latest_usable():
     eds = [{"as_of": d(2026, 11, 30), "ok": False}, {"as_of": d(2026, 10, 31), "ok": True}, {"as_of": d(2026, 9, 30), "ok": True}]
     assert K.calibration_edition(eds, lambda e: e["ok"])["as_of"] == d(2026, 10, 31)
     assert K.calibration_edition([], lambda e: True) is None and K.calibration_edition(None, lambda e: True) is None
+
+
+# --- the opening check and Q2b on the shadow result (PREREG sections 4 and 10) -----------------------------------------------------------------------
+from shared import geo_breakdown as gb  # noqa: E402
+
+B_PARAMS = {"t_region": {"equity": 0.80, "mixed": 0.85, "bonds": 0.85}, "t_em": {"equity": 0.60, "mixed": 0.70, "bonds": 0.70}, "band": 0.05,
+            "min_mapped_share": 0.70, "domicile_max_share": 0.50, "max_age_days": 120, "retained_stale_months": 12,
+            "writable_regions": ("Europe", "North America", "Japan"), "min_editions": 2, "today": date(2026, 12, 7)}
+EUROPE_ROWS = [("France", 30.0), ("Germany", 25.0), ("United Kingdom", 20.0), ("Switzerland", 10.0), ("Netherlands", 8.0), ("Poland", 2.0)]
+EM_ROWS = [("China", 25.0), ("Taiwan", 18.0), ("India", 17.0), ("Korea (Republic of)", 12.0), ("Brazil", 6.0), ("South Africa", 4.0)]
+
+
+def _bed(rows, as_of):
+    return {**gb.edition_measures(rows, sum_max=100.01), "as_of": as_of, "data_as_of": as_of}
+
+
+def _b(rows, n=1, nature="Renta Variable", name="Some Equity Fund"):
+    eds = [_bed(rows, date(2026, 11, 30)), _bed(rows, date(2026, 10, 31))][:n]
+    return {"geography": "Global", "development_status": "Global/Mixed", "name": name, "nature": nature, "editions": eds, "stored": None}
+
+
+def test_q2b_is_judged_on_the_shadow_result_of_one_edition():
+    assert K.b_outcome(_b(EUROPE_ROWS, n=1), B_PARAMS) == ("Europe", "Developed", "factsheet")             # shadow: what a second agreeing edition writes
+    assert K.b_outcome(_b(EUROPE_ROWS, n=2), B_PARAMS) == ("Europe", "Developed", "factsheet")             # written
+    assert K.b_outcome(_b(EM_ROWS, n=1), B_PARAMS) == ("Global", "Emerging", "factsheet")
+    assert K.b_changed(_b(EUROPE_ROWS), B_PARAMS) and K.b_changed(_b(EM_ROWS), B_PARAMS)
+    assert K.b_outcome(_b(EUROPE_ROWS, nature="Monetario"), B_PARAMS) == ("Global", "Global/Mixed", "default")   # structural: no label
+    assert not K.b_changed(_b([]), B_PARAMS) and not K.b_changed(_b(EUROPE_ROWS, n=0), B_PARAMS)
+    off = {**B_PARAMS, "t_region": {"equity": None, "mixed": None, "bonds": None}, "t_em": {"equity": None, "mixed": None, "bonds": None}}
+    assert not K.b_changed(_b(EUROPE_ROWS), off)                                                           # uncalibrated: the tier gives nothing
+
+
+def test_tier_outcome_prefers_the_written_pair_then_the_shadow_then_keep():
+    from shared.factsheet_evidence.tier import TierResult
+    assert K.tier_outcome(TierResult("Europa", "factsheet", None, "rule:x", evidence="write"), ("Global", "default")) == ("Europa", "factsheet")
+    assert K.tier_outcome(TierResult("Global", "default", None, "fallthrough", evidence="shadow", shadow=("EEUU", "factsheet", None)),
+                          ("Global", "default")) == ("EEUU", "factsheet")
+    assert K.tier_outcome(TierResult("Global", "default", None, "fallthrough", evidence="disagree"), ("Global", "default")) == ("Global", "default")
+
+
+def test_open_holdout_extends_from_the_reserve_in_order_until_the_floor():
+    hold = [{"isin": f"H{i}"} for i in range(10)]
+    res = [{"isin": f"R{i}"} for i in range(10)]
+    changed = {"H1", "H2", "H3", "R0", "R4", "R5", "R9"}.__contains__
+    opened, n, used, ok = K.open_holdout(hold, res, changed, floor=5)
+    assert (n, used, ok) == (5, 5, True) and [r["isin"] for r in opened][-1] == "R4" and opened[-1]["origin"] == "reserve"
+    assert K.open_holdout(hold, res, changed, floor=3)[1:] == (3, 0, True)                                  # the holdout alone meets it
+    assert K.open_holdout(hold, res, changed, floor=8)[1:] == (7, 10, False)                                 # reserve exhausted: stays sealed
+    assert K.OPENING_FLOOR == 55 and K.OPENED_FIELDS["holdout_b"][-1] == "origin"
+
+
+def test_the_opening_check_refuses_before_the_freeze_and_a_dev_set(monkeypatch):
+    monkeypatch.setattr(K, "_git_messages", lambda: ["feat: no marker"])
+    with pytest.raises(PermissionError):
+        K.stage_open("holdout_b")
+    with pytest.raises(PermissionError):
+        K.stage_measure("holdout_a")
+    assert K.stage_open("dev") == 2
+    assert K.main(["--stage", "open", "--set", "holdout_a"]) == 3                                            # refused, sealed
+
+
+def test_measure_counts_wrong_named_regions_for_gate_one():
+    f = lambda isin, geo, dev, label, region="": {"isin": isin, "group": "equity", "src_off": "default", "src_on": "factsheet", "label": label,
+                                                  "region": region, "geography": geo, "development_status": dev}
+    m = K.measure_sources([f("A", "Europe", "Developed", "region", "Europe"), f("B", "Europe", "Developed", "global"),
+                           f("C", "Global", "Emerging", "global"), f("D", "Global", "Global/Mixed", "not_stated")])
+    assert m["equity"]["wrong_named"] == 2 and (m["equity"]["changed"], m["equity"]["right"]) == (4, 2)
