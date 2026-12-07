@@ -291,6 +291,7 @@ def _load_measure(isins, params=None) -> dict:
 
 # --- the opening check (PREREG section 4; Q2b on the shadow result, section 10) ---------------------------------------------------------------------
 OPENING_FLOOR = 55                 # PREREG section 4: a holdout opens with at least 55 funds whose Geography, Development_Status or Geography_Source change
+OPENING_FLOOR_RULED = {"holdout_a": 44}   # owner ruling (PREREG section 10, log 3645): every changed fund of holdout A + its whole reserve at the frozen code
 OPENED_FIELDS = {"holdout_a": _FIELDS["holdout_a"] + ("origin",), "holdout_b": _FIELDS["holdout_b"] + ("origin",)}
 RESERVE_OF = {"holdout_a": "reserve_a", "holdout_b": "reserve_b"}
 
@@ -375,8 +376,9 @@ def stage_open(name: str) -> int:
             return 2
     db = _load_measure([r["isin"] for rows in lists.values() for r in rows], params=params)
     check = (lambda i: i in db and a_changed(db[i])) if name == "holdout_a" else (lambda i: i in db and b_changed(db[i], params))
-    opened, n, used, ok = open_holdout(lists[name], lists[RESERVE_OF[name]], check)
-    print(f"[OPEN {name}] n_changed {n} (floor {OPENING_FLOOR}) | holdout {len(lists[name])} + reserve {used} of {len(lists[RESERVE_OF[name]])}")
+    floor = OPENING_FLOOR_RULED.get(name, OPENING_FLOOR)
+    opened, n, used, ok = open_holdout(lists[name], lists[RESERVE_OF[name]], check, floor=floor)
+    print(f"[OPEN {name}] n_changed {n} (floor {floor}) | holdout {len(lists[name])} + reserve {used} of {len(lists[RESERVE_OF[name]])}")
     if not ok:
         print(f"[REFUSED] {name} stays sealed: the reserve is exhausted below the floor (PREREG section 4); report to the owner")
         return 1

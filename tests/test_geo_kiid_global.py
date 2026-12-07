@@ -262,6 +262,7 @@ def test_open_holdout_extends_from_the_reserve_in_order_until_the_floor():
     assert K.open_holdout(hold, res, changed, floor=3)[1:] == (3, 0, True)                                  # the holdout alone meets it
     assert K.open_holdout(hold, res, changed, floor=8)[1:] == (7, 10, False)                                 # reserve exhausted: stays sealed
     assert K.OPENING_FLOOR == 55 and K.OPENED_FIELDS["holdout_b"][-1] == "origin"
+    assert K.OPENING_FLOOR_RULED == {"holdout_a": 44}                                                       # owner ruling, log 3645
 
 
 def test_the_opening_check_refuses_before_the_freeze_and_a_dev_set(monkeypatch):
