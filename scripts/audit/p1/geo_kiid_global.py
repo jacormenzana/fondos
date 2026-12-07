@@ -14,8 +14,8 @@ document text) under doc/audit/geo_kiid_global/.
                               derive_geography_source, the stored value), and the precision of the changed sources (PREREG section 7: right / changed, one-sided 95 %
                               Wilson and exact lower bounds), and gate 1 (wrong named regions / Emerging). holdout_b / reserve_b: the 2b tier's outcome on the
                               SHADOW result (PREREG section 10). Sealed sets refused before the freeze, like --stage read.
-  --stage kappa               the blind inter-rater check (PREREG section 5): Cohen's kappa of the owner's interrater_owner.csv against labels_dev.csv on the
-                              same rows (category = label, or region:<region>); refuses while a row of the owner's file is unlabelled; lists the disagreements.
+  --stage kappa               the blind inter-rater check (PREREG section 5): Cohen's kappa of the second rater's interrater.csv (a blind fresh agent, PREREG section 10) against labels_dev.csv on the
+                              same rows (category = label, or region:<region>); refuses while a row of the second rater's file is unlabelled; lists the disagreements.
                               Gate: kappa >= 0.8 before any calibration.
   --stage calibrate           T_region / T_em per nature group for the 2b factsheet tier (PREREG section 6: zero false positives + 3 pp; a group with fewer
                               than 15 regional / emerging cases: + max(3 pp, Wilson upper bound), PREREG section 10) on the FND-0441 labelled sets + dev, the latest usable edition of each;
@@ -440,14 +440,17 @@ def cohen_kappa(pairs) -> tuple:
     return (1.0 if expected == 1.0 else (observed - expected) / (1.0 - expected)), observed
 
 
+INTERRATER_FILE = "interrater.csv"   # PREREG section 10 (owner, log 3634): the blind fresh agent's labels, stored unedited
+
+
 def stage_kappa() -> int:
-    with open(OUT / "interrater_owner.csv", encoding="utf-8") as fh:
+    with open(OUT / INTERRATER_FILE, encoding="utf-8") as fh:
         owner = list(csv.DictReader(fh, delimiter=";"))
     with open(OUT / "labels_dev.csv", encoding="utf-8") as fh:
         mine = {r["isin"]: r for r in csv.DictReader(fh, delimiter=";")}
     blank = [r["isin"] for r in owner if not (r.get("label") or "").strip()]
     if blank:
-        print(f"[REFUSED] {len(blank)} of {len(owner)} rows of interrater_owner.csv are not labelled yet")
+        print(f"[REFUSED] {len(blank)} of {len(owner)} rows of {INTERRATER_FILE} are not labelled yet")
         return 2
     missing = [r["isin"] for r in owner if r["isin"] not in mine]
     if missing:
@@ -459,7 +462,7 @@ def stage_kappa() -> int:
           + ("PASS" if kappa >= KAPPA_GATE else "FAIL (calibration stops; the rules are revisited)"))
     for r, (o, m) in zip(owner, pairs):
         if o != m:
-            print(f"  [DISAGREE] {r['isin']}: owner {o} | assistant {m}")
+            print(f"  [DISAGREE] {r['isin']}: second rater {o} | first rater {m}")
     return 0 if kappa >= KAPPA_GATE else 1
 
 
