@@ -1008,6 +1008,12 @@ HEDGING_RETRACTION_ENABLED: bool = True
 # Shortest KIID text a retraction may rest on. Measured 2026-12-05: the shortest in-universe text has 4,448 characters, the shortest retraction candidate 13,669, none of
 # 2,937 is under 2,000; a shorter text is a truncated extraction, not evidence of absence.
 HEDGING_RETRACT_MIN_KIID_CHARS: int = 2000
+# FND-0325 S2 (2026-12-08): Asset_Currency class-tail guard. The name detector masks an ISO code that only the share-class tail follows (distribution tokens plus at
+# most one class code: "EUR AC", "(EUR) INC", "USD INV ACC", a bare "EUR" at the end; classify_utils._acy_mask_class_tail): that code is the class currency, not
+# the portfolio's (owner 2026-12-08: Asset_Currency is EFFECTIVE). The same switch retracts a stored value that only the unguarded detector reproduces
+# (classify_utils.decide_asset_currency_retraction, writer 'ow', ingestion_log ACY_RETRACT); WRONG_DOC and a KIID text under HEDGING_RETRACT_MIN_KIID_CHARS keep it.
+# Ships OFF: no value changes until the owner's order after the old-vs-new replay. Read at call time by classify_utils and pipeline.
+ASSET_CURRENCY_CLASS_TAIL_ENABLED: bool = False
 # FND-0456 (2026-11-28), two switches, both OFF by owner order until the R6 verdict on FND-0438:
 # - P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED: P1 writes the two quality signals it now loses as fund_data_quality_issues rows: a low-confidence nature
 #   (today only an ingestion_log row) and the SRRI LOW_CONFLICT base level (today a WARN flag with no detail row). It moves Data_Quality_Flag

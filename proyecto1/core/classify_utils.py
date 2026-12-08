@@ -3880,8 +3880,57 @@ _NAME_MULTI_CURRENCY = re.compile(
 )
 
 
-def detect_asset_currency_from_name(fund_name: Optional[str]) -> Optional[str]:
+# FND-0325 S2 (2026-12-08, behind ASSET_CURRENCY_CLASS_TAIL_ENABLED): an ISO code that only the CLASS TAIL follows is the share-class label, not an asset
+# currency. _TRAILING_SHARE_CLASS_SUFFIX masks only "<ccy> ACC|INC|DIS|CAP" at the very end; the name field is truncated (30 characters) and the class tail takes
+# many shapes, so 513 stored values equalled the class currency (profile 2026-12-08, log 3696): "EUR AC", "USD AC", "GBP IN", a bare "EUR" at the end, "(EUR) INC",
+# "USD A ACC", "USD INV ACC", "ACC USD", "BDH-GBP". The class tail = what follows the code: only distribution tokens plus AT MOST ONE class code (letters 1-3,
+# digits 0-2: A, A2, E, INV, T0, LC); anything longer ("GOV BND AE ACC", "HIGH YIELD P", "LIQUID LVNAV A") is the fund's name and the code stays a signal.
+# Only ISO codes: a word ("EURO", "DOLLAR", "STERLING") is never a class label. Only the LAST code of the name can be the class label: a code that another
+# currency token follows ("UBS CHINA OPP (USD) Q EUR ACC", "UBS LEQSV YLD USD P EURHDG AC") is the fund's base currency, and the later one is the class's. The
+# tail is read on the ORIGINAL name (before the suffix and hedge masks remove that later token), so the check runs first (replay 2026-12-08: 7 such retractions).
+_ACY_ISO_CODE = re.compile(r'\b(?:eur|usd|gbp|chf|jpy|cnh|cny)\b', re.IGNORECASE)
+_ACY_ISO_PREFIX = re.compile(r'^(?:eur|usd|gbp|chf|jpy|cnh|cny)')
+_ACY_CLASS_DISTRIBUTION = frozenset({"acc", "ac", "inc", "in", "dis", "dist", "cap"})
+_ACY_CLASS_CODE = re.compile(r'^[a-z]{1,3}\d{0,2}$|^\d{1,2}$')
+
+
+def _acy_class_tail(rest: str) -> bool:
+    """True when `rest` (the text after an ISO code) is only the share-class tail: distribution tokens plus at most one class code, and no other currency
+    token (EUR, EURHDG, USDH...). Pure."""
+    codes = 0
+    for tok in re.findall(r'[a-z0-9]+', (rest or "").lower()):
+        if _ACY_ISO_PREFIX.match(tok):
+            return False
+        if tok in _ACY_CLASS_DISTRIBUTION:
+            continue
+        if _ACY_CLASS_CODE.match(tok):
+            codes += 1
+            if codes > 1:
+                return False
+            continue
+        return False
+    return True
+
+
+def _acy_mask_class_tail(name: str) -> str:
+    """`name` with every ISO code that only the class tail follows blanked (same length, so match positions keep their order). Pure."""
+    out = name
+    for m in _ACY_ISO_CODE.finditer(name):
+        if _acy_class_tail(name[m.end():]):
+            out = out[:m.start()] + " " * (m.end() - m.start()) + out[m.end():]
+    return out
+
+
+def _asset_currency_class_tail_enabled() -> bool:
+    """FND-0325 S2 switch `ASSET_CURRENCY_CLASS_TAIL_ENABLED` (shared/config.py, default False). Read at call time; absent config = OFF."""
+    return bool(getattr(_cfg_catalog, "ASSET_CURRENCY_CLASS_TAIL_ENABLED", False)) if _cfg_catalog is not None else False
+
+
+def detect_asset_currency_from_name(fund_name: Optional[str], class_tail_guard: Optional[bool] = None) -> Optional[str]:
     """
+    class_tail_guard (FND-0325 S2): None = the ASSET_CURRENCY_CLASS_TAIL_ENABLED switch; True masks every ISO code that only the class tail follows
+    (_acy_mask_class_tail); False = the behaviour before FND-0325 (the replay and the retraction measure both states with it).
+
     Infiere la divisa de los ACTIVOS/estrategia del fondo (distinta de
     Fund_Currency, la divisa de la CLASE DE PARTICIPACIÓN) a partir de su
     nombre -- p.ej. "SISF US DOLLAR LIQUIDITY" -> 'USD', "PICTET EUR BONDS"
@@ -3912,7 +3961,10 @@ def detect_asset_currency_from_name(fund_name: Optional[str]) -> Optional[str]:
     """
     if not fund_name:
         return None
-    _name_for_search = _TRAILING_SHARE_CLASS_SUFFIX.sub('', fund_name)
+    _name_for_search = fund_name
+    if _asset_currency_class_tail_enabled() if class_tail_guard is None else class_tail_guard:
+        _name_for_search = _acy_mask_class_tail(_name_for_search)    # first: the tail is read on the original name
+    _name_for_search = _TRAILING_SHARE_CLASS_SUFFIX.sub('', _name_for_search)
     _name_for_search = _HEDGE_TARGET_CURRENCY.sub('', _name_for_search)
     # Señal EXPLÍCITA de multi-divisa en el nombre -> MCY (indeterminado por
     # naturaleza, no dato faltante). Ver ASSET_CURRENCY_MULTI. Se comprueba
@@ -4195,6 +4247,27 @@ def derive_asset_currency_source(asset_currency: Optional[str], kiid_text: Optio
     if fund_name and detect_asset_currency_from_name(fund_name) == asset_currency:
         return "name"
     return "unreproduced"
+
+
+def decide_asset_currency_retraction(stored: Optional[str], kiid_text: Optional[str], kiid_status: Optional[str], fund_name: Optional[str],
+                                     min_kiid_chars: int) -> tuple:
+    """FND-0325 S2: (retract, why) for a stored Asset_Currency when this pass derives none. COALESCE never writes NULL, so a value the class-tail leak produced
+    stays for ever once the detector is fixed. Retract ONLY that value: the KIID text gives nothing, the guarded name detector gives nothing, and the unguarded
+    one (the behaviour that wrote it) reproduces it. Every other stored value is kept (an older extractor, a factsheet fallback: not this rule's to judge).
+    Fail-safe keeps the value: WRONG_DOC, a KIID text under `min_kiid_chars` (a truncated extraction, not evidence of absence). Pure."""
+    if not stored:
+        return False, "no_value"
+    if kiid_status == "WRONG_DOC":
+        return False, "wrong_doc"
+    if not kiid_text or len(kiid_text) < min_kiid_chars:
+        return False, "short_kiid_text"
+    if detect_asset_currency_from_kiid_text(kiid_text):
+        return False, "kiid_signal"
+    if detect_asset_currency_from_name(fund_name, class_tail_guard=True):
+        return False, "name_signal"
+    if detect_asset_currency_from_name(fund_name, class_tail_guard=False) != stored:
+        return False, "not_the_class_tail"
+    return True, "class_tail"
 
 
 def detect_fx_share_class_mismatch(

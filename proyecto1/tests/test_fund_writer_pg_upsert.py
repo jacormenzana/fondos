@@ -254,6 +254,11 @@ def test_asset_currency_source_is_written_only_once_its_column_exists_fnd0483(pg
     assert stored() == ("USD", "kiid")
     upsert_fund_master(pg_conn, base | {"Asset_Currency": "GBP", "Asset_Currency_Source": "name"})
     assert stored() == ("GBP", "name")
+    # FND-0325 S2: a retraction (pipeline marker) overwrites value and source with NULL ('ow'); the marker never reaches the statement
+    upsert_fund_master(pg_conn, base | {"Asset_Currency": None, "Asset_Currency_Source": None, "_asset_currency_cleared": True})
+    assert stored() == (None, None)
+    upsert_fund_master(pg_conn, base | {"Asset_Currency": "GBP", "Asset_Currency_Source": "name"})
+    assert stored() == ("GBP", "name")
 
     # column absent (the owner has not applied the migration): the writer leaves it out of the statement and the value is still written
     monkeypatch.setattr(sc, "optional_column_present", lambda conn, column, *a, **k: column != "asset_currency_source")

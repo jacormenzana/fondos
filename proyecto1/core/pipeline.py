@@ -231,6 +231,8 @@ from core.classify_utils import (
     detect_geography_from_mandate,                          # FND-0441
     derive_geography_source,                                # FND-0441 Step 3
     derive_asset_currency_source,                           # FND-0483 / FND-0325 S1
+    decide_asset_currency_retraction,                       # FND-0325 S2
+    _asset_currency_class_tail_enabled,                     # FND-0325 S2 switch
     _derive_geography_en,                                   # FIX-GEO-1 (traducción ES→EN)
     derive_development_status,                               # FIX-GEO-1 (recalculado, no heredado del bloque)
     validate_geography_universe,                             # FIX-GEO-4 (BL-52, única fuente de verdad)
@@ -637,6 +639,12 @@ def _geo_m1_context(conn):
     ctx = _m1.load_geo_context(conn)
     print(f"[M1-GEO] ON: {len(ctx['geography'])} geography editions loaded")
     return ctx
+
+
+def _acy_min_chars() -> int:
+    """FND-0325 S2: the shortest KIID text an Asset_Currency retraction may rest on, the measured HEDGING_RETRACT_MIN_KIID_CHARS (one floor for both retractions)."""
+    from shared import config as _cfg_acy
+    return int(getattr(_cfg_acy, "HEDGING_RETRACT_MIN_KIID_CHARS", 2000))
 
 
 def _geo_m1_issues(conn, isin, geography, development, source, nature, ctx) -> list:
@@ -3425,7 +3433,19 @@ def run_block(
                 fund_master_record["Geography_Source"] = "factsheet"
             # FND-0483 / FND-0325 S1: where Asset_Currency comes from, on the EFFECTIVE value of this pass (R-4; owner 2026-12-08: EFFECTIVE semantics),
             # after its only writer above. Written only once the owner's column exists (fund_writer, [NORM-024]).
-            fund_master_record["Asset_Currency_Source"] = derive_asset_currency_source(
+            # FND-0325 S2 (ASSET_CURRENCY_CLASS_TAIL_ENABLED): a stored value that only the class-tail leak reproduces is retracted when this pass derives none
+            # (COALESCE never writes NULL); the writer then overwrites value and source ('ow'). Pure decision: classify_utils.decide_asset_currency_retraction.
+            if not fund_master_record.get("Asset_Currency") and _asset_currency_class_tail_enabled():
+                _acy_bd = eff.get_bd_only("Asset_Currency")
+                _acy_retract, _acy_why = decide_asset_currency_retraction(
+                    _acy_bd, kiid_text, kiid_meta.get("KIID_Status"), fund_name, _acy_min_chars())
+                if _acy_retract:
+                    fund_master_record["_asset_currency_cleared"] = True
+                    log_ingestion(conn, isin, "ACY_RETRACT", "INFO",
+                                  f"{isin} Asset_Currency {_acy_bd!r} retracted: only the share-class tail of the name gave it ({_acy_why})")
+                elif _acy_bd and _acy_why == "short_kiid_text":
+                    log_ingestion(conn, isin, "ACY_RETRACT", "WARN", f"{isin} Asset_Currency {_acy_bd!r} kept by the fail-safe ({_acy_why})")
+            fund_master_record["Asset_Currency_Source"] = None if fund_master_record.get("_asset_currency_cleared") else derive_asset_currency_source(
                 eff.get("Asset_Currency", fund_master_record), kiid_text, fund_name, kiid_meta.get("KIID_Status"))
 
             # FND-0484: M1 cross-checks of the FX trio against the DB factsheet, on the final values (INFO rows: never a value, never the flag)

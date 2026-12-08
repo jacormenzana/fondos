@@ -455,6 +455,7 @@ def upsert_fund_master(conn: "psycopg.Connection",
     force_style_null  = record.pop('_style_profile_cleared', False)
     force_mcf_null    = record.pop('_market_cap_focus_cleared', False)
     force_hp_retract  = record.pop('_hedging_policy_cleared', False)   # FND-0325 BL-66: a retracted 'Hedged' -> write the final value, even NULL
+    force_acy_retract = record.pop('_asset_currency_cleared', False)   # FND-0325 S2: a retracted class-tail Asset_Currency -> NULL value and source
     # Package H (FND-0408): lados de comision cuyo PAR (punto + techo) resolvio el pipeline tras una pasada completa -> se escribe como UNIDAD ('ow').
     # Solo existe la marca con ATTRIBUTE_GROUP_WRITE_ENABLED ON; sin ella el writer es el de siempre.
     fee_resolved      = record.pop('_fee_pairs_resolved', None) or {}
@@ -476,6 +477,7 @@ def upsert_fund_master(conn: "psycopg.Connection",
     style_pol   = 'ow' if force_style_null else 'co'  # INTER-SP: NULL para fondos no-RV
     mcf_pol     = 'ow' if force_mcf_null   else 'co'  # INTER-MCF: NULL para fondos no-RV
     hp_pol      = 'ow' if force_hp_retract else 'co'  # FND-0325 BL-66: retracción de 'Hedged' sin señal
+    acy_pol     = 'ow' if force_acy_retract else 'co'  # FND-0325 S2: retracción de la divisa de la clase tomada por divisa de activos
     entry_pair_pol = 'ow' if fee_resolved.get('entry') else 'co'   # Package H: Entry_Fee_Pct + Entry_Fee_Pct_Max
     exit_pair_pol  = 'ow' if fee_resolved.get('exit')  else 'co'   # Package H: Exit_Fee_Pct + Exit_Fee_Pct_Max
 
@@ -505,7 +507,7 @@ def upsert_fund_master(conn: "psycopg.Connection",
         ("Heuristic_Core",              int(record.get("Heuristic_Core", 0)),    'ow'),
         ("SRRI",                        _safe_int(record.get("SRRI")),           'srri'),
         ("Fund_Currency",               record.get("Fund_Currency"),             'co'),
-        ("Asset_Currency",              record.get("Asset_Currency"),            'co'),
+        ("Asset_Currency",              record.get("Asset_Currency"),            acy_pol),
         ("Hedging_Policy",              record.get("Hedging_Policy"),            hp_pol),
         ("Replication_Method",          record.get("Replication_Method"),        'co'),
         ("Derivatives_Usage",           record.get("Derivatives_Usage"),         'co'),
@@ -563,7 +565,7 @@ def upsert_fund_master(conn: "psycopg.Connection",
     # 20261208 not applied yet): never named, one [NORM-024] warning.
     from shared.schema_checks import optional_column_present
     if optional_column_present(conn, "asset_currency_source", "NORM-024", "scripts/mig/fondos/migrate_fund_master_source_column.py --column asset_currency_source"):
-        spec.append(("Asset_Currency_Source", record.get("Asset_Currency_Source"), 'co'))
+        spec.append(("Asset_Currency_Source", record.get("Asset_Currency_Source"), acy_pol))
 
     insert_cols = [c for c, _v, _p in spec]
     # Postgres migration Phase 5c, 2026-09-20: the only dialect-specific piece of this whole

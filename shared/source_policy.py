@@ -216,7 +216,7 @@ POLICIES: tuple = (
                       "asset currency); the factsheet fallback (FND-0325 S4) acts only where the primary gives nothing; M1 vs the currency breakdown is "
                       "built but its materiality stays uncalibrated (never emits) until the name detector stops returning the class currency (FND-0484 record)",
         code_sources=(f"{_CU}::detect_asset_currency_from_kiid_text", f"{_CU}::detect_asset_currency_from_name", f"{_CU}::derive_asset_currency_source",
-                      f"{_SM1}::fx_judgements",
+                      f"{_CU}::decide_asset_currency_retraction", f"{_SM1}::fx_judgements",
                       f"{_SM1}::asset_currency_distance"),
         feeders=_FX_LOADERS + (f"{_PL}::_fx_m1_issues", f"{_PL}::run_block"), loaders=_FX_LOADERS,
         controls=("config:FACTSHEET_M1_FX_ENABLED",), columns=("asset_currency",)),

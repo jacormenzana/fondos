@@ -678,6 +678,8 @@ la ficha, o filas propias discordantes conservan el valor. Nunca crea un valor. 
 
 **Semántica de `Asset_Currency` (propietario 2026-12-08, FND-0325): EFFECTIVE**, la exposición de divisa de la cartera antes de la cobertura de la clase. La divisa de
 la clase (`Fund_Currency`) nunca es divisa de activos: una clase EUR cubierta de un fondo en USD tiene `Asset_Currency` `USD` y `Hedging_Policy` `Hedged`.
+Con `ASSET_CURRENCY_CLASS_TAIL_ENABLED` (FND-0325 S2), un código ISO del nombre al que solo sigue la cola de la clase (`EUR AC`, `(EUR) INC`, `USD INV ACC`)
+es la etiqueta de la clase, no una señal; un valor guardado que solo esa etiqueta reproduce se retracta (`ACY_RETRACT`).
 **`Asset_Currency_Source` (FND-0483):** `kiid`, `name` (la señal que reproduce el valor), `unreproduced` (ninguna lo da ahora), `factsheet` (respaldo de la ficha DB,
 solo con la primaria vacía), `wrong_doc`. Estados de evidencia: `NORMAS_FUENTES_EVIDENCIA.md` §2.
 

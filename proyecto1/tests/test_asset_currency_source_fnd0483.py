@@ -98,7 +98,7 @@ def test_owner_script_is_registered_in_the_vault():
 def test_pipeline_derives_the_source_on_the_effective_value_and_the_reader_allows_it():
     from core._db_utils import _EFF_FIELDS_WHITELIST
     text = PIPELINE.read_text(encoding="utf-8")
-    assert re.search(r'fund_master_record\["Asset_Currency_Source"\] = derive_asset_currency_source\(\s*eff\.get\("Asset_Currency", fund_master_record\)', text)
+    assert re.search(r'fund_master_record\["Asset_Currency_Source"\] = .{0,90}derive_asset_currency_source\(\s*eff\.get\("Asset_Currency", fund_master_record\)', text)
     assert "Asset_Currency" in _EFF_FIELDS_WHITELIST                  # else eff.get raises KeyError for every fund of the pass (FND-0484 lesson)
 
 
