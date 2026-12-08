@@ -1,4 +1,4 @@
-# Handoff: fund-system reliability, state of 2026-12-08
+# Handoff: fund-system reliability, state of 2026-12-08 (evening)
 
 Rewrite this page in place, never amend it.
 
@@ -7,8 +7,30 @@ Rewrite this page in place, never amend it.
 
 | # | Work | Why now | Done when |
 |---|---|---|---|
-| 1 | **B5 session 2** (FND-0471): the pending rows of `doc/audit/AUDIT_B5_INTEGRITY_SWEEP.md` section 1 (macro publication lags and regime history under truncation, `portfolio_builder` classes 1-3, macro regressions and `regime_returns` F10, report other sheets, FX / NAV month-end cells), then ONE full receipt for the package | owner approved B5 ahead of January (12-07) | every cell PASS / DEFECT / NOT TESTABLE with rerunnable evidence |
-| 2 | B6, B7 (B7b empty: D1/D2/D3 deferred to FND-0489 after R6) | plan calendar | see the plan |
+| 1 | **FND-0489 D1 fix inside the R6 window** (Sharpe risk-free basis, both engines). FIRST get the owner's two answers: scope **A** = D1 alone (recommended; D2+D3 stay on FND-0489 after R6) or **B** = D1+D2+D3 now (then he picks D2's design: capture difference up - down, or the ratio with a negative downside ranked first); and "approve" of the plan in section 0.1 | owner 12-08: real capital is (or is about to be) invested in Defensiva, so the exception of his deferral ruling applies (FND-0489 log 3680) | code + tests + ONE full receipt committed; FND-0438 freeze-exception log written; owner given the cmd lines for the full P2 recompute and the DRAFT build |
+| 2 | **B5 session 2** (FND-0471): the pending rows of `doc/audit/AUDIT_B5_INTEGRITY_SWEEP.md` section 1 (macro publication lags and regime history under truncation, `portfolio_builder` classes 1-3, macro regressions and `regime_returns` F10, report other sheets, FX / NAV month-end cells), then ONE full receipt | after item 1 (owner order of packages: the real-money fix first) | every cell PASS / DEFECT / NOT TESTABLE with rerunnable evidence |
+| 3 | B6, B7 | plan calendar | see the plan |
+
+### 0.1 Plan for D1 (proposed 12-08, awaiting the owner's "approve")
+1. Definition: the Sharpe excess rate = the mean of the monthly deposit rate (each month its own rate, forward-filled) over the months of the window's returns
+   (first+1 .. last month), not the rate of the last month. ONE shared helper (P#11) used by P2 `run_pipeline._process_horizon` (since_inception and crisis
+   horizons; today `resolve_rf_rate(last date)`), P2 `rolling_stats` per window (today the window-end rate), and the PIT `pit_metrics` (expanding: the mean over
+   the fund's return months up to t, so PIT-safe; trailing windows: the window's mean; today `aligned_rf` = rate of month t). Sortino reads the same rate, so
+   it follows (not scored today). Check `regime_returns`' convention while there.
+2. A kill switch (name it in `shared/config.py`, register it in `NORMAS_IMPLEMENTACION.md` section 8), ON together with a `CALC_VERSION` bump; part of the PIT
+   risk cache key (`pit_run.risk_cache_flags`).
+3. Tests: hand cases; constant rate = today's value bit for bit; P2 scalar, P2 rolling and PIT equal on the same window (extend the existing parity tests);
+   re-run `scripts/audit/p3/b5_pit_truncation.py` (must stay bit-identical); `*_pg` tests for any SQL; policy scanners.
+4. Before the owner runs anything: predicted effect from `scripts/audit/p2/b5_metric_basis.py` (about 5 of 10 Defensiva funds; the replica reproduces the
+   DRAFT's Defensiva 10/10); ONE full receipt; FND-0438 freeze-exception log naming the commit and `CALC_VERSION` (the first affected scenario is added after
+   his build).
+5. Owner after delivery: the full P2 recompute (12-04 run: about 2 h), the P3 DRAFT build and report, promotion (his decision). The R6 reading must state
+   what changed and when.
+
+Measured 12-08 (FND-0489 log 3680, read-only, builder replica on PRODUCTION's regime and weights): D1 replaces 4 of the 10 Defensiva funds of PRODUCTION
+(LU0474963815 Pictet ST Money Market, LU1873128927 JPM GBP Liquidity, LU0987193777 Amundi Cash USD, LU2095450123 JPM Standard MM: short-history money-market
+classes) and 5 of 10 of the newest DRAFT (also FR00140081Y1 Carmignac Credit 2027); joining FR0000978371, LU0099730524, IE00B138GV00, IE00B905SX62,
+ES0175414012. D1+D2 differs from D1 by ONE Defensiva fund (ES0175414012 -> FR0000447823). Interim use of the current Defensiva selection is the owner's call.
 
 Done on 12-08: **B5 session 1** (`24249c1`, read-only, FND-0471 log 3673). PASS: independent recompute of the scored since-inception metrics (57 funds), NAV view, stored Sharpe formula, PIT truncation at two cuts (bit-identical), no swallowed error in `proyecto2/src/calculations`. DEFECTS: D1 Sharpe subtracts the LAST month's rate (6 of 30 funds move), D2 `capture_ratio` changes sign below a zero downside capture (2 of 30), D3 LOW `momentum_rank` ranks the previous run's returns (0 of 30). Scripts `scripts/audit/p2/b5_metric_basis.py`, `scripts/audit/p3/b5_pit_truncation.py` (reuse their sample and diff helpers in session 2).
 Done on 12-07: sleep test diagnosed (FND-0447 log 3670: Start > Apagar with Fast Startup, not a sleep; both unclean stops were hung shutdowns, no crash); off-box backup gap opened as **FND-0488** (D: absent 12-05, tasks weekly without retry, nothing reports a missing copy).
@@ -60,7 +82,7 @@ Limit accepted: nothing alerts while the PC is off or a task never starts.
 |---|---|
 | 1 | FND-0325 (priority HIGH, set 12-05): its fix runs in its own session from `doc/backlog/HANDOFF_FND0325.md` |
 | 2 | Sleep test still NOT run: 12-04 and 12-06 were Start > Apagar with Fast Startup ON (FND-0447 log 3670). Repeat with Start > Suspender; the TaskScheduler/Operational log is enabled since 12-07, so a missed catch-up now leaves a record |
-| 2b | D1 / D2 / D3 RULED 12-08: after R6, together, after the D2 design is validated and B5 session 2 is done (FND-0489 DEFERRED). Open: does R6 involve real money in Defensiva now? If yes, the exception applies |
+| 2b | D1 / D2 / D3: the 12-08 deferral ruling's exception was TRIGGERED the same day (real capital in Defensiva). Open: scope A or B and "approve" (section 0, item 1). FND-0489 is still DEFERRED in the backlog: move it to IN_PROGRESS when the work starts |
 | 2c | FND-0488: plug in the external disk D: and run 'Fondos PG offbox copy' and 'Fondos PG backup (rotating)' once (last off-box copy 11-28) |
 | 3 | Did the 12-04 "Fondos TEST" message box appear? A box from a scheduled run has never been seen (it only shows when something is overdue) |
 | 4 | 12-04 cycle: report written 14:43, end line 16:29, no work logged between. Cause unverified (a click in the cmd window pausing it is one possibility) |
@@ -104,8 +126,11 @@ Audit: `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`. Persistence evidence
 ## 7. Starter prompt
 ```
 Read doc/backlog/HANDOFF_FUND_RELIABILITY.md. Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
-First tell me: whether the sleep test (section 3, item 2) was run, and whether master is published (deploy watcher).
-This session: work item 1 only (B5 session 2, plan approved 12-07). Read FND-0471 log 3673 and the B5 record first; reuse the session-1 scripts' sample and diff helpers.
+First tell me: whether master is published (deploy watcher) and whether the sleep test (section 3, item 2) was run.
+This session: work item 1 only (FND-0489, the D1 Sharpe risk-free fix inside the R6 window; real capital is in Defensiva). Read FND-0489 logs (3680 onward),
+FND-0471 log 3673 and doc/audit/AUDIT_B5_INTEGRITY_SWEEP.md, then check links (backlog_links.py --for FND-0489).
+My answers to section 0 item 1: scope <A = D1 alone | B = D1+D2+D3, D2 design: ...>; plan 0.1: <approve | corrections>.
+Ask me if they are missing; do not edit code before both are given. The CALC_VERSION bump, the full P2 recompute and the DRAFT build: I run the launchers, you give me the cmd lines.
 Repo edits are allowed, but leave no half-edited file when a monthly task runs. Do not read the shadow comparison fields. No live write, switch flip or promotion without my order.
 One full receipt at the end; if it fails, check whether the failure predates the change before fixing anything.
 Stop after that item and report. Replies in English, ultra-short, decision first.
