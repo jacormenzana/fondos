@@ -1,4 +1,4 @@
-# Handoff: fund-system reliability, state of 2026-12-08 (evening)
+# Handoff: fund-system reliability, state of 2026-12-08 (afternoon)
 
 Rewrite this page in place, never amend it.
 
@@ -7,30 +7,41 @@ Rewrite this page in place, never amend it.
 
 | # | Work | Why now | Done when |
 |---|---|---|---|
-| 1 | **FND-0489 D1 fix inside the R6 window** (Sharpe risk-free basis, both engines). FIRST get the owner's two answers: scope **A** = D1 alone (recommended; D2+D3 stay on FND-0489 after R6) or **B** = D1+D2+D3 now (then he picks D2's design: capture difference up - down, or the ratio with a negative downside ranked first); and "approve" of the plan in section 0.1 | owner 12-08: real capital is (or is about to be) invested in Defensiva, so the exception of his deferral ruling applies (FND-0489 log 3680) | code + tests + ONE full receipt committed; FND-0438 freeze-exception log written; owner given the cmd lines for the full P2 recompute and the DRAFT build |
-| 2 | **B5 session 2** (FND-0471): the pending rows of `doc/audit/AUDIT_B5_INTEGRITY_SWEEP.md` section 1 (macro publication lags and regime history under truncation, `portfolio_builder` classes 1-3, macro regressions and `regime_returns` F10, report other sheets, FX / NAV month-end cells), then ONE full receipt | after item 1 (owner order of packages: the real-money fix first) | every cell PASS / DEFECT / NOT TESTABLE with rerunnable evidence |
+| 1 | **Finish FND-0489 D1** (code done `73397ea`, switch OFF): the owner's flip (section 0.1), then he runs the recompute and the DRAFT build; the agent then reads the selection diff (Defensiva first) and writes the FND-0438 log line with the first affected scenario | real capital in Defensiva; the owner holds new Defensiva capital until the corrected DRAFT is built and reviewed | flip committed with its own full receipt; recompute + DRAFT RC 0; diff recorded on FND-0489 and in `AUDIT_B5_INTEGRITY_SWEEP.md` |
+| 2 | **B5 session 2** (FND-0471), only AFTER item 1 is deployed and verified, on the new `CALC_VERSION`: the four control blocks in section 0.2 plus the pending rows of `AUDIT_B5_INTEGRITY_SWEEP.md` section 1, then ONE full receipt | owner order 12-08 | every cell PASS / DEFECT / NOT TESTABLE with rerunnable evidence; the four gates of 0.2 PASS or a ticket per defect |
 | 3 | B6, B7 | plan calendar | see the plan |
 
-### 0.1 Plan for D1 (proposed 12-08, awaiting the owner's "approve")
-1. Definition: the Sharpe excess rate = the mean of the monthly deposit rate (each month its own rate, forward-filled) over the months of the window's returns
-   (first+1 .. last month), not the rate of the last month. ONE shared helper (P#11) used by P2 `run_pipeline._process_horizon` (since_inception and crisis
-   horizons; today `resolve_rf_rate(last date)`), P2 `rolling_stats` per window (today the window-end rate), and the PIT `pit_metrics` (expanding: the mean over
-   the fund's return months up to t, so PIT-safe; trailing windows: the window's mean; today `aligned_rf` = rate of month t). Sortino reads the same rate, so
-   it follows (not scored today). Check `regime_returns`' convention while there.
-2. A kill switch (name it in `shared/config.py`, register it in `NORMAS_IMPLEMENTACION.md` section 8), ON together with a `CALC_VERSION` bump; part of the PIT
-   risk cache key (`pit_run.risk_cache_flags`).
-3. Tests: hand cases; constant rate = today's value bit for bit; P2 scalar, P2 rolling and PIT equal on the same window (extend the existing parity tests);
-   re-run `scripts/audit/p3/b5_pit_truncation.py` (must stay bit-identical); `*_pg` tests for any SQL; policy scanners.
-4. Before the owner runs anything: predicted effect from `scripts/audit/p2/b5_metric_basis.py` (about 5 of 10 Defensiva funds; the replica reproduces the
-   DRAFT's Defensiva 10/10); ONE full receipt; FND-0438 freeze-exception log naming the commit and `CALC_VERSION` (the first affected scenario is added after
-   his build).
-5. Owner after delivery: the full P2 recompute (12-04 run: about 2 h), the P3 DRAFT build and report, promotion (his decision). The R6 reading must state
-   what changed and when.
+### 0.1 D1: delivered and what is left (owner 12-08: scope A, plan approved)
+- **Delivered `73397ea`** (published): `shared/risk_free.py` = the mean monthly deposit rate over the window's return months (first+1 .. last), one helper for
+  P2 horizons (`rolling_stats.horizon_rf_rate` in `_process_horizon`), the P2 rolling series, the PIT expanding and trailing windows (in the PIT risk cache key)
+  and the clean-room `shadow_reconciliation`. Switch `SHARPE_RF_PERIOD_MEAN_ENABLED` = **False** (a P2 bundle flag, families risk + rolling; OFF changes no
+  fingerprint). Evidence in `AUDIT_B5_INTEGRITY_SWEEP.md` D1. Full receipt: see section 2.
+- **The flip was refused to the agent** (switch change, classifier). It is two lines: `shared/config.py` `SHARPE_RF_PERIOD_MEAN_ENABLED: bool = True` and
+  `proyecto2/src/pipeline/run_pipeline.py` `CALC_VERSION = "20261208"` (and the `"20261116"` in root `AGENTS.md`). The non-pg suite was already run with the
+  switch forced ON (all pass bar one hook test that only fails outside the hermetic run). The flip commit needs its own full receipt BEFORE the recompute.
+- **Owner lines after the flip** (cmd.exe): `cd /d C:\desarrollo\fondos` then `scripts\launch\P2P3_runCycle.bat --no-discover --force` (pure recompute + DRAFT
+  + POST audit + report; data were refreshed 12-04/12-06; about 2-4 h). Promotion stays his decision.
+- Predicted (FND-0489 log 3680, builder replica): D1 replaces 4 of 10 PRODUCTION Defensiva funds (LU0474963815, LU1873128927, LU0987193777, LU2095450123),
+  5 of 10 of the newest DRAFT (also FR00140081Y1); joining FR0000978371, LU0099730524, IE00B138GV00, IE00B905SX62, ES0175414012. D2 and D3 stay on FND-0489 after R6.
 
-Measured 12-08 (FND-0489 log 3680, read-only, builder replica on PRODUCTION's regime and weights): D1 replaces 4 of the 10 Defensiva funds of PRODUCTION
-(LU0474963815 Pictet ST Money Market, LU1873128927 JPM GBP Liquidity, LU0987193777 Amundi Cash USD, LU2095450123 JPM Standard MM: short-history money-market
-classes) and 5 of 10 of the newest DRAFT (also FR00140081Y1 Carmignac Credit 2027); joining FR0000978371, LU0099730524, IE00B138GV00, IE00B905SX62,
-ES0175414012. D1+D2 differs from D1 by ONE Defensiva fund (ES0175414012 -> FR0000447823). Interim use of the current Defensiva selection is the owner's call.
+### 0.2 B5 session 2: owner's mandatory controls (2026-12-08; run only after D1 is deployed and verified)
+1. **Look-ahead (strict PIT):** macro inputs filtered by publication date, not period end; flash values overwritten in place (vintage exposure measured, a
+   conservative lag floor if no vintages); forward-fill with an explicit staleness cap, never interpolated; rolling / expanding macro regressions (transforms,
+   standardisation, betas, R2) use only observations <= t - lag, no full-sample centring; young-fund fallback uses pre-cutoff data only; EUR conversion by
+   share-class currency, hedged classes not converted twice, holiday carry-forward backward only; non-EUR crosses scanned for 0 / NULL / holiday spikes;
+   retired funds eligible before retirement only. **Gate:** extend the 2019-12 / 2024-06 truncation test through FX-adjusted NAVs, macro features, betas,
+   composite scores and the final P3 selections and weights: any diff > 1e-15 fails. A leak is fixed in a shared causal helper with a cut-off-invariance
+   test and a before / after count for Defensiva, Equilibrada, Dinamica.
+2. **P2 vs P3 consistency:** diff the two engines on rf and Sharpe / Sortino windows (post-D1; `regime_returns` still uses the flat 4 %), eligibility filters
+   (nature, class, investor type, minimum investment from `silver.fund_distributor_terms` / KIID, young funds), FX source and missing data, macro lags /
+   lookbacks / shrinkage, winsorisation, NULL handling, normalisation. **Gate:** both engines on 2019-12, 2024-06 and the latest date over one universe:
+   eligible sets, sub-metrics and composite scores agree to 1e-12 (1e-15 where deterministic), or the difference is unified or documented as a boundary.
+3. **The 9/10 Equilibrada gap:** builder and the session-1 simulator on the newest DRAFT's inputs, dumping stage A (eligible set), B (sub-metrics and
+   composite per ISIN), C (tie-break order: an explicit deterministic tie-breaker such as ISIN ASC), D (constraints: weight bounds, nature quotas, 15 %
+   drawdown cap, return band, turnover). **Gate:** name the 2 diverging ISINs, the stage and the root cause; patch the inconsistent rule; 10/10 in all three
+   sub-portfolios (Dinamica's 6/10 is the duplicate-twin rule the replica lacks: part of this gate).
+4. **Closure:** remaining report sheets match `gold` (FX denominators, no stale cache); a new HIGH defect: classify its effect on the three sub-portfolios,
+   ticket it, and pause before touching frozen R6 code unless authorised; ONE full receipt; update the audit record and this page.
 
 Done on 12-08: **B5 session 1** (`24249c1`, read-only, FND-0471 log 3673). PASS: independent recompute of the scored since-inception metrics (57 funds), NAV view, stored Sharpe formula, PIT truncation at two cuts (bit-identical), no swallowed error in `proyecto2/src/calculations`. DEFECTS: D1 Sharpe subtracts the LAST month's rate (6 of 30 funds move), D2 `capture_ratio` changes sign below a zero downside capture (2 of 30), D3 LOW `momentum_rank` ranks the previous run's returns (0 of 30). Scripts `scripts/audit/p2/b5_metric_basis.py`, `scripts/audit/p3/b5_pit_truncation.py` (reuse their sample and diff helpers in session 2).
 Done on 12-07: sleep test diagnosed (FND-0447 log 3670: Start > Apagar with Fast Startup, not a sleep; both unclean stops were hung shutdowns, no crash); off-box backup gap opened as **FND-0488** (D: absent 12-05, tasks weekly without retry, nothing reports a missing copy).
@@ -64,7 +75,8 @@ inventory of point-in-time calculations with a truncation test (B5), delete lega
 ## 2. State (verify before relying on it)
 | Item | State |
 |---|---|
-| Git | `24249c1` (B5 session 1) and this handoff committed 12-08; the preflight of 12-08 showed the **deploy watcher DOWN**, so master is not published until the owner restarts it (`python scripts/gov/backlog/owner_deploy.py watch`, or log on again) |
+| Git | `73397ea` (FND-0489 D1, switch OFF) published 12-08; the deploy watcher is UP again (started 12-08 07:56). Full receipt of `73397ea`: PASS, 9,434 passed / 0 failed (digest dee47c3f74f3). Logs: FND-0489 3689, FND-0438 freeze exception 3690 |
+| FND-0489 | IN_PROGRESS (12-08, scope A); collision pair with FND-0471 decided RELATED (adjudication 105) |
 | Last cycle | `P1P2P3_runCycle` 12-04 10:38-16:29, RC 0; freshness gate all OK (NAV p10 12-02); P2 audit PASS_WITH_WARNINGS (`post_20261204_142806_p2`) |
 | PRODUCTION / newest DRAFT | `cartera_shock_energetico_202611_b20261115113822` / `cartera_shock_energetico_202612_b20261206020252` (built 12-06, not promoted; the 12-04 DRAFT had 11 of 30 funds not accessible at DB, report-only) |
 | Backtest | since `54004c2` the PIT applies the 84-month floor; the next `3_Backtesting` recomputes the peer and score caches (cold, about 10 min) and reports the live rule (Case 2 at 25 bp: Sharpe 0.647, max DD -11.34%) |
@@ -81,8 +93,8 @@ Limit accepted: nothing alerts while the PC is off or a task never starts.
 | # | Item |
 |---|---|
 | 1 | FND-0325 (priority HIGH, set 12-05): its fix runs in its own session from `doc/backlog/HANDOFF_FND0325.md` |
-| 2 | Sleep test still NOT run: 12-04 and 12-06 were Start > Apagar with Fast Startup ON (FND-0447 log 3670). Repeat with Start > Suspender; the TaskScheduler/Operational log is enabled since 12-07, so a missed catch-up now leaves a record |
-| 2b | D1 / D2 / D3: the 12-08 deferral ruling's exception was TRIGGERED the same day (real capital in Defensiva). Open: scope A or B and "approve" (section 0, item 1). FND-0489 is still DEFERRED in the backlog: move it to IN_PROGRESS when the work starts |
+| 2 | Sleep test still NOT run: 12-04 and 12-06 were Start > Apagar with Fast Startup ON (FND-0447 log 3670); since then only a 3-second suspend (12-07 21:23) and Fast Startup boots (BootType 0x1, 12-07 18:12 and 12-08 07:54). Repeat with Start > Suspender over a scheduled task time; the TaskScheduler/Operational log is enabled since 12-07 |
+| 2b | D1 flip (section 0.1): his order, then the recompute and DRAFT lines |
 | 2c | FND-0488: plug in the external disk D: and run 'Fondos PG offbox copy' and 'Fondos PG backup (rotating)' once (last off-box copy 11-28) |
 | 3 | Did the 12-04 "Fondos TEST" message box appear? A box from a scheduled run has never been seen (it only shows when something is overdue) |
 | 4 | 12-04 cycle: report written 14:43, end line 16:29, no work logged between. Cause unverified (a click in the cmd window pausing it is one possibility) |
@@ -127,11 +139,9 @@ Audit: `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`. Persistence evidence
 ```
 Read doc/backlog/HANDOFF_FUND_RELIABILITY.md. Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
 First tell me: whether master is published (deploy watcher) and whether the sleep test (section 3, item 2) was run.
-This session: work item 1 only (FND-0489, the D1 Sharpe risk-free fix inside the R6 window; real capital is in Defensiva). Read FND-0489 logs (3680 onward),
-FND-0471 log 3673 and doc/audit/AUDIT_B5_INTEGRITY_SWEEP.md, then check links (backlog_links.py --for FND-0489).
-My answers to section 0 item 1: scope <A = D1 alone | B = D1+D2+D3, D2 design: ...>; plan 0.1: <approve | corrections>.
-Ask me if they are missing; do not edit code before both are given. The CALC_VERSION bump, the full P2 recompute and the DRAFT build: I run the launchers, you give me the cmd lines.
-Repo edits are allowed, but leave no half-edited file when a monthly task runs. Do not read the shadow comparison fields. No live write, switch flip or promotion without my order.
-One full receipt at the end; if it fails, check whether the failure predates the change before fixing anything.
-Stop after that item and report. Replies in English, ultra-short, decision first.
+This session: work item 1 only (finish FND-0489 D1, section 0.1). State first: is SHARPE_RF_PERIOD_MEAN_ENABLED ON and CALC_VERSION 20261208
+committed with a passing full receipt, and did my P2P3 recompute + DRAFT build end RC 0? Then read the DRAFT's selection diff against PRODUCTION
+(Defensiva first), record it on FND-0489 and in doc/audit/AUDIT_B5_INTEGRITY_SWEEP.md, and log the first affected scenario on FND-0438.
+Do not read the shadow comparison fields. No live write, switch flip or promotion without my order.
+Stop after that item and report. B5 session 2 (section 0.2) is the next session. Replies in English, ultra-short, decision first.
 ```
