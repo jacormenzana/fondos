@@ -168,7 +168,7 @@ Toda decisión debe poder reconstruirse a partir de seis elementos. Cobertura a 
 
 | Elemento | `Credit_Quality` | `Geography` | `Hedging_Policy` | `Asset_Currency` | `Fund_Nature` |
 |---|---|---|---|---|---|
-| Fuente usada | `credit_quality_source` | `geography_source` | falta (FND-0483) | falta (FND-0483) | falta (FND-0483) |
+| Fuente usada | `credit_quality_source` | `geography_source` | falta (FND-0483) | `asset_currency_source` (FND-0483, código 2026-12-08; columna tras la migración del propietario) | falta (FND-0483) |
 | Evidencia documental | texto KIID / edición de la ficha | texto KIID / nombre / mandato / índice | texto KIID / nombre | texto KIID / nombre | texto KIID / nombre / benchmark |
 | Fecha de la evidencia | KIID: `fund_kiid_metadata`; ficha: `as_of` / `data_as_of` de la edición | KIID | KIID; ficha `as_of` en el log `BL66_HP_RETRACT` | KIID | KIID; `srri_nav` por corrida de P2 |
 | Regla que clasificó | mensaje DQ `CQ_FACTSHEET*` / `ingestion_log` | `ingestion_log` | `BL66_HP_RETRACT` | `ingestion_log` | `NATURE_*` en `ingestion_log` |
@@ -236,7 +236,7 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 | `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | enforced:FACTSHEET_M1_CQ_ENABLED | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — | `credit_quality` |
 | `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | enforced:FACTSHEET_M1_GEO_ENABLED | dormant:GEO_FACTSHEET_TIER_ENABLED | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status | `geography` |
 | `Hedging_Policy` | DECLARED | KIID, nombre | ficha | — | — | enforced:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `HDG_SRC_DIVERGENCE` | — | `hedging_policy` |
-| `Asset_Currency` | UNDECIDED | KIID, nombre | ficha | — | — | enforced:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `ACY_SRC_DIVERGENCE` | — | `asset_currency` |
+| `Asset_Currency` | EFFECTIVE | KIID, nombre | ficha | NOT_DISCOVERED, SECONDARY_HELD | `asset_currency_source` | enforced:FACTSHEET_M1_FX_ENABLED | planned:FND-0325 | `ACY_SRC_DIVERGENCE` | — | `asset_currency` |
 | `Fund_Nature` | DECLARED | KIID, nombre, benchmark KIID | Morningstar, P2 realizado, ficha | — | — | enforced:FACTSHEET_M1_NATURE_ENABLED | forbidden | `NAT_SRC_DIVERGENCE` | — | `fund_nature` |
 | `Benchmark_Asset_Class` | EFFECTIVE | benchmark KIID | Morningstar | — | — | not_a_defect | forbidden | — | — | — |
 | `Fund_Currency` | DECLARED | KIID, nombre | ficha (`currency`) | — | — | enforced:FACTSHEET_M1_FX_ENABLED | forbidden | `FCY_SRC_DIVERGENCE` | — | `fund_currency` |

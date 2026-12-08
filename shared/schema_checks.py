@@ -380,6 +380,10 @@ FND0441_FUND_MASTER_NEW: list[str] = ["Geography_Source"]
 # requirement below: the code ships before the owner applies db/migrations/20261205_fund_master_credit_quality_source.sql and never names the column while it is absent
 # (fund_writer, shared.credit_breakdown.source_column_present, [NORM-022]). Move it into FUND_MASTER_COLUMNS_CURRENT at S6, once the migration is live.
 FND0402_FUND_MASTER_OPTIONAL: list[str] = ["Credit_Quality_Source"]
+# FND-0483 / FND-0325 S1 (2026-12-08): Asset_Currency_Source -- the signal that reproduces Asset_Currency (classify_utils.ACY_SOURCES). OPTIONAL for the same reason
+# (db/migrations/20261208_fund_master_asset_currency_source.sql, owner-applied; fund_writer, optional_column_present, [NORM-024]). Move it into
+# FUND_MASTER_COLUMNS_CURRENT once the migration is live.
+FND0483_FUND_MASTER_OPTIONAL: list[str] = ["Asset_Currency_Source"]
 FUND_MASTER_COLUMNS_CURRENT: list[str] = FUND_MASTER_COLUMNS_V23 + FND0246_FUND_MASTER_NEW + FND0408_FUND_MASTER_NEW + FND0441_FUND_MASTER_NEW
 FUND_MASTER_COLUMNS_CURRENT_SET: frozenset = frozenset(FUND_MASTER_COLUMNS_CURRENT)
 assert len(FUND_MASTER_COLUMNS_CURRENT_SET) == 63, (
@@ -484,6 +488,30 @@ def _table_columns(conn, table: str) -> set[str]:
         (table.lower(),),
     )
     return {r["column_name"] for r in cur.fetchall()}
+
+
+_OPTIONAL_COLUMN_SEEN: dict = {}        # (id(conn), table, column) -> bool
+_OPTIONAL_COLUMN_WARNED: set = set()      # (table, column) already warned in this process
+
+
+def optional_column_present(conn, column: str, norm_code: str, apply_script: str, table: str = "silver.fund_master") -> bool:
+    """Whether an OPTIONAL column (one the code ships before the owner's additive migration) exists: the one check behind every writer that must not name a
+    column until it exists (Credit_Quality_Source [NORM-022], Asset_Currency_Source [NORM-024]). Checked once per connection, in its own SAVEPOINT; an
+    unreadable catalog counts as absent; absent -> one `[norm_code]` warning per process naming the owner's `apply_script`."""
+    key = (id(conn), table, column)
+    if key not in _OPTIONAL_COLUMN_SEEN:
+        from shared.db import fail_soft_block
+        try:
+            with fail_soft_block(conn):
+                _OPTIONAL_COLUMN_SEEN[key] = conn.execute(
+                    "SELECT 1 FROM pg_attribute WHERE attrelid = %s::regclass AND attname = %s AND NOT attisdropped", (table, column)).fetchone() is not None
+        except Exception:                                            # noqa: BLE001 -- unreadable catalog = absent (the writer then skips the column)
+            _OPTIONAL_COLUMN_SEEN[key] = False
+        if not _OPTIONAL_COLUMN_SEEN[key] and (table, column) not in _OPTIONAL_COLUMN_WARNED:
+            _OPTIONAL_COLUMN_WARNED.add((table, column))
+            import logging
+            logging.getLogger(__name__).warning(f"[{norm_code}] {table}.{column} absent: it is not written until the owner applies {apply_script} --apply")
+    return _OPTIONAL_COLUMN_SEEN[key]
 
 
 def verify_db_schema(conn, tables=None) -> dict[str, list[str]]:

@@ -676,6 +676,11 @@ ninguna señal actual sostiene (texto KIID y nombre según `derive_hedging_polic
 luego el defecto de divisa natural: `Unhedged` o `NULL`), escrito con `'ow'`. Seguro ante fallos: `WRONG_DOC`, texto KIID < 2.000 caracteres, error o texto vacío de
 la ficha, o filas propias discordantes conservan el valor. Nunca crea un valor. `NULL` aquí sigue siendo «no descubierto».
 
+**Semántica de `Asset_Currency` (propietario 2026-12-08, FND-0325): EFFECTIVE**, la exposición de divisa de la cartera antes de la cobertura de la clase. La divisa de
+la clase (`Fund_Currency`) nunca es divisa de activos: una clase EUR cubierta de un fondo en USD tiene `Asset_Currency` `USD` y `Hedging_Policy` `Hedged`.
+**`Asset_Currency_Source` (FND-0483):** `kiid`, `name` (la señal que reproduce el valor), `unreproduced` (ninguna lo da ahora), `factsheet` (respaldo de la ficha DB,
+solo con la primaria vacía), `wrong_doc`. Estados de evidencia: `NORMAS_FUENTES_EVIDENCIA.md` §2.
+
 **Exposición desconocida (FND-0325, `shared/fx_exposure`):** una clase EUR no 'Hedged' (incluido `NULL`) con `Asset_Currency` `NULL` no cuenta como exposición en el
 presupuesto (la regla no cambia); su peso se muestra aparte (`unknown`, «sin divisa de activos») en el registro del build, el de promoción y la portada del informe.
 

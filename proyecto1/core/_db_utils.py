@@ -54,8 +54,8 @@ except ModuleNotFoundError:
 _EFF_FIELDS_WHITELIST = frozenset({
     # Geográficos / Universo (Development_Status: FND-0484 slice 10, the Geography M1 reads the effective pair)
     "Geography", "Investment_Universe", "Investment_Focus", "Development_Status",
-    # Cobertura de divisa
-    "Hedging_Policy", "Fund_Currency",
+    # Cobertura de divisa (Asset_Currency: FND-0483 / FND-0325 S1, its source is derived on the effective value)
+    "Hedging_Policy", "Fund_Currency", "Asset_Currency",
     # Sectorial / temático
     "Sector_Focus", "Theme",
     # Benchmark

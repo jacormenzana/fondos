@@ -90,6 +90,9 @@ CREATE TABLE IF NOT EXISTS silver.fund_master (
                                             -- Migration for a live database: db/migrations/20261126_fund_master_geography_source.sql
     credit_quality_source          text     -- FND-0402 S4: the evidence that produced `credit_quality` (classify_utils.CQ_SOURCES), written with it (both or neither); NULL = no value or not written yet.
         CHECK (credit_quality_source IS NULL OR credit_quality_source IN ('name','default','regulatory','not_applicable','kiid','factsheet')),
+    asset_currency_source          text     -- FND-0483 / FND-0325 S1: the signal that reproduces `asset_currency` (classify_utils.derive_asset_currency_source; 'factsheet' = the DB
+                                            -- factsheet fallback); NULL = no value or not derived yet. Migration for a live database: db/migrations/20261208_fund_master_asset_currency_source.sql
+        CHECK (asset_currency_source IS NULL OR asset_currency_source IN ('kiid','name','factsheet','unreproduced','wrong_doc')),
     CONSTRAINT fund_master_credit_quality_source_pair
         CHECK (credit_quality_source IS NULL OR credit_quality IS NULL OR ((credit_quality = 'Not Applicable') = (credit_quality_source = 'not_applicable')))
                                             -- Migration for a live database: db/migrations/20261205_fund_master_credit_quality_source.sql

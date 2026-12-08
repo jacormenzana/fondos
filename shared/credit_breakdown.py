@@ -78,29 +78,14 @@ def factsheet_params() -> dict:
             "ig_window_months": int(CQ_IG_WINDOW_MONTHS), "usable_min_rated_share": float(CQ_USABLE_MIN_RATED_SHARE), "retained_stale_months": int(CQ_RETAINED_STALE_MONTHS)}
 
 
-_Q_SOURCE_COLUMN = ("SELECT 1 FROM pg_attribute WHERE attrelid = 'silver.fund_master'::regclass AND attname = 'credit_quality_source' "
-                    "AND NOT attisdropped")
 _Q_STORED_PAIRS = "SELECT isin, credit_quality, credit_quality_source FROM silver.fund_master"
-_source_column_seen: dict = {}
 
 
 def source_column_present(conn) -> bool:
     """Whether fund_master.credit_quality_source exists (FND-0402 S4, added by db/migrations/20261205_fund_master_credit_quality_source.sql, owner-applied).
-    Checked once per connection, in its own SAVEPOINT; absent -> one [NORM-022] warning per process and the column is never named."""
-    key = id(conn)
-    if key not in _source_column_seen:
-        from shared.db import fail_soft_block
-        try:
-            with fail_soft_block(conn):
-                _source_column_seen[key] = conn.execute(_Q_SOURCE_COLUMN).fetchone() is not None
-        except Exception:                                            # noqa: BLE001 -- unreadable catalog = absent (the writer then skips the column)
-            _source_column_seen[key] = False
-        if not _source_column_seen[key] and not _source_column_seen.get("warned"):
-            _source_column_seen["warned"] = True
-            import logging
-            logging.getLogger(__name__).warning("[NORM-022] fund_master.credit_quality_source absent: Credit_Quality_Source is not written until the owner applies "
-                                                "scripts/mig/fondos/migrate_fund_master_credit_quality_source.py --apply")
-    return _source_column_seen[key]
+    The generic check (shared.schema_checks.optional_column_present): once per connection; absent -> one [NORM-022] warning per process, the column never named."""
+    from shared.schema_checks import optional_column_present
+    return optional_column_present(conn, "credit_quality_source", "NORM-022", "scripts/mig/fondos/migrate_fund_master_credit_quality_source.py")
 
 
 def load_stored_pairs(conn) -> dict:

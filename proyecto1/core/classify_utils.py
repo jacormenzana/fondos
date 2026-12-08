@@ -4175,6 +4175,28 @@ def detect_asset_currency_from_kiid_text(kiid_text: Optional[str]) -> Optional[s
     return ASSET_CURRENCY_MULTI if multi_ccy_seen else None
 
 
+# FND-0483 / FND-0325 S1 (2026-12-08): the closed vocabulary of fund_master.Asset_Currency_Source (the CHECK of db/pg/20_silver.sql repeats it).
+# 'factsheet' is written only by the DB factsheet fallback (FND-0325 S4, behind its own switch), never derived here.
+ACY_SOURCES: tuple = ("kiid", "name", "factsheet", "unreproduced", "wrong_doc")
+
+
+def derive_asset_currency_source(asset_currency: Optional[str], kiid_text: Optional[str], fund_name: Optional[str],
+                                 kiid_status: Optional[str] = None) -> Optional[str]:
+    """Which signal reproduces the STORED `asset_currency` (owner 2026-12-08: EFFECTIVE semantics, the portfolio's exposure before the class hedge); None when
+    there is no value. One function for the pipeline (end of a pass) and any replay. The pipeline's order is read (KIID text, then the name) and the first that
+    gives this value is credited; 'unreproduced' = a value neither signal gives now (an older extractor, or a value a later rule set); 'wrong_doc' = the
+    document is not the fund's."""
+    if not asset_currency:
+        return None
+    if kiid_status == "WRONG_DOC":
+        return "wrong_doc"
+    if kiid_text and detect_asset_currency_from_kiid_text(kiid_text) == asset_currency:
+        return "kiid"
+    if fund_name and detect_asset_currency_from_name(fund_name) == asset_currency:
+        return "name"
+    return "unreproduced"
+
+
 def detect_fx_share_class_mismatch(
     asset_currency: Optional[str],
     fund_currency: Optional[str],

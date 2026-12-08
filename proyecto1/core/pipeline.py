@@ -230,6 +230,7 @@ from core.classify_utils import (
     detect_geography_from_equity_index,                     # FND-0440
     detect_geography_from_mandate,                          # FND-0441
     derive_geography_source,                                # FND-0441 Step 3
+    derive_asset_currency_source,                           # FND-0483 / FND-0325 S1
     _derive_geography_en,                                   # FIX-GEO-1 (traducción ES→EN)
     derive_development_status,                               # FIX-GEO-1 (recalculado, no heredado del bloque)
     validate_geography_universe,                             # FIX-GEO-4 (BL-52, única fuente de verdad)
@@ -3422,6 +3423,10 @@ def run_block(
             if (_geo_from_factsheet and fund_master_record["Geography_Source"] in ("default", "unreproduced")
                     and eff.get("Geography", fund_master_record) == _derive_geography_en(_geo_from_factsheet, _geo_name_l)):
                 fund_master_record["Geography_Source"] = "factsheet"
+            # FND-0483 / FND-0325 S1: where Asset_Currency comes from, on the EFFECTIVE value of this pass (R-4; owner 2026-12-08: EFFECTIVE semantics),
+            # after its only writer above. Written only once the owner's column exists (fund_writer, [NORM-024]).
+            fund_master_record["Asset_Currency_Source"] = derive_asset_currency_source(
+                eff.get("Asset_Currency", fund_master_record), kiid_text, fund_name, kiid_meta.get("KIID_Status"))
 
             # FND-0484: M1 cross-checks of the FX trio against the DB factsheet, on the final values (INFO rows: never a value, never the flag)
             if _m1_fx is not None:

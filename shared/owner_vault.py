@@ -48,6 +48,7 @@ OWNER_TOOLS = {
     "migrate_factsheet_document_store.py": (_OWNER,),        # FND-0475 S1b: bronze.fund_factsheet_text + control.factsheet_sources, one transaction
     "migrate_factsheet_fields.py": (_OWNER,),                # FND-0476: the three silver.fund_factsheet_* tables, one transaction
     "migrate_fund_master_credit_quality_source.py": (_OWNER,),  # FND-0402 S4: one additive column (fund_master.Credit_Quality_Source) with its pair CHECK
+    "migrate_fund_master_source_column.py": (_OWNER,),      # FND-0483: one additive fund_master *_source column per run (--column), from its registered file
     "p1p2_state.py": (_OWNER,),                              # the cycle launcher's restore point (pg_create_restore_point needs the owner role); without it the cycle runs with a WARN
     # the owner-only backlog role: a human:* identity writes only through it
     "backlog_v3_bootstrap.py": (_HUMAN,), "backlog_step0.py": (_HUMAN,), "close_release.py": (_HUMAN,), "gate_mode.py": (_HUMAN,), "backlog_links.py": (_HUMAN,), "autopilot_mode.py": (_HUMAN,),

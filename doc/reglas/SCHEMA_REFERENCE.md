@@ -112,6 +112,12 @@ valor sobrescribe la fuente; sin valor, COALESCE conserva los dos. `default` = v
 y de la retención). Migración: `db/migrations/20261205_fund_master_credit_quality_source.sql` (el propietario, `scripts/mig/fondos/migrate_fund_master_credit_quality_source.py
 --apply`); mientras no exista, el código no la nombra (`NORM-022`).
 
+`Asset_Currency_Source` (FND-0483 / FND-0325 S1): la señal que reproduce `Asset_Currency` (`classify_utils.derive_asset_currency_source`), derivada sobre el valor efectivo de la
+pasada y escrita con COALESCE, como `Geography_Source`. `kiid` / `name` = la señal que lo da hoy; `unreproduced` = un valor que ninguna señal da ahora; `factsheet` = el
+respaldo de la ficha DB (FND-0325 S4, solo cuando la primaria no da nada); `wrong_doc` = el documento no es del fondo. Migración:
+`db/migrations/20261208_fund_master_asset_currency_source.sql` (el propietario, `scripts/mig/fondos/migrate_fund_master_source_column.py --column asset_currency_source --apply`);
+mientras no exista, el código no la nombra (`NORM-024`).
+
 ### Bloques heurísticos (2 columnas)
 
 | Columna | Tipo | Propósito |
@@ -134,6 +140,7 @@ y de la retención). Migración: `db/migrations/20261205_fund_master_credit_qual
 | Fund_Currency | TEXT | EUR \| USD \| GBP \| CHF \| ... |
 | Portfolio_Currency | TEXT | (Obsoleto, no usar -- eliminada en v20) |
 | Asset_Currency | TEXT | EUR \| USD \| GBP \| JPY \| CHF \| CNH \| ... (v21, 2026-07-05) — divisa de los activos/estrategia del fondo, inferida del nombre; NULL = fondo diversificado sin mandato de divisa única |
+| Asset_Currency_Source | TEXT | `kiid` \| `name` \| `factsheet` \| `unreproduced` \| `wrong_doc`; NULL = sin `Asset_Currency` o sin derivar (FND-0483) |
 | Hedging_Policy | TEXT | HEDGED \| UNHEDGED \| PARTIALLY_HEDGED |
 
 ### Política de inversión (3 columnas)

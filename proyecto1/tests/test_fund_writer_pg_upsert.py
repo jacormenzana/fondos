@@ -235,6 +235,37 @@ def test_credit_quality_source_is_written_with_its_value_fnd0402(pg_conn):
                 pg_conn.execute(bad, (isin,))
 
 
+def test_asset_currency_source_is_written_only_once_its_column_exists_fnd0483(pg_conn, monkeypatch):
+    """FND-0483 / FND-0325 S1: Asset_Currency_Source is written with COALESCE like Geography_Source (a pass that derives none keeps the stored one), its closed
+    vocabulary is CHECK-enforced, and while the owner's column is absent the writer never names it (the upsert still succeeds)."""
+    pg_conn.execute("SET search_path = gold, silver, bronze, control, public")
+    from shared import schema_checks as sc
+    if not sc.optional_column_present(pg_conn, "asset_currency_source", "NORM-024", "migrate_fund_master_source_column.py"):
+        pytest.skip("asset_currency_source not in this schema")
+    isin = "ZZ0000000483"
+
+    def stored():
+        return tuple(pg_conn.execute("SELECT asset_currency, asset_currency_source FROM fund_master WHERE isin = %s", (isin,)).fetchone())
+
+    base = _minimal_partial_record(isin, "Renta Fija Flexible", "TEST ACYSOURCE")
+    upsert_fund_master(pg_conn, base | {"Asset_Currency": "USD", "Asset_Currency_Source": "kiid"})
+    assert stored() == ("USD", "kiid")
+    upsert_fund_master(pg_conn, base | {"Asset_Currency": None, "Asset_Currency_Source": None})      # nothing derived this pass: both kept
+    assert stored() == ("USD", "kiid")
+    upsert_fund_master(pg_conn, base | {"Asset_Currency": "GBP", "Asset_Currency_Source": "name"})
+    assert stored() == ("GBP", "name")
+
+    # column absent (the owner has not applied the migration): the writer leaves it out of the statement and the value is still written
+    monkeypatch.setattr(sc, "optional_column_present", lambda conn, column, *a, **k: column != "asset_currency_source")
+    upsert_fund_master(pg_conn, base | {"Asset_Currency": "JPY", "Asset_Currency_Source": "factsheet"})
+    assert stored() == ("JPY", "name")
+    monkeypatch.undo()
+
+    with pytest.raises(Exception, match="check"):
+        with pg_conn.transaction():
+            pg_conn.execute("UPDATE fund_master SET asset_currency_source = 'guess' WHERE isin = %s", (isin,))
+
+
 def test_upsert_fund_master_insert_path_creates_new_row(pg_conn):
     """The INSERT branch (a brand-new ISIN, no prior row) must create the row with the values
     given — exercises the 'ins'-policy columns (ISIN, fund_family_id) and confirms the whole

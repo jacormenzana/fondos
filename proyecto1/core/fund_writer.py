@@ -558,6 +558,13 @@ def upsert_fund_master(conn: "psycopg.Connection",
         _cq_key = getattr(_cu, "CQ_SOURCE_KEY", "_credit_quality_source")     # classify_utils.CQ_SOURCE_KEY (the import above may fail in odd entry points)
         spec.append(("Credit_Quality_Source", record.get(_cq_key) if _cq_has_value else None, 'ow' if _cq_has_value else 'co'))
 
+    # FND-0483 / FND-0325 S1: Asset_Currency_Source, derived by the pipeline on the EFFECTIVE Asset_Currency of the pass (classify_utils.
+    # derive_asset_currency_source), like Geography_Source: COALESCE, so a pass that derives none keeps the stored one. Column absent (owner migration
+    # 20261208 not applied yet): never named, one [NORM-024] warning.
+    from shared.schema_checks import optional_column_present
+    if optional_column_present(conn, "asset_currency_source", "NORM-024", "scripts/mig/fondos/migrate_fund_master_source_column.py --column asset_currency_source"):
+        spec.append(("Asset_Currency_Source", record.get("Asset_Currency_Source"), 'co'))
+
     insert_cols = [c for c, _v, _p in spec]
     # Postgres migration Phase 5c, 2026-09-20: the only dialect-specific piece of this whole
     # function. SQLite's UPSERT syntax (ON CONFLICT/DO UPDATE/excluded.col/COALESCE below) was

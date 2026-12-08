@@ -75,7 +75,8 @@ SELECT
        "investor_restriction" AS "Investor_Restriction",
        "kid_min_initial" AS "KID_Min_Initial",
        "kid_min_ccy" AS "KID_Min_Ccy",
-       "credit_quality_source" AS "Credit_Quality_Source"
+       "credit_quality_source" AS "Credit_Quality_Source",
+       "asset_currency_source" AS "Asset_Currency_Source"
 FROM   silver.fund_master;
 GRANT SELECT ON bi_compat.fund_master TO superset_ro;
 
