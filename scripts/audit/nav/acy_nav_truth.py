@@ -252,10 +252,74 @@ def _truth_csv(recs: list[dict]) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
+EDITION_DIFF_TV = 0.20              # option A check: two breakdowns "differ" when their total-variation distance is >= 0.20
+
+
+def edition_shares(m: dict | None) -> dict | None:
+    """A measured currency edition (source_m1.CURRENCY_SPEC) -> {ISO or UNKNOWN: share}, or None when unusable (the M1 validity + known-share rule)."""
+    from core import source_m1 as m1
+    if not m or not m.get("valid"):
+        return None
+    sh = dict(m.get("shares") or {})
+    if sum(v for k, v in sh.items() if k != "UNKNOWN") < m1.ACY_MIN_KNOWN_SHARE:
+        return None
+    return sh
+
+
+def total_variation(a: dict, b: dict) -> float:
+    keys = set(a) | set(b)
+    return 0.5 * sum(abs(a.get(k, 0.0) - b.get(k, 0.0)) for k in keys)
+
+
+def edition_label(sh: dict) -> tuple[str, str, float]:
+    """The truth's own rule on a breakdown (option A): single currency if the top known share >= D, else MCY. (label, top, top share)."""
+    known = {k: v for k, v in sh.items() if k != "UNKNOWN"}
+    top = max(known, key=lambda k: (known[k], k))
+    return (top if known[top] >= D else MCY), top, float(known[top])
+
+
+def check_editions(conn) -> dict:
+    """Option A check (owner 2026-12-08): on the sealed Tier-P families, does a hedged class print a different breakdown from its unhedged sibling, and
+    does the unhedged class's breakdown agree with the pair-measured mix of the look-through (spread) pairs."""
+    from core import source_m1 as m1
+    pop = [dict(r) for r in csv.DictReader(io.StringIO((OUT_DIR / "population.csv").read_text(encoding="utf-8")))]
+    truth = {r["family_id"]: r for r in csv.DictReader(io.StringIO((OUT_DIR / "truth.csv").read_text(encoding="utf-8")))}
+    P = [r for r in pop if r["tier"] == "P"]
+    ctx = m1.load_fx_context(conn, [r["u_isin"] for r in P] + [r["h_isin"] for r in P])["currency"]
+    recs = []
+    for r in P:
+        su, sh = edition_shares(ctx.get(r["u_isin"])), edition_shares(ctx.get(r["h_isin"]))
+        t = truth[r["family_id"]]
+        pair = {c: float(t[f"p_s_{c}"]) for c in ("EUR",) + tuple(FACTORS) if t.get(f"p_s_{c}") not in (None, "")}
+        rec = {"family_id": r["family_id"], "u": r["u_isin"], "h": r["h_isin"], "h_ccy": r["h_ccy"], "pair_truth": t["truth"],
+               "spread": bool(pair) and t["truth"] in ("EUR", "MCY", "UNDECIDABLE") + tuple(FACTORS) and max(pair.values()) < 0.95,
+               "u_edition": su is not None, "h_edition": sh is not None}
+        if su:
+            rec["u_label"], rec["u_top"], rec["u_top_share"] = edition_label(su)
+            if pair:
+                rec["u_vs_pair_tv"] = round(total_variation({k: v for k, v in su.items() if k in pair}, pair), 4)
+        if sh:
+            rec["h_label"], rec["h_top"], rec["h_top_share"] = edition_label(sh)
+            rec["h_top_is_class_ccy"] = rec["h_top"] == r["h_ccy"]
+        if su and sh:
+            rec["tv"] = round(total_variation(su, sh), 4)
+            rec["differ"] = rec["tv"] >= EDITION_DIFF_TV
+        recs.append(rec)
+    both = [x for x in recs if "tv" in x]
+    spread = [x for x in recs if x["spread"]]
+    return {"pair_families": len(recs), "with_both_editions": len(both),
+            "differ": sum(x["differ"] for x in both), "same_label": sum(x["u_label"] == x["h_label"] for x in both),
+            "h_top_is_class_ccy": sum(x["h_top_is_class_ccy"] for x in both),
+            "tv_quantiles": {q: round(float(np.quantile([x["tv"] for x in both], q)), 4) for q in (0.1, 0.25, 0.5, 0.75, 0.9)} if both else None,
+            "spread_pairs": [{k: x.get(k) for k in ("family_id", "u", "pair_truth", "u_label", "u_top", "u_top_share", "u_vs_pair_tv", "h_label", "tv")} for x in spread],
+            "records": recs}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("seal")
+    sub.add_parser("editions", help="option A check on the Tier-P families (read-only; writes editions_check.json)")
     rp = sub.add_parser("run")
     rp.add_argument("--expect-sha256", required=True)
     args = ap.parse_args(argv)
@@ -276,6 +340,16 @@ def main(argv=None) -> int:
         c = Counter((r["stratum"], r["split"]) for r in pop)
         print(json.dumps({"families": len(pop), "by_stratum_split": {f"{k[0]}|{k[1]}": v for k, v in sorted(c.items())}}, indent=1))
         print(f"sha256 {hashlib.sha256(data).hexdigest()}  {pop_path}")
+        return 0
+
+    if args.cmd == "editions":
+        conn = _ro_conn()
+        try:
+            res = check_editions(conn)
+        finally:
+            conn.close()
+        (OUT_DIR / "editions_check.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+        print(json.dumps({k: v for k, v in res.items() if k != "records"}, indent=1))
         return 0
 
     data = pop_path.read_bytes()

@@ -243,6 +243,7 @@ from core.classify_utils import (
     resolve_credit_quality,                                 # FND-0402 S1: P14 defaults + BL-B6-HY-KIID as (value, source)
     resolve_credit_quality_factsheet,                       # FND-0402 S3: the DB factsheet tier (behind its switch)
     resolve_geography_factsheet,                            # FND-0442 Q2b: the DB factsheet Geography tier (behind its switch)
+    resolve_asset_currency_factsheet,                       # FND-0325 S4: the DB factsheet Asset_Currency fallback (behind its switch)
     CQ_SOURCE_KEY,                                          # FND-0402 S1: private record key of the Credit_Quality source
 )
 try:
@@ -375,6 +376,25 @@ def _geo_factsheet_context(conn):
     stored = _gb.load_stored_pairs(conn)
     print(f"[GEO-FACTSHEET] ON: {len(editions)} funds with geography editions, {len(stored)} stored factsheet pairs loaded")
     return {"editions": editions, "stored": stored, "params": params}
+
+
+def _acy_factsheet_context(conn):
+    """FND-0325 S4: None while ASSET_CURRENCY_FACTSHEET_ENABLED is OFF (nothing is read). ON: ONE bulk read per run (source_m1.load_acy_factsheet_context):
+    the currency editions, the classes of each family and the stored pairs. Without fund_master.asset_currency_source ([NORM-024]) the fallback stays off for
+    the run: a factsheet value could not be told from a KIID one. A failed read raises."""
+    from shared import config as _cfg_acy
+    if not getattr(_cfg_acy, "ASSET_CURRENCY_FACTSHEET_ENABLED", False):
+        return None
+    from shared.schema_checks import optional_column_present
+    if not optional_column_present(conn, "asset_currency_source", "NORM-024",
+                                   "scripts/mig/fondos/migrate_fund_master_source_column.py --column asset_currency_source"):
+        print("  [NORM-024] ASSET_CURRENCY_FACTSHEET_ENABLED is ON but fund_master.asset_currency_source is absent: the fallback stays off for this run")
+        return None
+    from core import source_m1 as _m1
+    ctx = _m1.load_acy_factsheet_context(conn)
+    ctx["inputs"] = _m1.acy_factsheet_inputs                # the class the fallback reads for a fund (one definition, shared with the replay)
+    print(f"[ACY-FACTSHEET] ON: {len(ctx['editions'])} currency editions, {len(ctx['usable'])} usable, {len(ctx['families'])} families loaded")
+    return ctx
 
 
 def _fx_m1_context(conn):
@@ -1171,6 +1191,7 @@ def run_block(
 
     _cq_fs = _credit_factsheet_context(conn)      # FND-0402 S3: None while the switch is OFF
     _geo_fs = _geo_factsheet_context(conn)        # FND-0442 Q2b: None while GEO_FACTSHEET_TIER_ENABLED is OFF
+    _acy_fs = _acy_factsheet_context(conn)        # FND-0325 S4: None while ASSET_CURRENCY_FACTSHEET_ENABLED is OFF
     _m1_fx = _fx_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_FX_ENABLED is OFF
     _m1_cq = _cq_m1_context(conn)                 # FND-0484: None while FACTSHEET_M1_CQ_ENABLED is OFF
     _m1_srri = _srri_m1_context(conn)             # FND-0484: None while FACTSHEET_M1_SRRI_ENABLED is OFF
@@ -3445,8 +3466,25 @@ def run_block(
                                   f"{isin} Asset_Currency {_acy_bd!r} retracted: only the share-class tail of the name gave it ({_acy_why})")
                 elif _acy_bd and _acy_why == "short_kiid_text":
                     log_ingestion(conn, isin, "ACY_RETRACT", "WARN", f"{isin} Asset_Currency {_acy_bd!r} kept by the fail-safe ({_acy_why})")
+            # FND-0325 S4 (ASSET_CURRENCY_FACTSHEET_ENABLED): the DB factsheet fallback, only where the primary gives nothing (classify_utils.
+            # resolve_asset_currency_factsheet: a primary value of this pass, or a stored value it did not write, is never touched); after the retraction.
+            _acy_from_factsheet = None
+            if _acy_fs is not None:
+                _acy_cleared = bool(fund_master_record.get("_asset_currency_cleared"))
+                _acy_st = (None, None) if _acy_cleared else _acy_fs["stored"].get(isin, (None, None))
+                _acy_pick, _acy_eds = _acy_fs["inputs"](isin, _acy_fs)
+                _acy_v, _acy_s, _acy_dq = resolve_asset_currency_factsheet(
+                    fund_master_record.get("Asset_Currency"), None, editions=_acy_eds, edition_isin=_acy_pick,
+                    stored_value=_acy_st[0], stored_source=_acy_st[1], kiid_status=kiid_meta.get("KIID_Status"), params=_acy_fs["params"])
+                if _acy_s == "factsheet" and _acy_v:
+                    fund_master_record["Asset_Currency"] = _acy_from_factsheet = _acy_v
+                    fund_master_record.pop("_asset_currency_cleared", None)
+                if _acy_dq:
+                    _dq_issues.append((_acy_dq[0], _acy_dq[1], _acy_dq[2], f"[{isin}] {_acy_dq[3]}"))
             fund_master_record["Asset_Currency_Source"] = None if fund_master_record.get("_asset_currency_cleared") else derive_asset_currency_source(
                 eff.get("Asset_Currency", fund_master_record), kiid_text, fund_name, kiid_meta.get("KIID_Status"))
+            if _acy_from_factsheet:                   # FND-0325 S4: no primary signal reproduces a factsheet value
+                fund_master_record["Asset_Currency_Source"] = "factsheet"
 
             # FND-0484: M1 cross-checks of the FX trio against the DB factsheet, on the final values (INFO rows: never a value, never the flag)
             if _m1_fx is not None:

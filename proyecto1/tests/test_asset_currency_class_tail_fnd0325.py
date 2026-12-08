@@ -110,7 +110,7 @@ def test_retraction_floor_is_the_measured_kiid_floor():
 def test_pipeline_retracts_behind_the_switch_and_clears_the_source():
     text = (_ROOT / "proyecto1" / "core" / "pipeline.py").read_text(encoding="utf-8")
     i = text.index("decide_asset_currency_retraction(\n")
-    block = text[i - 600:i + 1400]
+    block = text[i - 600:i + 2800]                                    # S4 put the factsheet fallback between retraction and source
     assert 'not fund_master_record.get("Asset_Currency") and _asset_currency_class_tail_enabled()' in block
     assert 'eff.get_bd_only("Asset_Currency")' in block
     assert 'fund_master_record["_asset_currency_cleared"] = True' in block and '"ACY_RETRACT"' in block

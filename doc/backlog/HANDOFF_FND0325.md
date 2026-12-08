@@ -1,4 +1,4 @@
-# Handoff: FND-0325, package `Asset_Currency` (EFFECTIVE), state of 2026-12-08 afternoon (S3 run: truth not valid, owner decision)
+# Handoff: FND-0325, package `Asset_Currency` (EFFECTIVE), state of 2026-12-08 evening (S4 built OFF, replay done; flip preconditions)
 
 Rewrite this page in place, never amend it. It is the package's decision record and the next session's start. Approved plan (owner 2026-12-08, "Approve as written"):
 S1 FND-0483 `asset_currency_source` · S2 class-tail fix + retraction · S3 sealed NAV/FX ground truth · S4 factsheet M2 fallback · S5 hermetic end-to-end test · S6 replay,
@@ -67,7 +67,7 @@ signature on ONE class is too noisy to name a currency (equity: +/- 0.5 over 60 
    materiality.
 10. **Known limits:** currencies outside the four load on the nearest of them (mostly USD) or show as residual; Tier P relies on the hedge labels being right
     (stored AND name token required); 92 / 110 families is a thin holdout (~31), which is why Tier S has a gate rather than being dropped.
-### S3 result (run 2026-12-08 on the sealed file; `doc/audit/fnd0325_s3/truth.csv`, `truth_summary.json`): **truth NOT VALID for S4; S4 stopped, owner decision**
+### S3 result (run 2026-12-08 on the sealed file; `doc/audit/fnd0325_s3/truth.csv`, `truth_summary.json`): **truth NOT VALID for S4 (owner chose option A, section S4)**
 - Tier S failed its gate in every group (equity 0 / 15 agree, fixed income 3 / 8, mixed 3 / 3 under n 15): no Tier S label is used.
 - Tier P decided 101 of 110 (calibration 70: USD 54, EUR 9, MCY 6, JPY 1; holdout 31: USD 24, EUR 4, MCY 3); fits are tight (residual sd median 0.0009).
 - **Method flaw, found after the seal (not a code bug):** a pair measures the currency the CLASS HEDGE removes, not the portfolio's. Most hedged classes hedge
@@ -77,20 +77,30 @@ signature on ONE class is too noisy to name a currency (equity: +/- 0.5 over 60 
   JPY 0.07, GBP 0.07), the only labels that measure EFFECTIVE exposure. Pre-registration item 10 did not name this limit.
 - Consequence: an S4 threshold fitted to these labels would learn "base currency", not EFFECTIVE; the 0.80 holdout bar cannot be judged on 31 such labels.
 
-- **S4:** factsheet M2 fallback only when the primary is NULL, writes `Asset_Currency_Source = 'factsheet'`, own switch OFF, `min_consecutive_editions = 1` in
-  config; single-currency and MCY thresholds calibrated on S3; then calibrate the ACY M1 materiality (the FND-0484 waiver).
+### S4 (option A, owner OK 2026-12-08): built, switch OFF (`ASSET_CURRENCY_FACTSHEET_ENABLED`)
+- Check on the 110 sealed pair families (`acy_nav_truth.py editions`, `doc/audit/fnd0325_s3/editions_check.json`): hedged and unhedged siblings print the SAME
+  breakdown in 89 of 92 (total-variation distance median 0.00; 3 differ). Sanity on the decided look-through pairs: the unhedged-class 0.70 label agrees with
+  9 of 10 (FAM_001029: factsheet USD 0.74, pair MCY).
+- Code: `classify_utils.resolve_asset_currency_factsheet` (the framework's tier template; structural: a primary value, a stored non-factsheet value or
+  WRONG_DOC is never touched; rule: top known share >= `ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE` 0.70 -> that ISO code, else MCY; retention: DQ WARN
+  `ACY_FACTSHEET_RETAINED`), `pick_acy_edition_class` (an unhedged class of the family, the fund first), `source_m1.load_acy_factsheet_context` (one bulk
+  read), pipeline `_acy_factsheet_context` (+ [NORM-024] guard), after the S2 retraction; registry `dormant:ASSET_CURRENCY_FACTSHEET_ENABLED`; DQ codes in
+  `NORMAS_IMPLEMENTACION.md`. Tests `proyecto1/tests/test_asset_currency_factsheet_fnd0325.py`; P1 suite 2,983 passed.
+- **S6 replay (read-only, `asset_currency_replay.py`, S2 + S4 ON; all checks and both fixpoints PASS):** NULL-fill **1,778** (MCY 857, USD 513, EUR 352,
+  JPY 24, CNY 11, GBP 9, other 12); still NULL 710. Discrepancy of the 449 primary / stored values vs the fallback's label: agree 243, differ 115 (EUR vs MCY
+  42, USD vs MCY 28, USD vs EUR 19, MCY vs EUR 15, MCY vs USD 8, EUR vs USD 3), no usable unhedged-class edition 91.
+- **Exposure KPI: PRODUCTION 30.0 % -> 39.0 % non-EUR, OVER the 30 % budget** (newest DRAFT 30.0 -> 34.5 %); unknown share 54.5 -> 15.5 %. Two causes:
+  (a) REAL: IE00BYX5MX67 Fidelity S&P 500 EUR unhedged = USD 3.5 %, invisible until now (PRODUCTION truly at 33.5 %); (b) FALSE: IE00008TZ2E8 Man Dynamic
+  Income **EURHDG**, `Hedging_Policy` NULL, gets its unhedged sibling's GBP (+5.5 %). **Precondition of the flip:** 25 EUR classes carry a hedge token
+  (EURH / EURHDG) but are not stored `Hedged` (14 NULL, 11 `Unhedged`); `fx_exposure` would count them exposed once S4 fills them. A `Hedging_Policy` defect
+  (widened onto FND-0325, no new ticket).
 - **S5:** hermetic end-to-end test: `run_block` on a throwaway PG with every switch ON (none exists today: `tests/test_db_fail_soft_block_pg.py` says why).
-- **S6:** universe replay (extend `asset_currency_replay.py` with S4), exposure KPI before / after, NULL-fill and discrepancy counts, this record, one full receipt.
+- **S6:** done above, except this record's final rewrite and one full receipt.
 
 ## 3. Owner actions
-**Decision pending (2026-12-08): how S4 proceeds without a valid NAV truth.** No switch flip is asked (`ASSET_CURRENCY_CLASS_TAIL_ENABLED` OFF).
-- **A (recommended): a structural fallback, no threshold fitted.** Read the factsheet breakdown only from an UNHEDGED class of the family (before the hedge
-  by construction) and label it with the truth's own rule (D = 0.70: single currency if top >= 0.70, else MCY). Check first, on the 110 pair families, that
-  hedged classes print a different breakdown from their unhedged sibling (the post-hedge printing, measurable without truth). Switch OFF; the 10 look-through
-  pairs are a sanity check, not an acceptance bar.
-- **B:** S3 v2, re-pre-registered: Tier S with a local-currency market control (removes the equity-FX correlation that sank the gate). Research, 1-2 sessions,
-  uncertain.
-- **C:** hand labels from documents on a sealed sample (~60 funds). `[CARGA MANUAL]` one-off.
+No flip asked yet. Before `ASSET_CURRENCY_FACTSHEET_ENABLED` can go ON: (1) the hedge-token `Hedging_Policy` defect above (25 classes); (2) the owner's
+reading of the PRODUCTION budget (33.5 % real non-EUR once the S&P 500 class is counted). `ASSET_CURRENCY_CLASS_TAIL_ENABLED` stays OFF until the same flip
+(alone it raises the unknown share to 59 %).
 
 ## 4. Rules
 - Preflight first; WSL keepalive before database work; leave `SKILL.md` and `.claude/settings.local.json` alone; interpreter `C:\Users\jacor\.conda\envs\des\python.exe`.

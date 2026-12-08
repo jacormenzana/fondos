@@ -4270,6 +4270,83 @@ def decide_asset_currency_retraction(stored: Optional[str], kiid_text: Optional[
     return True, "class_tail"
 
 
+# ── FND-0325 S4 (option A, owner 2026-12-08): the DB factsheet fallback of Asset_Currency (behind ASSET_CURRENCY_FACTSHEET_ENABLED) ─────────────────────────────
+ACY_DQ_APPLIED = "ACY_FACTSHEET"
+ACY_DQ_RETAINED = "ACY_FACTSHEET_RETAINED"
+
+
+def _acy_primary_present(case):
+    """Structural: a value the primary (KIID text / name) gives this pass, or a stored value this tier did not write, is never touched (allowed_states =
+    NOT_DISCOVERED, SECONDARY_HELD); WRONG_DOC: the fund's documents are not its own."""
+    if case.ctx.get("kiid_status") == "WRONG_DOC":
+        return case.keep
+    if case.value:
+        return case.keep
+    if case.stored_value and case.stored_source != "factsheet":
+        return case.keep
+    return None
+
+
+def _acy_usable(edition, params) -> bool:
+    """The M1 usability of a currency edition (source_m1.CURRENCY_SPEC valid, at least ACY_MIN_KNOWN_SHARE mapped to ISO codes)."""
+    if not edition or not edition.get("valid"):
+        return False
+    known = sum(s for b, s in (edition.get("shares") or {}).items() if b != "UNKNOWN")
+    return known >= params["min_known_share"]
+
+
+def _acy_retention(case, edition, mode):
+    why = "no currency edition" if not edition else ("invalid edition" if not edition.get("valid") else "mapped share below the floor")
+    return case.stored_value, "factsheet", (ACY_DQ_RETAINED, "WARN", "WARN", f"Asset_Currency '{case.stored_value}' (factsheet) retained: {why}")
+
+
+def _acy_rule(case, edition):
+    """The S3 truth's rule on the edition: top known share >= single_share -> that ISO code, else MCY."""
+    known = {b: s for b, s in (edition.get("shares") or {}).items() if b != "UNKNOWN"}
+    top = min(known.items(), key=lambda kv: (-kv[1], kv[0]))
+    value = top[0] if top[1] >= case.params["single_share"] else ASSET_CURRENCY_MULTI
+    dq = None if value == case.stored_value else (
+        ACY_DQ_APPLIED, "INFERRED", "INFO",
+        f"Asset_Currency {case.stored_value}->{value} (factsheet of {case.ctx.get('edition_isin')}: top {top[0]} {top[1]:.1%}, "
+        f"threshold {case.params['single_share']:.0%}, data to {edition.get('data_as_of')})")
+    return value, "factsheet", dq
+
+
+_ACY_TIER = None
+
+
+def asset_currency_tier(min_editions: int = 1):
+    """The Asset_Currency factsheet tier as a TierSpec of the framework (shared/factsheet_evidence/tier.py)."""
+    global _ACY_TIER
+    if _ACY_TIER is None or _ACY_TIER.min_consecutive_editions != min_editions:
+        from shared.factsheet_evidence.tier import TierSpec
+        _ACY_TIER = TierSpec(name="Asset_Currency", secondary_source="factsheet", usable=_acy_usable, structural=(_acy_primary_present,),
+                             retention=_acy_retention, rules=(_acy_rule,), min_consecutive_editions=min_editions)
+    return _ACY_TIER
+
+
+def resolve_asset_currency_factsheet(value, source, *, editions, edition_isin=None, stored_value=None, stored_source=None, kiid_status=None,
+                                     params) -> tuple:
+    """(Asset_Currency, source, dq) after the factsheet fallback, given this pass's primary pair (value from the KIID text / name, its source). Pure.
+    `editions` = measured currency editions (source_m1.CURRENCY_SPEC) of the UNHEDGED class chosen for the fund (pick_acy_edition_class), newest first;
+    `params` = {'single_share', 'min_known_share', 'min_editions'}."""
+    from shared.factsheet_evidence.tier import TierCase, resolve
+    case = TierCase(value, source, editions=tuple(editions or ()), stored_value=stored_value, stored_source=stored_source, params=params,
+                    ctx={"kiid_status": kiid_status, "edition_isin": edition_isin})
+    return resolve(asset_currency_tier(int(params.get("min_editions", 1))), case).triple
+
+
+def pick_acy_edition_class(isin: str, family_classes, usable_isins) -> Optional[str]:
+    """The class whose currency breakdown the fallback reads for `isin`: an UNHEDGED class of its family (stored 'Unhedged', no hedge token in its name) with
+    a usable edition, the fund itself first, then the lowest ISIN. `family_classes` = [(isin, hedging_policy, fund_name)] of the family (the fund included).
+    None when the family has no such class. Pure."""
+    ok = sorted(i for i, hp, name in family_classes
+                if hp == "Unhedged" and not detect_hedged_class_currency_from_name(name) and i in usable_isins)
+    if not ok:
+        return None
+    return isin if isin in ok else ok[0]
+
+
 def detect_fx_share_class_mismatch(
     asset_currency: Optional[str],
     fund_currency: Optional[str],

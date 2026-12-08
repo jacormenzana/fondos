@@ -12,7 +12,11 @@ derived value + a stored value + retraction -> NULL value and source ('ow'). The
 Checks: (1) switch OFF equals the forced-OFF derivation for every fund (the switch-off path is unchanged); (2) every move OFF -> ON; (3) the retraction never
 creates a value and never touches a value the guarded derivation still gives; (4) the currency-exposure KPI (shared/fx_exposure, with the unknown share) of
 PRODUCTION and the newest DRAFT, before and after; (5) the DB factsheet top currency of each move, for information only (the factsheet often prints the class
-currency: it is NOT ground truth, FND-0325 S3 is).
+currency of hedged classes: it is NOT ground truth).
+S4 (FND-0325 option A, owner 2026-12-08): a third pass, S2 + S4 ON = the ON pass followed by the DB factsheet fallback
+(classify_utils.resolve_asset_currency_factsheet on the unhedged class source_m1.acy_factsheet_inputs picks, the pipeline's own functions), with its own
+fixpoint and exposure KPI; the NULL-fill count (NULL -> a factsheet value) and the discrepancy count (a primary or stored non-factsheet value against the
+label the fallback's rule gives on the same edition: what the ACY M1 materiality will judge) are reported.
 
     python scripts/audit/p1/asset_currency_replay.py [--out-dir out/audit/fnd0325_acy/replay]
 
@@ -34,9 +38,10 @@ for _p in (ROOT, ROOT / "proyecto1"):
         sys.path.insert(0, str(_p))
 
 from core.classify_utils import (  # noqa: E402
-    decide_asset_currency_retraction, derive_asset_currency_source, detect_asset_currency_from_kiid_text, detect_asset_currency_from_name)
+    decide_asset_currency_retraction, derive_asset_currency_source, detect_asset_currency_from_kiid_text, detect_asset_currency_from_name,
+    resolve_asset_currency_factsheet)
 
-Q_UNIVERSE = ("SELECT m.isin, m.fund_name, m.fund_currency, m.hedging_policy, m.asset_currency, k.raw_kiid_text, k.kiid_status "
+Q_UNIVERSE = ("SELECT m.isin, m.fund_name, m.fund_currency, m.hedging_policy, m.asset_currency, m.asset_currency_source, k.raw_kiid_text, k.kiid_status "
               "FROM silver.fund_master m LEFT JOIN bronze.fund_kiid_metadata k ON k.isin = m.isin AND k.kiid_class = 1 "
               "WHERE m.in_current_universe = 1 ORDER BY m.isin")
 BATCH = 500
@@ -53,6 +58,27 @@ def replay_fund(name, stored, text, status, min_chars, *, guard: bool) -> dict:
             return {"final": None, "source": None, "how": f"retracted:{why}"}
         return {"final": stored, "source": _source(stored, text, name, status, guard), "how": f"kept:{why}"}
     return {"final": stored, "source": _source(stored, text, name, status, guard) if stored else None, "how": "stored"}
+
+
+def replay_s4(isin, on: dict, stored, stored_src, status, ctx) -> dict:
+    """The S4 fallback after an ON pass (pipeline order: retraction, then the fallback). Pure given `ctx` (source_m1.load_acy_factsheet_context)."""
+    from core import source_m1 as m1
+    primary = on["final"] if on["how"] == "derived" else None
+    st = (None, None) if on["how"].startswith("retracted") else (stored, stored_src)
+    pick, eds = m1.acy_factsheet_inputs(isin, ctx)
+    v, s, dq = resolve_asset_currency_factsheet(primary, None, editions=eds, edition_isin=pick, stored_value=st[0], stored_source=st[1],
+                                                kiid_status=status, params=ctx["params"])
+    if s == "factsheet" and v:
+        return {"final": v, "source": "factsheet", "how": f"factsheet:{dq[0] if dq else 'unchanged'}", "pick": pick}
+    return {**on, "pick": pick}
+
+
+def factsheet_label(isin, status, ctx):
+    """What the fallback's rule gives on the fund's unhedged-class edition, ignoring the primary (for the discrepancy count)."""
+    from core import source_m1 as m1
+    pick, eds = m1.acy_factsheet_inputs(isin, ctx)
+    v, s, _ = resolve_asset_currency_factsheet(None, None, editions=eds, edition_isin=pick, kiid_status=status, params=ctx["params"])
+    return v if s == "factsheet" else None
 
 
 def _source(value, text, name, status, guard):
@@ -125,7 +151,10 @@ def main(argv=None) -> int:
         n = 0
         off_mismatch, fixpoint_fail, violations, moves = [], [], [], []
         stored_counts, off_counts, on_counts, source_on = Counter(), Counter(), Counter(), Counter()
-        for isin, name, fc, hp, stored, text, status in _rows(conn):
+        s4_counts, source_s4, s4_fill, s4_disc = Counter(), Counter(), Counter(), Counter()
+        s4_fixpoint_fail, s4_moves = [], []
+        acy_ctx = m1.load_acy_factsheet_context(conn)
+        for isin, name, fc, hp, stored, stored_src, text, status in _rows(conn):
             if status == "WRONG_DOC":
                 continue
             n += 1
@@ -142,6 +171,20 @@ def main(argv=None) -> int:
             off_counts[off["final"] or "NULL"] += 1
             on_counts[on["final"] or "NULL"] += 1
             source_on[on["source"] or "NULL"] += 1
+            s4 = replay_s4(isin, on, stored, stored_src, status, acy_ctx)
+            on_s4 = replay_fund(name, s4["final"], text, status, min_chars, guard=True)      # the next pass sees the S4 value as stored
+            s4b = replay_s4(isin, on_s4, s4["final"], s4["source"], status, acy_ctx)
+            if s4b["final"] != s4["final"]:
+                s4_fixpoint_fail.append(isin)
+            s4_counts[s4["final"] or "NULL"] += 1
+            source_s4[s4["source"] or "NULL"] += 1
+            if s4["source"] == "factsheet" and not on["final"]:
+                s4_fill[s4["final"]] += 1
+            if s4["final"] and s4["source"] != "factsheet":
+                fl = factsheet_label(isin, status, acy_ctx)
+                s4_disc["no usable unhedged-class edition" if fl is None else ("agree" if fl == s4["final"] else f"differ ({s4['final']} vs {fl})")] += 1
+            if s4["final"] != off["final"]:
+                s4_moves.append({"isin": isin, "off": off["final"], "s4": s4["final"], "how": s4["how"], "pick": s4.get("pick")})
             if on["final"] != off["final"]:
                 moves.append({"isin": isin, "name": name, "fund_currency": fc, "hedging_policy": hp, "stored": stored,
                               "off": off["final"], "on": on["final"], "how": on["how"]})
@@ -150,8 +193,11 @@ def main(argv=None) -> int:
         held = {sid: {r[0] for r in conn.execute("SELECT DISTINCT isin FROM portfolio_weights WHERE scenario_id = %s", (sid,)).fetchall()}
                 for sid in (prod, draft) if sid}
         override_on = {m["isin"]: m["on"] for m in moves}
-        expo = {"production": {"before": exposure(conn, prod, {}), "after": exposure(conn, prod, override_on)},
-                "newest_draft": {"before": exposure(conn, draft, {}), "after": exposure(conn, draft, override_on)}}
+        override_s4 = {m["isin"]: m["s4"] for m in s4_moves}
+        expo = {"production": {"before": exposure(conn, prod, {}), "after": exposure(conn, prod, override_on),
+                               "after_s4": exposure(conn, prod, override_s4)},
+                "newest_draft": {"before": exposure(conn, draft, {}), "after": exposure(conn, draft, override_on),
+                                 "after_s4": exposure(conn, draft, override_s4)}}
     finally:
         conn.close()
 
@@ -166,7 +212,15 @@ def main(argv=None) -> int:
            "stored": dict(stored_counts.most_common()), "off": dict(off_counts.most_common()), "on": dict(on_counts.most_common()),
            "source_on": dict(source_on.most_common()), "switch_off_mismatch": off_mismatch, "fixpoint_fail": fixpoint_fail,
            "retraction_violations": violations, "moves": len(moves), "moves_by_kind": dict(by_kind.most_common()),
-           "moves_vs_factsheet": dict(fs_verdict.most_common()), "held_moves": [m["isin"] for m in moves if m["held"]], "exposure": expo}
+           "moves_vs_factsheet": dict(fs_verdict.most_common()), "held_moves": [m["isin"] for m in moves if m["held"]], "exposure": expo,
+           "s4": {"final": dict(s4_counts.most_common()), "source": dict(source_s4.most_common()), "null_fill": dict(s4_fill.most_common()),
+                  "null_fill_total": sum(s4_fill.values()), "discrepancy": dict(s4_disc.most_common()), "fixpoint_fail": s4_fixpoint_fail,
+                  "moves_vs_off": len(s4_moves), "moves_by_kind": dict(Counter(f"{m['off'] or 'NULL'} -> {m['s4'] or 'NULL'} ({m['how'].split(':')[0]})"
+                                                                            for m in s4_moves).most_common(25))}}
+    with open(out / "moves_s4.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["isin", "off", "s4", "how", "pick"])
+        w.writeheader()
+        w.writerows(s4_moves)
     (out / "replay.json").write_text(json.dumps(res, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
     with open(out / "moves.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=["isin", "name", "fund_currency", "hedging_policy", "stored", "off", "on", "how", "fs_top", "fs_share", "held"])
@@ -181,14 +235,20 @@ def main(argv=None) -> int:
           f"Retraction never creates a value: {'PASS' if not violations else 'FAIL ' + str(violations[:10])}.", "",
           f"## Moves OFF -> ON: {len(moves)}", ""] + [f"- {k}: {v}" for k, v in res["moves_by_kind"].items()] + [
           "", "## Moves vs the DB factsheet top currency (information only: not ground truth)", ""] + [
-          f"- {k}: {v}" for k, v in res["moves_vs_factsheet"].items()] + ["", "## Currency exposure (shared/fx_exposure)", ""]
+          f"- {k}: {v}" for k, v in res["moves_vs_factsheet"].items()] + [""]
+    s4r = res["s4"]
+    md += [f"## S2 + S4 ON (factsheet fallback): final {s4r['final']}", f"Sources: {s4r['source']}",
+           f"NULL-fill (NULL -> factsheet value): {s4r['null_fill_total']} {s4r['null_fill']}",
+           f"Discrepancy (primary / stored value vs the fallback's label on the same edition): {s4r['discrepancy']}",
+           f"Fixpoint: {'PASS' if not s4r['fixpoint_fail'] else 'FAIL ' + str(s4r['fixpoint_fail'][:10])}. Moves vs OFF: {s4r['moves_vs_off']}", ""] + [
+           f"- {k}: {v}" for k, v in s4r["moves_by_kind"].items()] + ["", "## Currency exposure (shared/fx_exposure; after = S2 ON, after_s4 = S2 + S4 ON)", ""]
     for k, v in expo.items():
-        for when in ("before", "after"):
+        for when in ("before", "after", "after_s4"):
             md.append(f"- {k} {when}: " + (v[when]["line"] + f" [{v[when]['scenario']}]" if v[when] else "none"))
     md += ["", f"Moves held in PRODUCTION or the newest DRAFT: {res['held_moves'] or 'none'}.", "", "Every move: moves.csv."]
     (out / "replay.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))
-    return 1 if (off_mismatch or fixpoint_fail or violations) else 0
+    return 1 if (off_mismatch or fixpoint_fail or violations or s4_fixpoint_fail) else 0
 
 
 if __name__ == "__main__":

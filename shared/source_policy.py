@@ -156,6 +156,7 @@ _SM1 = "proyecto1/core/source_m1.py"
 _M1FX = "enforced:FACTSHEET_M1_FX_ENABLED"   # FND-0484 slice 1: the FX trio's M1 (source_m1.fx_judgements), ON by the owner's order of 2026-12-06 (log 3586)
 _FE_STORE = "shared/factsheet_evidence/store.py::load_editions"   # FND-0482: the framework's one edition reader
 _FX_LOADERS = (f"{_SM1}::load_fx_context", f"{_PL}::_fx_m1_context", _FE_STORE)
+_ACY_FS_LOADERS = (f"{_SM1}::load_acy_factsheet_context", f"{_PL}::_acy_factsheet_context")   # FND-0325 S4: the Asset_Currency fallback's one read
 _SRRI_LOADERS = (f"{_SM1}::load_srri_context", f"{_SM1}::_profiles", f"{_PL}::_srri_m1_context")
 _SECT_LOADERS = (f"{_SM1}::load_sector_context", f"{_PL}::_sector_m1_context")
 _IFOC_LOADERS = (f"{_SM1}::load_ifocus_context", f"{_PL}::_ifocus_m1_context")
@@ -210,16 +211,21 @@ POLICIES: tuple = (
         controls=("config:FACTSHEET_M1_FX_ENABLED",), columns=("hedging_policy",)),
     SourcePolicy(
         attribute="Asset_Currency", semantics="EFFECTIVE", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),   # EFFECTIVE: owner 2026-12-08 (log 3697)
-        allowed_states=(NOT_DISCOVERED, SECONDARY_HELD), source_column="asset_currency_source", m1_status=_M1FX, m2_status="planned:FND-0325",
+        allowed_states=(NOT_DISCOVERED, SECONDARY_HELD), source_column="asset_currency_source", m1_status=_M1FX,
+        m2_status="dormant:ASSET_CURRENCY_FACTSHEET_ENABLED",
         divergence_code="ACY_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality=_M1, derived_attributes=(),
         conflict_rule="KIID text, then the name (EFFECTIVE: the portfolio's currency exposure before the class hedge; the class currency is never an "
-                      "asset currency); the factsheet fallback (FND-0325 S4) acts only where the primary gives nothing; M1 vs the currency breakdown is "
-                      "built but its materiality stays uncalibrated (never emits) until the name detector stops returning the class currency (FND-0484 record)",
+                      "asset currency); the factsheet fallback (FND-0325 S4) acts only where the primary gives nothing, reading the currency breakdown of "
+                      "an UNHEDGED class of the family (top share >= ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE -> that code, else MCY); M1 vs the currency "
+                      "breakdown is built but its materiality stays uncalibrated (never emits) until the name detector stops returning the class currency "
+                      "(FND-0484 record)",
         code_sources=(f"{_CU}::detect_asset_currency_from_kiid_text", f"{_CU}::detect_asset_currency_from_name", f"{_CU}::derive_asset_currency_source",
                       f"{_CU}::decide_asset_currency_retraction", f"{_SM1}::fx_judgements",
-                      f"{_SM1}::asset_currency_distance"),
-        feeders=_FX_LOADERS + (f"{_PL}::_fx_m1_issues", f"{_PL}::run_block"), loaders=_FX_LOADERS,
-        controls=("config:FACTSHEET_M1_FX_ENABLED",), columns=("asset_currency",)),
+                      f"{_SM1}::asset_currency_distance", f"{_CU}::resolve_asset_currency_factsheet", f"{_CU}::pick_acy_edition_class",
+                      f"{_SM1}::acy_factsheet_inputs"),
+        feeders=_FX_LOADERS + _ACY_FS_LOADERS + (f"{_PL}::_fx_m1_issues", f"{_PL}::run_block"), loaders=_FX_LOADERS + _ACY_FS_LOADERS,
+        controls=("config:FACTSHEET_M1_FX_ENABLED", "config:ASSET_CURRENCY_FACTSHEET_ENABLED", "config:ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE",
+                  "config:ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS"), columns=("asset_currency",)),
     SourcePolicy(
         attribute="Fund_Nature", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"),
         secondary_sources=("morningstar", "p2_realized", "factsheet_db"), allowed_states=(), source_column=None,

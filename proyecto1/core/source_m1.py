@@ -48,9 +48,11 @@ from shared.factsheet_evidence import measures as ms
 from shared.factsheet_evidence.store import load_editions
 
 try:                                   # the pipeline's layout first (proyecto1/ on sys.path): one copy of classify_utils per process
-    from core.classify_utils import _geo_usable, factsheet_currency_iso, factsheet_hedge_marker, resolve_credit_quality_factsheet
+    from core.classify_utils import (_acy_usable, _geo_usable, factsheet_currency_iso, factsheet_hedge_marker, pick_acy_edition_class,
+                                     resolve_credit_quality_factsheet)
 except ImportError:
-    from proyecto1.core.classify_utils import _geo_usable, factsheet_currency_iso, factsheet_hedge_marker, resolve_credit_quality_factsheet
+    from proyecto1.core.classify_utils import (_acy_usable, _geo_usable, factsheet_currency_iso, factsheet_hedge_marker, pick_acy_edition_class,
+                                               resolve_credit_quality_factsheet)
 
 FX_SWITCH = "FACTSHEET_M1_FX_ENABLED"
 CQ_SWITCH = "FACTSHEET_M1_CQ_ENABLED"
@@ -678,6 +680,47 @@ def load_fx_context(conn, isins=None) -> dict:
         m["as_of"] = eds[0]["as_of"]
         currency[isin] = m
     return {"profiles": profiles, "currency": currency, "today": date.today()}
+
+
+def acy_factsheet_params() -> dict:
+    """The Asset_Currency fallback's parameters (FND-0325 S4), read at call time from shared.config."""
+    from shared import config as _cfg
+    return {"single_share": float(_cfg.ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE), "min_known_share": float(ACY_MIN_KNOWN_SHARE),
+            "min_editions": int(_cfg.ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS)}
+
+
+_Q_ACY_CLASSES = "SELECT isin, fund_family_id, hedging_policy, fund_name, asset_currency, asset_currency_source FROM fund_master"
+
+
+def load_acy_factsheet_context(conn, params: Optional[dict] = None) -> dict:
+    """FND-0325 S4: ONE bulk read of what the Asset_Currency fallback needs for every fund: the measured currency editions (newest first, at most
+    params['min_editions'] per ISIN), the classes of each family (isin, hedging_policy, fund_name) and the stored (asset_currency, asset_currency_source)
+    pairs (the retention memory). Read-only. Needs fund_master.asset_currency_source (the caller checks it)."""
+    params = params or acy_factsheet_params()
+    editions = {}
+    for isin, eds in load_editions(conn, "currency", None, n=params["min_editions"]).items():
+        out = []
+        for e in eds:
+            m = ms.measure_edition(e["rows"], CURRENCY_SPEC)
+            m["as_of"], m["data_as_of"] = e["as_of"], e.get("data_as_of")
+            out.append(m)
+        editions[isin] = out
+    families, family_of, stored = {}, {}, {}
+    for isin, fam, hp, name, acy, src in conn.execute(_Q_ACY_CLASSES).fetchall():
+        if fam is not None:
+            families.setdefault(fam, []).append((isin, hp, name))
+            family_of[isin] = fam
+        if acy:
+            stored[isin] = (acy, src)
+    usable = {i for i, eds in editions.items() if eds and _acy_usable(eds[0], params)}
+    return {"editions": editions, "families": families, "family_of": family_of, "stored": stored, "usable": usable, "params": params}
+
+
+def acy_factsheet_inputs(isin: str, ctx: dict) -> tuple:
+    """(edition_isin, editions) the fallback reads for `isin`: an unhedged class of its family (classify_utils.pick_acy_edition_class)."""
+    fam = ctx["family_of"].get(isin)
+    pick = pick_acy_edition_class(isin, ctx["families"].get(fam, ()), ctx["usable"]) if fam is not None else None
+    return pick, (ctx["editions"].get(pick, []) if pick else [])
 
 
 def load_geo_context(conn, isins=None, today: Optional[date] = None) -> dict:

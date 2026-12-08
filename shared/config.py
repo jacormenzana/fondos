@@ -1014,6 +1014,16 @@ HEDGING_RETRACT_MIN_KIID_CHARS: int = 2000
 # (classify_utils.decide_asset_currency_retraction, writer 'ow', ingestion_log ACY_RETRACT); WRONG_DOC and a KIID text under HEDGING_RETRACT_MIN_KIID_CHARS keep it.
 # Ships OFF: no value changes until the owner's order after the old-vs-new replay. Read at call time by classify_utils and pipeline.
 ASSET_CURRENCY_CLASS_TAIL_ENABLED: bool = False
+# FND-0325 S4 (2026-12-08, option A by owner order): the DB factsheet fallback of Asset_Currency (M2). It acts ONLY where the KIID / name primary gives nothing (NULL
+# effective value, or a stored value this tier wrote) and never on WRONG_DOC. The breakdown is read from an UNHEDGED class of the fund's family (stored 'Unhedged',
+# no hedge token in its name; the class itself first): before the class hedge by construction. Rule = the S3 truth's own (doc/backlog/HANDOFF_FND0325.md):
+# top known currency share of the edition >= ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE -> that ISO code, else 'MCY'. Source 'factsheet'; a stored factsheet value with no
+# usable edition is kept with DQ WARN ACY_FACTSHEET_RETAINED (no silent revert). No threshold was fitted: the S3 NAV truth measured the class-hedge base currency
+# (not valid for calibration); the check on the 110 sealed pair families found hedged and unhedged siblings printing the same breakdown in 89 of 92, and the
+# unhedged-class label agreeing with 9 of the 10 decided look-through pairs. Ships OFF; read at call time by pipeline._acy_factsheet_context.
+ASSET_CURRENCY_FACTSHEET_ENABLED: bool = False
+ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE: float = 0.70
+ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS: int = 1      # owner 2026-12-08 (decision 4): min_consecutive_editions = 1
 # FND-0456 (2026-11-28), two switches, both OFF by owner order until the R6 verdict on FND-0438:
 # - P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED: P1 writes the two quality signals it now loses as fund_data_quality_issues rows: a low-confidence nature
 #   (today only an ingestion_log row) and the SRRI LOW_CONFLICT base level (today a WARN flag with no detail row). It moves Data_Quality_Flag
