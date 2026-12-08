@@ -1435,7 +1435,7 @@ RATIO_MIN_VOL_ANN: float = 0.001
 # fund's own volatility pushed low-volatility funds down hardest (audit doc/audit/AUDIT_B5_INTEGRITY_SWEEP.md, D1: 4 of 10 PRODUCTION Defensiva funds move in the builder replica). One definition for P2
 # (`run_pipeline._process_horizon`: since inception, crisis and rolling horizons; `rolling_stats.compute_rolling_rows`) and the PIT backtest (`pit_metrics`, part of its risk cache key), read at call
 # time; a constant rate gives today's value bit for bit. Flipped ON together with the CALC_VERSION bump 20261208 and the full P2 recompute (the owner runs it). Rollback = False AND another recompute.
-SHARPE_RF_PERIOD_MEAN_ENABLED: bool = False
+SHARPE_RF_PERIOD_MEAN_ENABLED: bool = True
 
 # ============================================================
 # v26 — Reglas del motor WARN/ALARM (fund_metric_alerts)
