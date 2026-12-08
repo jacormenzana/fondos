@@ -1,0 +1,64 @@
+{
+ "population_sha256": "45df7250d94097641ddceac91f197b9b727c3c485aa73f3726f9fe81ab7a65b1",
+ "families": 1410,
+ "gate": {
+  "equity": {
+   "n": 15,
+   "agree": 0,
+   "rate": 0.0,
+   "admitted": false
+  },
+  "fixed_income": {
+   "n": 8,
+   "agree": 3,
+   "rate": 0.375,
+   "admitted": false
+  },
+  "mixed_alt": {
+   "n": 3,
+   "agree": 3,
+   "rate": 1.0,
+   "admitted": false
+  }
+ },
+ "truth_by_tier_split": {
+  "P|CALIBRATION": {
+   "USD": 54,
+   "EUR": 9,
+   "MCY": 6,
+   "UNDECIDABLE": 5,
+   "JPY": 1
+  },
+  "P|HOLDOUT": {
+   "USD": 24,
+   "UNDECIDABLE": 4,
+   "EUR": 4,
+   "MCY": 3
+  },
+  "S|CALIBRATION": {
+   "EXCLUDED (gate)": 867
+  },
+  "S|HOLDOUT": {
+   "EXCLUDED (gate)": 433
+  }
+ },
+ "tier_p_by_group": {
+  "equity": {
+   "USD": 41,
+   "UNDECIDABLE": 9,
+   "MCY": 7,
+   "EUR": 4,
+   "JPY": 1
+  },
+  "fixed_income": {
+   "USD": 26,
+   "EUR": 4,
+   "MCY": 1
+  },
+  "mixed_alt": {
+   "USD": 11,
+   "EUR": 5,
+   "MCY": 1
+  }
+ }
+}

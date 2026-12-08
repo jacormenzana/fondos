@@ -1,4 +1,4 @@
-# Handoff: FND-0325, package `Asset_Currency` (EFFECTIVE), state of 2026-12-08 late morning
+# Handoff: FND-0325, package `Asset_Currency` (EFFECTIVE), state of 2026-12-08 afternoon (S3 run: truth not valid, owner decision)
 
 Rewrite this page in place, never amend it. It is the package's decision record and the next session's start. Approved plan (owner 2026-12-08, "Approve as written"):
 S1 FND-0483 `asset_currency_source` · S2 class-tail fix + retraction · S3 sealed NAV/FX ground truth · S4 factsheet M2 fallback · S5 hermetic end-to-end test · S6 replay,
@@ -67,14 +67,30 @@ signature on ONE class is too noisy to name a currency (equity: +/- 0.5 over 60 
    materiality.
 10. **Known limits:** currencies outside the four load on the nearest of them (mostly USD) or show as residual; Tier P relies on the hedge labels being right
     (stored AND name token required); 92 / 110 families is a thin holdout (~31), which is why Tier S has a gate rather than being dropped.
+### S3 result (run 2026-12-08 on the sealed file; `doc/audit/fnd0325_s3/truth.csv`, `truth_summary.json`): **truth NOT VALID for S4; S4 stopped, owner decision**
+- Tier S failed its gate in every group (equity 0 / 15 agree, fixed income 3 / 8, mixed 3 / 3 under n 15): no Tier S label is used.
+- Tier P decided 101 of 110 (calibration 70: USD 54, EUR 9, MCY 6, JPY 1; holdout 31: USD 24, EUR 4, MCY 3); fits are tight (residual sd median 0.0009).
+- **Method flaw, found after the seal (not a code bug):** a pair measures the currency the CLASS HEDGE removes, not the portfolio's. Most hedged classes hedge
+  the fund's BASE currency, so the pair returns the base currency at ~1.00: d = -x_base exactly, every other currency cancels. 91 of the 101 decided labels are
+  such "pure" signatures (top share >= 0.95): USD for global thematic / tech / mining / frontier / EM funds (BGF World Mining, Templeton Frontier Markets,
+  Invesco Asian Equity), EUR for European funds that hold GBP / CHF. Only 10 show a spread (look-through hedges: Vanguard Global Stock EURH USD 0.72,
+  JPY 0.07, GBP 0.07), the only labels that measure EFFECTIVE exposure. Pre-registration item 10 did not name this limit.
+- Consequence: an S4 threshold fitted to these labels would learn "base currency", not EFFECTIVE; the 0.80 holdout bar cannot be judged on 31 such labels.
+
 - **S4:** factsheet M2 fallback only when the primary is NULL, writes `Asset_Currency_Source = 'factsheet'`, own switch OFF, `min_consecutive_editions = 1` in
   config; single-currency and MCY thresholds calibrated on S3; then calibrate the ACY M1 materiality (the FND-0484 waiver).
 - **S5:** hermetic end-to-end test: `run_block` on a throwaway PG with every switch ON (none exists today: `tests/test_db_fail_soft_block_pg.py` says why).
 - **S6:** universe replay (extend `asset_currency_replay.py` with S4), exposure KPI before / after, NULL-fill and discrepancy counts, this record, one full receipt.
 
 ## 3. Owner actions
-None pending. The `asset_currency_source` DDL is applied (verified live 2026-12-08). No switch flip is asked: `ASSET_CURRENCY_CLASS_TAIL_ENABLED` waits for
-S3 / S4 (flipping it alone raises the unknown share to 59 % until S4 fills it).
+**Decision pending (2026-12-08): how S4 proceeds without a valid NAV truth.** No switch flip is asked (`ASSET_CURRENCY_CLASS_TAIL_ENABLED` OFF).
+- **A (recommended): a structural fallback, no threshold fitted.** Read the factsheet breakdown only from an UNHEDGED class of the family (before the hedge
+  by construction) and label it with the truth's own rule (D = 0.70: single currency if top >= 0.70, else MCY). Check first, on the 110 pair families, that
+  hedged classes print a different breakdown from their unhedged sibling (the post-hedge printing, measurable without truth). Switch OFF; the 10 look-through
+  pairs are a sanity check, not an acceptance bar.
+- **B:** S3 v2, re-pre-registered: Tier S with a local-currency market control (removes the equity-FX correlation that sank the gate). Research, 1-2 sessions,
+  uncertain.
+- **C:** hand labels from documents on a sealed sample (~60 funds). `[CARGA MANUAL]` one-off.
 
 ## 4. Rules
 - Preflight first; WSL keepalive before database work; leave `SKILL.md` and `.claude/settings.local.json` alone; interpreter `C:\Users\jacor\.conda\envs\des\python.exe`.
