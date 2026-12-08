@@ -8,7 +8,7 @@ Rewrite this page in place, never amend it.
 | # | Work | Why now | Done when |
 |---|---|---|---|
 | 1 | **B5 session 2** (FND-0471): the pending rows of `doc/audit/AUDIT_B5_INTEGRITY_SWEEP.md` section 1 (macro publication lags and regime history under truncation, `portfolio_builder` classes 1-3, macro regressions and `regime_returns` F10, report other sheets, FX / NAV month-end cells), then ONE full receipt for the package | owner approved B5 ahead of January (12-07) | every cell PASS / DEFECT / NOT TESTABLE with rerunnable evidence |
-| 2 | B6, B7, B7b (B7b only on the owner's D1/D2 decision) | plan calendar | see the plan |
+| 2 | B6, B7 (B7b empty: D1/D2/D3 deferred to FND-0489 after R6) | plan calendar | see the plan |
 
 Done on 12-08: **B5 session 1** (`24249c1`, read-only, FND-0471 log 3673). PASS: independent recompute of the scored since-inception metrics (57 funds), NAV view, stored Sharpe formula, PIT truncation at two cuts (bit-identical), no swallowed error in `proyecto2/src/calculations`. DEFECTS: D1 Sharpe subtracts the LAST month's rate (6 of 30 funds move), D2 `capture_ratio` changes sign below a zero downside capture (2 of 30), D3 LOW `momentum_rank` ranks the previous run's returns (0 of 30). Scripts `scripts/audit/p2/b5_metric_basis.py`, `scripts/audit/p3/b5_pit_truncation.py` (reuse their sample and diff helpers in session 2).
 Done on 12-07: sleep test diagnosed (FND-0447 log 3670: Start > Apagar with Fast Startup, not a sleep; both unclean stops were hung shutdowns, no crash); off-box backup gap opened as **FND-0488** (D: absent 12-05, tasks weekly without retry, nothing reports a missing copy).
@@ -60,7 +60,7 @@ Limit accepted: nothing alerts while the PC is off or a task never starts.
 |---|---|
 | 1 | FND-0325 (priority HIGH, set 12-05): its fix runs in its own session from `doc/backlog/HANDOFF_FND0325.md` |
 | 2 | Sleep test still NOT run: 12-04 and 12-06 were Start > Apagar with Fast Startup ON (FND-0447 log 3670). Repeat with Start > Suspender; the TaskScheduler/Operational log is enabled since 12-07, so a missed catch-up now leaves a record |
-| 2b | **D1 / D2 (B5)**: fix the Sharpe risk-free basis and the capture-ratio sign now (B7b inside the R6 window: CALC_VERSION bump, recompute, freeze exception on FND-0438) or after R6 |
+| 2b | D1 / D2 / D3 RULED 12-08: after R6, together, after the D2 design is validated and B5 session 2 is done (FND-0489 DEFERRED). Open: does R6 involve real money in Defensiva now? If yes, the exception applies |
 | 2c | FND-0488: plug in the external disk D: and run 'Fondos PG offbox copy' and 'Fondos PG backup (rotating)' once (last off-box copy 11-28) |
 | 3 | Did the 12-04 "Fondos TEST" message box appear? A box from a scheduled run has never been seen (it only shows when something is overdue) |
 | 4 | 12-04 cycle: report written 14:43, end line 16:29, no work logged between. Cause unverified (a click in the cmd window pausing it is one possibility) |
@@ -104,7 +104,7 @@ Audit: `doc/audit/AUDIT_P3_BACKTEST_INTEGRITY_FND-0469.md`. Persistence evidence
 ## 7. Starter prompt
 ```
 Read doc/backlog/HANDOFF_FUND_RELIABILITY.md. Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
-First tell me: my D1/D2 decision if I gave one, and whether the sleep test (section 3, item 2) was run.
+First tell me: whether the sleep test (section 3, item 2) was run, and whether master is published (deploy watcher).
 This session: work item 1 only (B5 session 2, plan approved 12-07). Read FND-0471 log 3673 and the B5 record first; reuse the session-1 scripts' sample and diff helpers.
 Repo edits are allowed, but leave no half-edited file when a monthly task runs. Do not read the shadow comparison fields. No live write, switch flip or promotion without my order.
 One full receipt at the end; if it fails, check whether the failure predates the change before fixing anything.

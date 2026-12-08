@@ -5,10 +5,11 @@ full-universe run of a pipeline stage. This page is rewritten in place; it is th
 
 **Exit criterion (plan):** every cell PASS / DEFECT / NOT TESTABLE with rerunnable evidence. **State: session 1 of 2 done.**
 
-## 0. Decisions needed (owner)
-1. **D1 Sharpe risk-free basis** and **D2 capture-ratio sign**: both change scored inputs of BOTH engines (live P2 and the PIT), so a fix is plan
-   item B7b: your order, a `CALC_VERSION` bump, a recompute, and a freeze exception recorded on FND-0438 (inside the R6 window). Fix now, or after R6?
-2. **D3 momentum_rank lag**: no measured effect on the selection; proposed LOW, fixed with D1/D2 if they go ahead, otherwise deferred.
+## 0. Decisions
+- **Ruled 2026-12-08 (owner, FND-0471 log 3678):** D1, D2 and D3 are fixed TOGETHER AFTER the R6 verdict, not inside the R6 window (a both-engine change,
+  `CALC_VERSION` bump, full recompute and freeze exception would add unnecessary risk to R6), after the D2 design is validated and B5 session 2 is
+  complete. Exception: unless R6 involves immediate real investment in Defensiva. Carried by **FND-0489** (DEFERRED, revisit 2027-05-31 or the R6
+  verdict). Plan item B7b is empty for this package unless session 2 finds another calculation defect.
 
 ## 1. Matrix
 
