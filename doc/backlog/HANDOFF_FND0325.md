@@ -28,10 +28,45 @@ truth. PRODUCTION counted non-EUR stays at 30.0 %; the unknown share goes from 5
 Baseline (step 1, log 3696): stored NULL 2,086 · EUR 554 · USD 254 · MCY 28 · GBP 10 · CHF 3 · JPY 2. NULL with a usable edition 1,829 (top share >= 0.7: 960).
 
 ## 2. Next: S3, then S4-S6
-- **S3 (pre-registration first, written into this record BEFORE any draw):** the population (funds with a usable currency breakdown, a NAV series and a stored or
-  candidate value), the regression (monthly class NAV returns in the class currency on EURUSD / EURGBP / EURJPY / EURCHF returns, B4 method: find it in
-  `doc/audit/` before writing), the window, the decision rule that turns betas into a "true" exposure currency or MCY, the sample size and the seed. Seal the
-  sample (hash of the ISIN list) before reading any outcome; holdout kept apart for S4.
+
+### S3 pre-registration (written 2026-12-08 BEFORE any return was read; owner: "Approve as written", D = 0.70 and the S4 bars unchanged)
+**SEALED 2026-12-08:** `doc/audit/fnd0325_s3/population.csv` sha256 `45df7250d94097641ddceac91f197b9b727c3c485aa73f3726f9fe81ab7a65b1`, 1,410 families:
+Tier P 110 (calibration / holdout: equity 42 / 20, fixed income 21 / 10, mixed + alt 12 / 5); Tier S 1,300 (equity 452 / 226, fixed income 269 / 134, mixed + alt
+146 / 73; 1,300 not 1,304: the seal counts months inside the 60-month window, the pre-count used 120). Script `scripts/audit/nav/acy_nav_truth.py` (`seal`, then
+`run --expect-sha256 <hash>`, which refuses any other file); tests `proyecto2/tests/utils/test_acy_nav_truth_fnd0325.py`.
+Method source: B4 / FND-0325 hedge audit (`doc/audit/AUDIT_B4_FX_SURVIVORSHIP.md` finding 1, `scripts/audit/nav/fx_hedge_audit.py`): monthly log returns of the
+last NAV of each month, x_X = dlog(X per EUR, ECB) for X in USD, GBP, JPY, CHF (`config.EUR_FX_CURRENCIES`), OLS with intercept, 90 % = 1.645 se. B4's own
+signature on ONE class is too noisy to name a currency (equity: +/- 0.5 over 60 months; hedged classes alone show E up to 0.85), so the primary tier uses a
+**pair of classes of the same fund**, whose difference cancels the asset return and leaves only the currency.
+1. **Unit:** the fund = `fund_family_id` (one truth per family, applied to all its classes). Excluded: WRONG_DOC, a class currency outside EUR/USD/GBP/JPY/CHF.
+2. **Population (counts measured 2026-12-08, no return read):** a class with >= 36 months of NAV in the window.
+   - **Tier P (pair):** U = a class stored `Unhedged` with no hedge token in its name (`detect_hedged_class_currency_from_name` None); H = a class stored
+     `Hedged` whose name token equals its class currency h. U = most months, H = most overlap with U, ties by ISIN. **110 families** (92 with a usable edition;
+     equity 62, flexible bond 22, mixed 15, short bond 9, alternative 2; h = EUR 91, USD 17, CHF 1, GBP 1).
+   - **Tier S (single):** families with a U and no pair: **1,304** (759 with an edition, 403 fixed income).
+3. **Window:** the last 60 complete months (2021-12..2026-11), at least 36 months (overlapping months for a pair). Consecutive calendar months only.
+4. **Regressions.** Tier P: d = EURview(U) - EURview(H) on the four x; w_X = 1[X = h] - beta_X (an unhedged class carries -w_X x_X, the hedged one -x_h).
+   Tier S: EURview(U) on the four x; w_X = -beta_X. Shares: s_X = w_X, s_EUR = 1 - sum w_X, each with its se from the coefficient covariance.
+5. **Decision rule** (D = 0.70, the "top share >= 0.7" line of the baseline), top = the largest share:
+   - `NOT TESTABLE`: fewer than 36 months.
+   - single currency `top` (EUR or X): s_top - 1.645 se_top >= 0.70, and (Tier P) residual sd of d <= 0.006 a month (1.5 x the worst same-exposure sibling
+     tracking in B4, 0.004: more means currencies outside the four, so never a single currency).
+   - `MCY`: s_top + 1.645 se_top < 0.70.
+   - `UNDECIDABLE` otherwise; excluded from every score and counted (silent truth = UNDECIDABLE).
+6. **Tier S is admitted only by a gate fixed now:** per nature group (equity / fixed income / mixed + alternative), Tier S applied to the U class of the Tier-P
+   CALIBRATION families must agree with their Tier-P label in >= 90 % of the families both decide, with >= 15 such families; a group that fails stays Tier P only.
+7. **Sample = census** (no draw: the truth is computed, not labelled). **Split, seed `20261208`:** within each stratum (tier x nature group) families sorted by
+   sha256("20261208:" + family_id); every third (positions 3, 6, ...) is HOLDOUT, the rest CALIBRATION. The holdout is read once, in S4, after the thresholds
+   are fixed on calibration.
+8. **Seal before any return is read:** `doc/audit/fnd0325_s3/population.csv` (family_id, U, H, tier, stratum, split) and its sha256 written into this record and
+   committed; only then the regression script runs (read-only session), writing `truth.csv` next to it.
+9. **S4 scoring fixed now:** each family weighs 1 (split evenly over its classes with an edition); a candidate NULL on a decided truth is scored wrong in
+   accuracy and reported apart as coverage; reported split by the class's own hedge status (a hedged class's factsheet may print the post-hedge currency).
+   Thresholds (single-currency share, MCY) chosen on calibration as the most correct fills with precision >= 0.90; **acceptance on holdout: precision Wilson
+   90 % lower bound >= 0.80**, else the fallback stays OFF. The same truth scores the primary (KIID / name, class tail OFF and ON) and calibrates the ACY M1
+   materiality.
+10. **Known limits:** currencies outside the four load on the nearest of them (mostly USD) or show as residual; Tier P relies on the hedge labels being right
+    (stored AND name token required); 92 / 110 families is a thin holdout (~31), which is why Tier S has a gate rather than being dropped.
 - **S4:** factsheet M2 fallback only when the primary is NULL, writes `Asset_Currency_Source = 'factsheet'`, own switch OFF, `min_consecutive_editions = 1` in
   config; single-currency and MCY thresholds calibrated on S3; then calibrate the ACY M1 materiality (the FND-0484 waiver).
 - **S5:** hermetic end-to-end test: `run_block` on a throwaway PG with every switch ON (none exists today: `tests/test_db_fail_soft_block_pg.py` says why).

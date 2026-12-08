@@ -125,6 +125,7 @@ proyecto2/
       test_rolling_dashboard.py
       test_rolling_dashboard_pg.py
     utils/
+      test_acy_nav_truth_fnd0325.py
       test_b5_metric_basis.py
       test_family_versions.py
       test_fault_injection_fnd0392.py

@@ -12,3 +12,6 @@
 
 # Shell scripts run under bash/WSL: CRLF breaks them (": command not found")
 *.sh   text eol=lf
+
+# FND-0325 S3: sealed audit files are hashed byte for byte; never convert their line endings
+doc/audit/fnd0325_s3/*.csv -text
