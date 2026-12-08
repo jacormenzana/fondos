@@ -16,7 +16,7 @@ counts, handoff, one full receipt. Then FND-0486 (Development_Status of EM funds
 ## 1. Done
 | Step | Commit | State |
 |---|---|---|
-| S1 | `32f1139` (Refs FND-0483) | `fund_master.Asset_Currency_Source` (`kiid`, `name`, `factsheet`, `unreproduced`, `wrong_doc`), derived on the effective value; the writer names it only once the column exists (`[NORM-024]`). **Owner: apply the DDL** (line in §3). Collision FND-0384 ruled NONE (adjudication 106) |
+| S1 | `32f1139` (Refs FND-0483) | `fund_master.Asset_Currency_Source` (`kiid`, `name`, `factsheet`, `unreproduced`, `wrong_doc`), derived on the effective value; the writer names it only once the column exists (`[NORM-024]`). DDL **applied by the owner** (verified live 2026-12-08). Collision FND-0384 ruled NONE (adjudication 106) |
 | S2 | `4f8503c` (Refs FND-0325) | class-tail guard of the name detector + retraction (`ACY_RETRACT`), behind `ASSET_CURRENCY_CLASS_TAIL_ENABLED` **OFF**; replay `scripts/audit/p1/asset_currency_replay.py` |
 
 S2 replay (2026-12-08, 2,937 funds, all three checks PASS): 402 retractions, all `class_tail` (EUR 262, USD 131, GBP 5, CHF 2, JPY 2). The factsheet top currency equals
@@ -37,14 +37,9 @@ Baseline (step 1, log 3696): stored NULL 2,086 · EUR 554 · USD 254 · MCY 28 �
 - **S5:** hermetic end-to-end test: `run_block` on a throwaway PG with every switch ON (none exists today: `tests/test_db_fail_soft_block_pg.py` says why).
 - **S6:** universe replay (extend `asset_currency_replay.py` with S4), exposure KPI before / after, NULL-fill and discrepancy counts, this record, one full receipt.
 
-## 3. Owner actions (cmd.exe)
-```
-cd /d C:\desarrollo\fondos
-C:\Users\jacor\.conda\envs\des\python.exe scripts\mig\fondos\migrate_fund_master_source_column.py --column asset_currency_source
-C:\Users\jacor\.conda\envs\des\python.exe scripts\mig\fondos\migrate_fund_master_source_column.py --column asset_currency_source --apply
-```
-Dry run first (read-only, RC 0). `--apply` adds one nullable column with a CHECK, in one transaction; it refuses while a cycle holds the lock (RC 3).
-No switch flip is asked now: `ASSET_CURRENCY_CLASS_TAIL_ENABLED` waits for S3 / S4 (flipping it alone raises the unknown share to 59 % until S4 fills it).
+## 3. Owner actions
+None pending. The `asset_currency_source` DDL is applied (verified live 2026-12-08). No switch flip is asked: `ASSET_CURRENCY_CLASS_TAIL_ENABLED` waits for
+S3 / S4 (flipping it alone raises the unknown share to 59 % until S4 fills it).
 
 ## 4. Rules
 - Preflight first; WSL keepalive before database work; leave `SKILL.md` and `.claude/settings.local.json` alone; interpreter `C:\Users\jacor\.conda\envs\des\python.exe`.
@@ -55,7 +50,7 @@ No switch flip is asked now: `ASSET_CURRENCY_CLASS_TAIL_ENABLED` waits for S3 / 
 ## 5. Starter prompt
 ```
 Read doc/backlog/HANDOFF_FND0325.md. Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
-This session: FND-0325 S3. Check whether the owner applied the asset_currency_source DDL. Find the B4 NAV-vs-FX method in doc/audit/, write the S3
+This session: FND-0325 S3. The asset_currency_source DDL is applied. Find the B4 NAV-vs-FX method in doc/audit/, write the S3
 pre-registration into the record and show it to me BEFORE drawing the sample. Then S4-S6 as the record says. No live write or switch flip without my order.
 Replies in English, ultra-short, decision first.
 ```
