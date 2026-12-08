@@ -9,8 +9,9 @@ full-universe run of a pipeline stage. This page is rewritten in place; it is th
 - **Ruled 2026-12-08 (owner, FND-0471 log 3678):** D1, D2 and D3 after the R6 verdict, unless R6 involves real investment in Defensiva.
 - **Exception triggered the same day (FND-0489 log 3680), scope A (owner, 2026-12-08):** D1 alone now, inside the R6 window; D2 and D3 stay on
   **FND-0489** until after R6. Plan 0.1 approved as written. The owner holds new Defensiva capital until the corrected DRAFT is built and reviewed.
-- **D1 code delivered with its switch OFF** (`SHARPE_RF_PERIOD_MEAN_ENABLED`, see D1 below). The flip ON with `CALC_VERSION` 20261208 is the owner's
-  order (the agent's flip was refused as a switch change); then the full P2 recompute and the DRAFT build, both owner-run.
+- **D1 deployed 2026-12-08** (`SHARPE_RF_PERIOD_MEAN_ENABLED` ON with `CALC_VERSION` 20261208, commit `2d492b4`, the owner's own commit; code `73397ea`).
+  Full receipt PASS 9,498 at `2d492b4`. Owner-run `P2P3_runCycle --no-discover --force`: P2, DRAFT, POST audit and report all RC 0. First affected
+  scenario `cartera_shock_energetico_202612_b20261208171806` (FND-0438 log 3715). Selection result: D1 below, FND-0489 log 3714. Not promoted.
 
 ## 1. Matrix
 
@@ -48,6 +49,12 @@ full-universe run of a pipeline stage. This page is rewritten in place; it is th
   rolling rows and PIT frames, ON vs OFF); P2 scalar = P2 rolling = PIT on the same window; the PIT value at t is unchanged when every later rate is
   rewritten (`proyecto3/tests/test_sharpe_rf_period_mean_fnd0489.py`, 18 tests); `b5_pit_truncation.py` with the switch ON: bit-identical at both cuts
   (180 / 234 frames, 5,592 / 9,468 scores; `out/audit/fnd0489/`). Predicted selection effect: the builder replica above (log 3680).
+- **Measured after deployment** (DRAFT `cartera_shock_energetico_202612_b20261208171806` vs PRODUCTION `cartera_shock_energetico_202611_b20261115113822`;
+  read-only `out/audit/fnd0489_flip/selection_diff.py`): Defensiva 5 of 10 kept. The 4 predicted funds left (LU0474963815, LU0987193777, LU1873128927,
+  LU2095450123); IE00008TZ2E8 also left, under its data hold, not D1. The 5 predicted funds joined (ES0175414012, FR0000978371, IE00B138GV00,
+  IE00B905SX62, LU0099730524). Against the 12-06 DRAFT, the same change plus FR00140081Y1 out, as predicted. Equilibrada 7 of 10 kept (the replica
+  predicted 9: its known Equilibrada gap, session 2 Control 3); Dinamica 4 of 10. Class access (report-only, `P3_CLASS_ACCESS_ENABLED` OFF):
+  11 of 30 funds cannot be bought at DB, 6 of 10 in Defensiva, including 4 of the 5 joiners.
 - `regime_returns` (per-regime Sharpe / Sortino) subtracts the flat `RISK_FREE_RATE_ANN` (4 %), a third convention; not scored while the Layer-3
   multipliers are neutral (FND-0193), so not changed here: listed for B5 session 2 (Control 2).
 
