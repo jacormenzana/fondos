@@ -92,7 +92,7 @@ Limit accepted: nothing alerts while the PC is off or a task never starts.
 ## 3. Open with the owner
 | # | Item |
 |---|---|
-| 1 | FND-0325 (priority HIGH, set 12-05): its fix runs in its own session from `doc/backlog/HANDOFF_FND0325.md` |
+| 1 | FND-0325 (priority HIGH, set 12-05): S1-S6 done 12-08 (c08c1bb), both switches OFF; flip preconditions (hedge-token Hedging_Policy defect, 25 classes; PRODUCTION 33.5 % real non-EUR) in `doc/backlog/HANDOFF_FND0325.md` section 3 |
 | 2 | Sleep test still NOT run: 12-04 and 12-06 were Start > Apagar with Fast Startup ON (FND-0447 log 3670); since then only a 3-second suspend (12-07 21:23) and Fast Startup boots (BootType 0x1, 12-07 18:12 and 12-08 07:54). Repeat with Start > Suspender over a scheduled task time; the TaskScheduler/Operational log is enabled since 12-07 |
 | 2b | D1 flip (section 0.1): his order, then the recompute and DRAFT lines |
 | 2c | FND-0488: plug in the external disk D: and run 'Fondos PG offbox copy' and 'Fondos PG backup (rotating)' once (last off-box copy 11-28) |

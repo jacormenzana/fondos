@@ -1,4 +1,4 @@
-# Handoff: FND-0325, package `Asset_Currency` (EFFECTIVE), state of 2026-12-08 evening (S4 built OFF, replay done; flip preconditions)
+# Handoff: FND-0325, package `Asset_Currency` (EFFECTIVE), state of 2026-12-08 night (S1-S6 done, both switches OFF; flip preconditions with the owner)
 
 Rewrite this page in place, never amend it. It is the package's decision record and the next session's start. Approved plan (owner 2026-12-08, "Approve as written"):
 S1 FND-0483 `asset_currency_source` · S2 class-tail fix + retraction · S3 sealed NAV/FX ground truth · S4 factsheet M2 fallback · S5 hermetic end-to-end test · S6 replay,
@@ -18,6 +18,10 @@ counts, handoff, one full receipt. Then FND-0486 (Development_Status of EM funds
 |---|---|---|
 | S1 | `32f1139` (Refs FND-0483) | `fund_master.Asset_Currency_Source` (`kiid`, `name`, `factsheet`, `unreproduced`, `wrong_doc`), derived on the effective value; the writer names it only once the column exists (`[NORM-024]`). DDL **applied by the owner** (verified live 2026-12-08). Collision FND-0384 ruled NONE (adjudication 106) |
 | S2 | `4f8503c` (Refs FND-0325) | class-tail guard of the name detector + retraction (`ACY_RETRACT`), behind `ASSET_CURRENCY_CLASS_TAIL_ENABLED` **OFF**; replay `scripts/audit/p1/asset_currency_replay.py` |
+| S3 | `17c537b` sealed, `50f7db5` result | NAV-vs-FX truth (sha256 `45df7250...`): NOT valid for S4 (pairs measure the hedge's base currency); owner chose option A |
+| S4 | `3cd647f` | DB factsheet fallback from an unhedged sibling class, behind `ASSET_CURRENCY_FACTSHEET_ENABLED` **OFF**; S6 replay in the same commit |
+| S5 | `c08c1bb` | `tests/test_p1_run_block_e2e_pg.py`: the CLI `run_block` pass on a throwaway PG (real `db/pg` DDL), every `*_ENABLED` ON: both classes USD / `factsheet`, one `ACY_FACTSHEET` each, second pass a fixpoint; fallback OFF writes no `factsheet` |
+| S6 | this commit | replay counts (section 2, S4), this record, one full receipt (section 3) |
 
 S2 replay (2026-12-08, 2,937 funds, all three checks PASS): 402 retractions, all `class_tail` (EUR 262, USD 131, GBP 5, CHF 2, JPY 2). The factsheet top currency equals
 the old value for 182 and differs for 182; 38 have no edition. It often prints the class currency (LU0128488383 Pictet USD Govt Bonds: Euro 99.87 %), so it is NOT ground
@@ -27,7 +31,7 @@ truth. PRODUCTION counted non-EUR stays at 30.0 %; the unknown share goes from 5
 
 Baseline (step 1, log 3696): stored NULL 2,086 · EUR 554 · USD 254 · MCY 28 · GBP 10 · CHF 3 · JPY 2. NULL with a usable edition 1,829 (top share >= 0.7: 960).
 
-## 2. Next: S3, then S4-S6
+## 2. S3-S6 (record of the measurements)
 
 ### S3 pre-registration (written 2026-12-08 BEFORE any return was read; owner: "Approve as written", D = 0.70 and the S4 bars unchanged)
 **SEALED 2026-12-08:** `doc/audit/fnd0325_s3/population.csv` sha256 `45df7250d94097641ddceac91f197b9b727c3c485aa73f3726f9fe81ab7a65b1`, 1,410 families:
@@ -94,11 +98,12 @@ signature on ONE class is too noisy to name a currency (equity: +/- 0.5 over 60 
   Income **EURHDG**, `Hedging_Policy` NULL, gets its unhedged sibling's GBP (+5.5 %). **Precondition of the flip:** 25 EUR classes carry a hedge token
   (EURH / EURHDG) but are not stored `Hedged` (14 NULL, 11 `Unhedged`); `fx_exposure` would count them exposed once S4 fills them. A `Hedging_Policy` defect
   (widened onto FND-0325, no new ticket).
-- **S5:** hermetic end-to-end test: `run_block` on a throwaway PG with every switch ON (none exists today: `tests/test_db_fail_soft_block_pg.py` says why).
-- **S6:** done above, except this record's final rewrite and one full receipt.
+- **S5:** done (`c08c1bb`, 2 passed in the hermetic runner). The DQ table holds only the current pass's issues, so an unchanged factsheet value carries no
+  `ACY_FACTSHEET` row on the second pass; `ingestion_log` keeps the two lines of the first.
+- **S6:** done: the counts above are the closure-gate report (decision 5) that FND-0486 waits for.
 
 ## 3. Owner actions
-No flip asked yet. Before `ASSET_CURRENCY_FACTSHEET_ENABLED` can go ON: (1) the hedge-token `Hedging_Policy` defect above (25 classes); (2) the owner's
+Full receipt of the package: started in the background on the S6 commit (result in the FND-0325 log). No flip asked yet. Before `ASSET_CURRENCY_FACTSHEET_ENABLED` can go ON: (1) the hedge-token `Hedging_Policy` defect above (25 classes); (2) the owner's
 reading of the PRODUCTION budget (33.5 % real non-EUR once the S&P 500 class is counted). `ASSET_CURRENCY_CLASS_TAIL_ENABLED` stays OFF until the same flip
 (alone it raises the unknown share to 59 %).
 
@@ -111,7 +116,8 @@ reading of the PRODUCTION budget (33.5 % real non-EUR once the S&P 500 class is 
 ## 5. Starter prompt
 ```
 Read doc/backlog/HANDOFF_FND0325.md. Run the preflight first, leave SKILL.md alone, start the WSL keepalive before database work.
-This session: FND-0325 S3. The asset_currency_source DDL is applied. Find the B4 NAV-vs-FX method in doc/audit/, write the S3
-pre-registration into the record and show it to me BEFORE drawing the sample. Then S4-S6 as the record says. No live write or switch flip without my order.
+This session: FND-0325 S7, the flip precondition: the 25 EUR classes with a hedge token (EURH / EURHDG) not stored Hedged. Fix it in the
+Hedging_Policy classifier (generic name signal, switch OFF), measure old-vs-new read-only, re-run asset_currency_replay.py with S2 + S4 + S7 ON and
+report the PRODUCTION / DRAFT exposure. Then FND-0486 only on my order. No live write or switch flip without my order.
 Replies in English, ultra-short, decision first.
 ```
