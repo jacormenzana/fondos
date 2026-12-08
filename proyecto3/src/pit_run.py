@@ -70,7 +70,8 @@ def risk_cache_flags(_config) -> dict:
     """The behaviour switches that change the expanding / trailing risk metrics, as they enter the PIT risk cache key WHEN ON (an OFF run keeps today's keys: the warm cache stays valid).
     FND-0253: the by-dates annualisation; FND-0405: the production volatility floor (its VALUE: a different floor is a different Sharpe, and a stale cache would keep serving the artifact). Pure."""
     from shared.ratio_floor import ratio_vol_floor
-    flags = {n: True for n in ("ANNUALIZATION_BY_DATES_ENABLED",) if getattr(_config, n, False)}
+    flags = {n: True for n in ("ANNUALIZATION_BY_DATES_ENABLED",
+                               "SHARPE_RF_PERIOD_MEAN_ENABLED") if getattr(_config, n, False)}    # FND-0489 D1: the Sharpe's rate convention
     if ratio_vol_floor() > 0:
         flags["ratio_vol_floor"] = ratio_vol_floor()
     return flags

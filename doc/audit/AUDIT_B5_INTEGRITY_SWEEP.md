@@ -6,10 +6,11 @@ full-universe run of a pipeline stage. This page is rewritten in place; it is th
 **Exit criterion (plan):** every cell PASS / DEFECT / NOT TESTABLE with rerunnable evidence. **State: session 1 of 2 done.**
 
 ## 0. Decisions
-- **Ruled 2026-12-08 (owner, FND-0471 log 3678):** D1, D2 and D3 are fixed TOGETHER AFTER the R6 verdict, not inside the R6 window (a both-engine change,
-  `CALC_VERSION` bump, full recompute and freeze exception would add unnecessary risk to R6), after the D2 design is validated and B5 session 2 is
-  complete. Exception: unless R6 involves immediate real investment in Defensiva. Carried by **FND-0489** (DEFERRED, revisit 2027-05-31 or the R6
-  verdict). Plan item B7b is empty for this package unless session 2 finds another calculation defect.
+- **Ruled 2026-12-08 (owner, FND-0471 log 3678):** D1, D2 and D3 after the R6 verdict, unless R6 involves real investment in Defensiva.
+- **Exception triggered the same day (FND-0489 log 3680), scope A (owner, 2026-12-08):** D1 alone now, inside the R6 window; D2 and D3 stay on
+  **FND-0489** until after R6. Plan 0.1 approved as written. The owner holds new Defensiva capital until the corrected DRAFT is built and reviewed.
+- **D1 code delivered with its switch OFF** (`SHARPE_RF_PERIOD_MEAN_ENABLED`, see D1 below). The flip ON with `CALC_VERSION` 20261208 is the owner's
+  order (the agent's flip was refused as a switch change); then the full P2 recompute and the DRAFT build, both owner-run.
 
 ## 1. Matrix
 
@@ -39,7 +40,16 @@ full-universe run of a pipeline stage. This page is rewritten in place; it is th
 - **Selection** (builder replica, PRODUCTION regime and weights): 6 of 30 funds change, turnover 31 %: Defensiva 5 out
   (FR00140081Y1, LU0474963815, LU0987193777, LU1873128927, LU2095450123), 5 in; Equilibrada 1 out (LU0826453069), 1 in.
 - Rolling windows use the end-date rate too (`compute_rolling_rows`); the error grows with the window length.
-- Fix (B7b): the mean rate over the return months, in P2 and in the PIT through one shared definition (P#11).
+- Fix (B7b, built 2026-12-08): `shared/risk_free.py`, the mean monthly deposit rate over the window's return months (first month + 1 .. last), each
+  month at its own rate (the `resolve_rf_rate` fill). Used by P2 `_process_horizon` (via `rolling_stats.horizon_rf_rate`: since inception, crisis,
+  rolling horizons), `compute_rolling_rows` (each window point its own window) and the PIT (`pit_metrics`: expanding from the fund's first month,
+  trailing from the window's first month; key of the PIT risk cache), mirrored in the clean-room `shadow_reconciliation`. Switch
+  `SHARPE_RF_PERIOD_MEAN_ENABLED`, in `P2_BUNDLE_FLAGS` (families risk, rolling). Evidence: a constant rate gives today's value bit for bit (P2
+  rolling rows and PIT frames, ON vs OFF); P2 scalar = P2 rolling = PIT on the same window; the PIT value at t is unchanged when every later rate is
+  rewritten (`proyecto3/tests/test_sharpe_rf_period_mean_fnd0489.py`, 18 tests); `b5_pit_truncation.py` with the switch ON: bit-identical at both cuts
+  (180 / 234 frames, 5,592 / 9,468 scores; `out/audit/fnd0489/`). Predicted selection effect: the builder replica above (log 3680).
+- `regime_returns` (per-regime Sharpe / Sortino) subtracts the flat `RISK_FREE_RATE_ANN` (4 %), a third convention; not scored while the Layer-3
+  multipliers are neutral (FND-0193), so not changed here: listed for B5 session 2 (Control 2).
 
 ### D2 Medium (S) - capture_ratio changes sign when the fund gains in its peers' down months
 - `capture_ratio = upside_capture / downside_capture` (`capture_ratios.py`; the PIT replicates it). A negative downside capture (the best defensive

@@ -78,6 +78,8 @@ FLAG_FAMILIES: dict = {
     "ROLLING_UNCOVERED_PRUNE_ENABLED": "rolling",
     # FND-0426: the ytd horizon (metric return_cum) is written by the risk family.
     "YTD_METRIC_ENABLED": "risk",
+    # FND-0489 D1: the Sharpe / Sortino rate of the risk family's horizons (_process_horizon) and of the rolling timeseries (compute_rolling_rows).
+    "SHARPE_RF_PERIOD_MEAN_ENABLED": ("risk", "rolling"),
 }
 
 

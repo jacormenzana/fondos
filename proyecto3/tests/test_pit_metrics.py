@@ -108,6 +108,16 @@ def _rf_oracle(date, rf):
     return float(prior["rate"].iloc[-1]) if len(prior) else float(s["rate"].iloc[0])
 
 
+def _p2_rate(dates, d, rf):
+    """The rate P2's scalar path subtracts for the window `dates` ending at d: the window-end month (this file's own oracle) or, with
+    SHARPE_RF_PERIOD_MEAN_ENABLED (FND-0489 D1), P2's period mean (rolling_stats.horizon_rf_rate; the mean itself is pinned on hand
+    cases in test_sharpe_rf_period_mean_fnd0489.py)."""
+    from shared import config as _config
+    if getattr(_config, "SHARPE_RF_PERIOD_MEAN_ENABLED", False):
+        return load_p2_calc("rolling_stats").horizon_rf_rate(pd.Series(dates), rf, RISK_FREE_RATE_ANN)
+    return _rf_oracle(d, rf)
+
+
 def _oracle(nav: pd.Series, ipc, rf, lag=0) -> dict:
     """P2 scalar metrics for each prefix of the fund's own (dropna'd) observations."""
     s = nav.dropna()
@@ -127,7 +137,7 @@ def _oracle(nav: pd.Series, ipc, rf, lag=0) -> dict:
             "max_dd": drawdown.max_drawdown(drawdown.compute_drawdown(sub_s)),
             "return_ann": returns.annualized_return(sub_s),
             "vol_ann": returns.annualized_volatility(sub_s),
-            "sharpe": returns.sharpe_ratio(sub_s, _rf_oracle(d, rf)),
+            "sharpe": returns.sharpe_ratio(sub_s, _p2_rate(sub.index, d, rf)),
             "return_ann_real": returns.annualized_return(real),
             "max_dd_real": drawdown.max_drawdown(drawdown.compute_drawdown(real)),
             "srri_nav": float(srri_res["srri"]),

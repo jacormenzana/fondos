@@ -15,7 +15,9 @@ truncation point (P#11: same maths, no divergent copy -- the test, not this file
     FND-0240) -- returns.annualized_return
   * vol_ann    = std(simple monthly returns, ddof=1) * sqrt(12), needs >= 2 returns
   * sharpe     = (return_ann - rf_t) / vol_ann, rf_t = deposit rate as of the month of t
-    (rolling_stats.resolve_rf_rate semantics: month-end align, ffill, bfill before the series)
+    (rolling_stats.resolve_rf_rate semantics: month-end align, ffill, bfill before the series); with
+    SHARPE_RF_PERIOD_MEAN_ENABLED (FND-0489 D1) rf_t = the mean monthly rate over the window's return months up to t
+    (shared.risk_free, the definition P2 uses; it reads only rates of months <= t)
   * max_dd     = min over the expanding drawdown vs running max
   * *_real     = same on NAV deflated by IPC as of t (deflation.deflate_nav: backward as-of on
     shared.deflation_alignment.cpi_lookup_dates, i.e. the NAV's own month-end with FND-0241)
@@ -55,6 +57,7 @@ from shared.config import RISK_FREE_RATE_ANN
 from shared.ratio_floor import degenerate_vol_mask   # FND-0405: the same floor as P2 (parity: the backtest evaluates the production model)
 from shared.annualization import by_dates_enabled, month_ordinals, years_spanned   # FND-0240 / FND-0253: the producers' conventions, read at call time
 from shared.deflation_alignment import cpi_lookup_dates   # FND-0241: which CPI month a NAV date belongs to
+from shared import risk_free as _risk_free               # FND-0489 D1: the window's mean rate, one definition for P2 and the PIT
 
 _P2_SRC = _ROOT / "proyecto2" / "src"
 _P2_MODULES: dict = {}
@@ -101,6 +104,13 @@ TRAILING_KEYS = ("return_ann", "return_ann_real", "vol_ann", "sharpe", "max_dd",
 
 def _month_end(index) -> pd.DatetimeIndex:
     return pd.DatetimeIndex(pd.to_datetime(index)) + pd.offsets.MonthEnd(0)
+
+
+def _period_mean_inputs(dates: pd.DatetimeIndex, rf: "pd.DataFrame | None", fallback: float):
+    """FND-0489 D1: (monthly rate table, calendar month ordinal of each date) while SHARPE_RF_PERIOD_MEAN_ENABLED, else (None, None)."""
+    if not _risk_free.period_mean_enabled():
+        return None, None
+    return _risk_free.MonthlyRates(rf, fallback), np.asarray(month_ordinals(dates), dtype="int64")
 
 
 def aligned_rf(dates: pd.DatetimeIndex, rf: "pd.DataFrame | None", fallback: float = RISK_FREE_RATE_ANN) -> np.ndarray:
@@ -248,13 +258,15 @@ def expanding_risk_metrics(
 
     values = nav_wide.to_numpy(dtype=float)
     month_ords = month_ordinals(dates) if by_dates_enabled() else None      # FND-0253
+    rf_table, rf_months = _period_mean_inputs(dates, rf, rf_fallback)        # FND-0489 D1 (None, None while the switch is OFF)
     for j in range(values.shape[1]):
         col_vals = values[:, j]
         mask = np.isfinite(col_vals) & (col_vals > 0)
         if not mask.any():
             continue
         pos = np.flatnonzero(mask)
-        fund = _fund_expanding(col_vals[pos], rf_t[pos], None if ipc_t is None else ipc_t[pos],
+        fund_rf = rf_t[pos] if rf_table is None else _risk_free.expanding_mean_rates(rf_table, int(rf_months[pos[0]]), rf_months[pos])
+        fund = _fund_expanding(col_vals[pos], fund_rf, None if ipc_t is None else ipc_t[pos],
                                None if month_ords is None else month_ords[pos])
         for k in METRICS:
             arrays[k][pos, j] = fund[k]
@@ -286,6 +298,7 @@ def trailing_risk_metrics(
     arrays = {k: np.full(nav_wide.shape, np.nan) for k in keys}
     values = nav_wide.to_numpy(dtype=float)
     month_ords = month_ordinals(dates) if by_dates_enabled() else None
+    rf_table, rf_months = _period_mean_inputs(dates, rf, rf_fallback)        # FND-0489 D1 (None, None while the switch is OFF)
     offset = pd.DateOffset(months=int(window_months))
     for j in range(values.shape[1]):
         col_vals = values[:, j]
@@ -304,7 +317,9 @@ def trailing_risk_metrics(
             arrays["n_obs"][pos[i], j] = n
             if n < window_months:
                 continue
-            w = _fund_expanding(x[lo:i + 1], r_t[lo:i + 1], None if i_t is None else i_t[lo:i + 1],
+            w_rf = (r_t[lo:i + 1] if rf_table is None                         # FND-0489 D1: the window's own mean rate, from its first month
+                    else _risk_free.expanding_mean_rates(rf_table, int(rf_months[pos[lo]]), rf_months[pos[lo:i + 1]]))
+            w = _fund_expanding(x[lo:i + 1], w_rf, None if i_t is None else i_t[lo:i + 1],
                                 None if m_t is None else m_t[lo:i + 1])
             for k in TRAILING_KEYS:
                 arrays[k][pos[i], j] = w[k][-1]

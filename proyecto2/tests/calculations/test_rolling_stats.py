@@ -1006,7 +1006,7 @@ class TestResolveRfRate:
         rf = pd.DataFrame(columns=["date", "rate"])
         assert resolve_rf_rate("2024-01-31", rf, fallback=0.04) == pytest.approx(0.04)
 
-    def test_agrees_with_compute_rolling_rows_vectorized_resolution(self):
+    def test_agrees_with_compute_rolling_rows_vectorized_resolution(self, monkeypatch):
         """Equivalence test (not shared code — see resolve_rf_rate's own
         docstring for why): resolve_rf_rate's single-point answer for a
         series' LAST date must equal the rate compute_rolling_rows' own
@@ -1014,6 +1014,8 @@ class TestResolveRfRate:
         indirectly via the sharpe value each produces (neither function
         exposes the resolved rate directly).
         """
+        from shared import config as _cfg
+        monkeypatch.setattr(_cfg, "SHARPE_RF_PERIOD_MEAN_ENABLED", False, raising=False)   # the window-end convention; FND-0489 D1 pins the period mean
         rng = np.random.default_rng(7)
         n = 24
         navs = np.cumprod(1 + rng.normal(0.004, 0.015, n)) * 100.0

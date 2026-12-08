@@ -42,6 +42,7 @@ from shared.annualization import (
 from shared.sortino_reliability import downside_count_reliable
 from shared.config import MIN_PEERS as _MIN_PEERS_DEFAULT
 from shared.ratio_floor import vol_is_degenerate        # FND-0405: no ratio on a near-zero volatility denominator
+from shared import risk_free as _risk_free               # FND-0489 D1: the window's mean rate, one definition for P2 and the PIT
 
 
 # ============================================================
@@ -118,6 +119,21 @@ def resolve_rf_rate(
     aligned = s.reindex(s.index.union([target])).sort_index().ffill().bfill()
     value = aligned.get(target)
     return fallback if value is None or pd.isna(value) else float(value)
+
+
+def horizon_rf_rate(
+    dates,
+    rf_series: pd.DataFrame | None,
+    fallback: float,
+) -> float:
+    """The rate a horizon's Sharpe / Sortino subtract, for the window spanned by `dates` (its NAV dates).
+
+    FND-0489 D1: with shared.config.SHARPE_RF_PERIOD_MEAN_ENABLED the mean monthly rate over the window's return months
+    (shared.risk_free.window_mean_rate, the definition compute_rolling_rows and the PIT backtest share); OFF = the rate of the
+    window's last month (resolve_rf_rate), as before."""
+    if _risk_free.period_mean_enabled():
+        return _risk_free.window_rate_for_dates(dates, rf_series, fallback)
+    return resolve_rf_rate(pd.Series(dates).max(), rf_series, fallback)
 
 
 def _roll_max_dd(nav_window: np.ndarray) -> float:
@@ -311,6 +327,10 @@ def compute_rolling_rows(
         )
     else:
         _rf_vals = np.full(n, risk_free_rate, dtype=float)
+    # FND-0489 D1: with SHARPE_RF_PERIOD_MEAN_ENABLED each window-end point subtracts the mean rate of ITS window's return months
+    # (shared.risk_free, the definition the scalar horizons and the PIT share) instead of the rate of the window-end month above.
+    _rf_table = _risk_free.MonthlyRates(rf_series, risk_free_rate) if _risk_free.period_mean_enabled() else None
+    _rf_months = month_ordinals(nav_df["date"]) if _rf_table is not None else None
 
     # Deflactar si hay IPC -- FND-0114 (2026-09-28): reutiliza deflation.py::deflate_nav()
     # (merge_asof(direction='backward'), el fix canonico ya vigente desde v35/CALC_VERSION
@@ -363,7 +383,8 @@ def compute_rolling_rows(
                 nav_variants.append((1, nav_real[start : i + 1]))
 
             # Date-appropriate RF rate for this window-end point
-            _rf = _rf_vals[i]
+            _rf = (_rf_vals[i] if _rf_table is None
+                   else _risk_free.window_mean_rate(_rf_table, int(_rf_months[start]), int(_rf_months[i])))
 
             for flag, nav_arr in nav_variants:
                 if nav_arr is None or len(nav_arr) < min_obs:

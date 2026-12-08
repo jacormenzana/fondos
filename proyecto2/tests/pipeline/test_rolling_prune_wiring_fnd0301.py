@@ -49,4 +49,5 @@ def test_the_rejected_windows_reach_the_pruner_only_with_the_switch():
     text = SRC.read_text(encoding="utf-8")
     assert re.search(r"if not shared_config\.ROLLING_UNCOVERED_PRUNE_ENABLED:[^\n]*\n\s+_uncovered\.clear\(\)\n\s+ts_pruned = _prune_timeseries\(", text)
     config = (SRC.parents[3] / "shared" / "config.py").read_text(encoding="utf-8")
-    assert "\nROLLING_UNCOVERED_PRUNE_ENABLED: bool = True" in config and '"ROLLING_UNCOVERED_PRUNE_ENABLED")' in config
+    from shared import config as _cfg
+    assert "\nROLLING_UNCOVERED_PRUNE_ENABLED: bool = True" in config and "ROLLING_UNCOVERED_PRUNE_ENABLED" in _cfg.P2_BUNDLE_FLAGS

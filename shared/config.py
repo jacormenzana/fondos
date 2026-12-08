@@ -1183,7 +1183,8 @@ P2_BUNDLE_FLAGS: tuple = ("MACRO_VIF_ITERATIVE_ENABLED", "MACRO_FACTOR_CLEAN_ENA
                           "ANNUALIZATION_INTERVAL_ENABLED", "DEFLATION_MONTH_ALIGN_ENABLED",
                           "SORTINO_MIN_DOWNSIDE_COUNT_ENABLED", "FX_CONTRIBUTION_EUR_VIEW_ENABLED",
                           "EUR_NAV_CONVERSION_ENABLED", "ANNUALIZATION_BY_DATES_ENABLED",
-                          "NAV_MONTH_END_ALIGN_ENABLED", "ROLLING_WINDOW_COVERAGE_ENABLED", "YTD_METRIC_ENABLED", "ROLLING_UNCOVERED_PRUNE_ENABLED")
+                          "NAV_MONTH_END_ALIGN_ENABLED", "ROLLING_WINDOW_COVERAGE_ENABLED", "YTD_METRIC_ENABLED", "ROLLING_UNCOVERED_PRUNE_ENABLED",
+                          "SHARPE_RF_PERIOD_MEAN_ENABLED")
 # FND-0240: annualise a NAV window over its INTERVALS (N points span N - 1 periods) instead of its points. OFF = the stored
 # convention (years = N / 12), bit-for-bit. ON changes the stored return_ann / sharpe / sortino of the risk family and the
 # rolling timeseries: about +0.5 pp on rolling_1y, -1.2 pp on the crisis windows, +0.04 pp since inception -- and nothing in the
@@ -1413,6 +1414,12 @@ ROLLING_SLOPE_MIN_OBS: int = 12
 # Rollback = RATIO_VOL_FLOOR_ENABLED False. NOT the audit predicate's DATA_SUSPECT_LOW_VOL_FLOOR (0.005), which removes nothing from the store.
 RATIO_VOL_FLOOR_ENABLED: bool = True
 RATIO_MIN_VOL_ANN: float = 0.001
+# FND-0489 D1 (owner order 2026-12-08, inside the R6 window because real capital is in Defensiva): the Sharpe / Sortino subtract the MEAN monthly deposit rate over the window's return months
+# (shared/risk_free.py), not the rate of the window's last month. The since-inception Sharpe took 2.5 % (Nov 2026) off a median 14-year return whose own months averaged 0.88 %, and the excess divided by the
+# fund's own volatility pushed low-volatility funds down hardest (audit doc/audit/AUDIT_B5_INTEGRITY_SWEEP.md, D1: 4 of 10 PRODUCTION Defensiva funds move in the builder replica). One definition for P2
+# (`run_pipeline._process_horizon`: since inception, crisis and rolling horizons; `rolling_stats.compute_rolling_rows`) and the PIT backtest (`pit_metrics`, part of its risk cache key), read at call
+# time; a constant rate gives today's value bit for bit. Flipped ON together with the CALC_VERSION bump 20261208 and the full P2 recompute (the owner runs it). Rollback = False AND another recompute.
+SHARPE_RF_PERIOD_MEAN_ENABLED: bool = False
 
 # ============================================================
 # v26 — Reglas del motor WARN/ALARM (fund_metric_alerts)

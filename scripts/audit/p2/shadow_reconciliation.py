@@ -68,6 +68,7 @@ import numpy as np
 import pandas as pd
 
 from shared.config import RISK_FREE_RATE_ANN
+from shared import config as _shared_config   # FND-0489 D1: which rate convention production runs under (a switch, not a formula)
 # FND-0243: the EUR view is INPUT preparation (the same NAV production computed on), not metric logic, so it is shared on purpose;
 # the formulas below stay independent. Identity while EUR_NAV_CONVERSION_ENABLED is off.
 from shared.eur_nav import apply_eur_view
@@ -179,6 +180,25 @@ def shadow_resolve_rf_rate(target_date, rf_series: pd.DataFrame | None, fallback
     aligned = s.reindex(s.index.union([target])).sort_index().ffill().bfill()
     value = aligned.get(target)
     return fallback if value is None or pd.isna(value) else float(value)
+
+
+def shadow_period_mean_rf(dates, rf_series: pd.DataFrame | None, fallback: float) -> float:
+    """FND-0489 D1, re-derived from the spec in shared/risk_free.py (read, not imported): the mean of the monthly rate over the
+    months of the window's returns, first calendar month + 1 .. last, each month at its own rate (shadow_resolve_rf_rate of that
+    month); a window inside one month takes that month's rate."""
+    d = pd.to_datetime(pd.Series(dates))
+    first, last = d.min(), d.max()
+    months = pd.period_range(first.to_period("M") + 1, last.to_period("M"), freq="M")
+    if len(months) == 0:
+        return shadow_resolve_rf_rate(first, rf_series, fallback)
+    return float(np.mean([shadow_resolve_rf_rate(m.to_timestamp(how="end"), rf_series, fallback) for m in months]))
+
+
+def shadow_horizon_rf(dates, rf_series: pd.DataFrame | None, fallback: float) -> float:
+    """The rate production subtracts for a horizon: the period mean with SHARPE_RF_PERIOD_MEAN_ENABLED, else the last month's."""
+    if getattr(_shared_config, "SHARPE_RF_PERIOD_MEAN_ENABLED", False):
+        return shadow_period_mean_rf(dates, rf_series, fallback)
+    return shadow_resolve_rf_rate(pd.to_datetime(pd.Series(dates)).max(), rf_series, fallback)
 
 
 def compute_shadow_metrics(nav: np.ndarray, risk_free_rate_ann: float = RISK_FREE_RATE_ANN,
@@ -323,7 +343,7 @@ def run_reconciliation(conn, isins: Sequence[str], rf_series: pd.DataFrame | Non
             trace.append({"isin": isin, "metric": "<all>", "shadow_value": None,
                           "prod_value": None, "abs_diff": None, "verdict": "skipped_too_few_obs"})
             continue
-        rf_for_horizon = shadow_resolve_rf_rate(nav_df["date"].max(), rf_series, RISK_FREE_RATE_ANN)
+        rf_for_horizon = shadow_horizon_rf(nav_df["date"], rf_series, RISK_FREE_RATE_ANN)
         shadow = compute_shadow_metrics(nav_df["nav"].to_numpy(dtype=float), rf_for_horizon)
         prod = load_prod_metrics(conn, isin)
         for row in reconcile_metrics(shadow, prod):

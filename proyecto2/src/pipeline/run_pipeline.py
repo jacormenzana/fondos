@@ -123,7 +123,7 @@ from src.calculations.rolling_stats import (
     compute_timeseries_snapshots,
     slope_metric_keys,                 # FND-0401
     cat_signals_from_snapshot,
-    resolve_rf_rate,
+    horizon_rf_rate,                   # FND-0489 D1 (resolve_rf_rate behind it while the switch is OFF)
 )
 from src.utils.fingerprint import compute_input_hash, effective_calc_version, data_fingerprint
 from src.utils.family_versions import (   # FND-0236 (dormant until shared.config.FAMILY_VERSIONING_ENABLED)
@@ -750,7 +750,9 @@ def _process_horizon(
     # una asimetria de FORMULA real entre los dos write-paths de sharpe/
     # sortino (SCALAR_EQUALS_TIMESERIES), no solo staleness de datos.
     # resolve_rf_rate replica el mismo ffill/bfill para un solo punto.
-    rf_for_horizon = resolve_rf_rate(nav_df["date"].max(), rf_rate_df, RISK_FREE_RATE_ANN)
+    # FND-0489 D1: con SHARPE_RF_PERIOD_MEAN_ENABLED, la media del tipo mensual sobre los meses de rentabilidad de la ventana
+    # (shared/risk_free.py, misma definicion que compute_rolling_rows y el PIT); OFF = el tipo del ultimo mes (resolve_rf_rate).
+    rf_for_horizon = horizon_rf_rate(nav_df["date"], rf_rate_df, RISK_FREE_RATE_ANN)
 
     # -- Metricas de riesgo ------------------------------------
     risk_df = compute_risk_metrics(nav_df, ipc_df, rf_for_horizon)
