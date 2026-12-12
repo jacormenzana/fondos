@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -74,13 +74,20 @@ def quarantine(xlsx: Path, force: bool = False, now: datetime | None = None) -> 
     if clash:
         print(f"ERROR: ya hay en {target} ficheros con el mismo nombre: {', '.join(clash)}")
         return RC_REFUSED
+    moved = []
     try:
-        for p in files:                                         # the workbook first: if it is locked nothing has moved yet
-            rs.set_readonly([p], False)
-            shutil.move(str(p), str(target / p.name))
-    except PermissionError as exc:
-        print(f"ERROR: no se pudo mover ({exc}): cierre el fichero en Excel / LibreOffice y repita; lo ya movido esta en {target}")
+        for p in files:                                         # an atomic rename (same volume): a locked file fails BEFORE anything is copied
+            os.replace(p, target / p.name)                      # (shutil.move would fall back to copy + delete and leave a copy behind)
+            moved.append(p)
+    except OSError as exc:
+        for p in reversed(moved):                               # all or nothing: put back what already moved
+            os.replace(target / p.name, p)
+        if not any(target.iterdir()):
+            target.rmdir()
+        print(f"ERROR: no se pudo mover {Path(getattr(exc, 'filename', '') or '').name or 'un fichero'} ({type(exc).__name__}): cierre el informe en "
+              "Excel / LibreOffice y repita; no se ha movido nada")
         return RC_REFUSED
+    rs.set_readonly([target / p.name for p in moved], False)
     (target / f"{xlsx.stem}.quarantine.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
     print(f"CUARENTENA: {xlsx.name} ({state}: {detail}) y {len(files) - 1} fichero(s) de evidencia -> {target}")
     for name, sha in record["files"].items():

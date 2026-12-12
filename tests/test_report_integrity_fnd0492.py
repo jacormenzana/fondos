@@ -64,3 +64,22 @@ def test_quarantine_refuses_a_match_report_without_force(tmp_path):
 def test_usage_and_missing_file(tmp_path):
     assert ri.main([]) == ri.RC_USAGE
     assert ri.main(["--quarantine", str(tmp_path / "nope.xlsx")]) == ri.RC_REFUSED
+
+
+def test_a_locked_file_moves_nothing_and_leaves_no_copy(tmp_path, monkeypatch, capsys):
+    """2026-12-12: shutil.move fell back to copy + delete on a file open in LibreOffice and left a copy in quarantine. Now all or nothing."""
+    d = tmp_path / "borradores"
+    x = _report(d, "informe_cartera_20261208_a_b4.xlsx", sealed=False)
+    real = ri.os.replace
+    calls = []
+
+    def _locked_second(src, dst):
+        calls.append(src)
+        if len(calls) == 2:                                                        # the month table is locked
+            raise PermissionError(32, "being used by another process", str(src))
+        return real(src, dst)
+    monkeypatch.setattr(ri.os, "replace", _locked_second)
+    assert ri.main(["--quarantine", str(x)]) == ri.RC_REFUSED
+    assert x.exists() and rs.csv_path(x).exists() and rs.manifest_path(x).exists()
+    q = d / ri.QUARANTINE_SUBDIR
+    assert not any(q.glob("*.xlsx")) and not any(q.glob("*.csv")) and "no se ha movido nada" in capsys.readouterr().out
