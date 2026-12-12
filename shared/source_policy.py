@@ -204,7 +204,8 @@ POLICIES: tuple = (
         attribute="Hedging_Policy", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
         allowed_states=(), source_column=None, m1_status=_M1FX, m2_status="planned:FND-0483",
         divergence_code="HDG_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="exact", derived_attributes=(),
-        conflict_rule="KIID text then name; the factsheet only keeps a stored 'Hedged' (EXC-HDG-KEEP), never writes one; M1: a present own-class hedge "
+        conflict_rule="the class's own hedge token in the name first (FND-0325 S7, HEDGING_CLASS_TOKEN_ENABLED, OFF), then KIID text, then the rest "
+                      "of the name; the factsheet only keeps a stored 'Hedged' (EXC-HDG-KEEP), never writes one; M1: a present own-class hedge "
                       "marker against an evidenced 'Unhedged' diverges, a missing marker abstains",
         code_sources=(f"{_KP}::derive_hedging_policy", f"{_SM1}::fx_judgements", f"{_SM1}::hedging_distance"),
         feeders=_FX_LOADERS + (f"{_PL}::_fx_m1_issues", f"{_PL}::run_block"), loaders=_FX_LOADERS,

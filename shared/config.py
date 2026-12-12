@@ -1008,6 +1008,15 @@ HEDGING_RETRACTION_ENABLED: bool = True
 # Shortest KIID text a retraction may rest on. Measured 2026-12-05: the shortest in-universe text has 4,448 characters, the shortest retraction candidate 13,669, none of
 # 2,937 is under 2,000; a shorter text is a truncated extraction, not evidence of absence.
 HEDGING_RETRACT_MIN_KIID_CHARS: int = 2000
+# FND-0325 S7 (2026-12-12): the share class's own hedge token in its NAME ("A EURHDG ACC", "EURH AC", "EUR HD ACC", "USDH INC", "(EURHDG)": the FND-0243 token,
+# classify_utils.detect_hedged_class_currency_from_name, one currency only) sets Hedging_Policy 'Hedged' FIRST, before the KIID text. Root cause: the name
+# patterns need a word boundary before HDG/HEDGED, which "EURHDG" has not (R-5), so 88 active EUR classes with the token were stored NULL (45) or 'Unhedged'
+# (43); and the KIID text that "wins" over the name for 14 of them describes the PORTFOLIO against its base currency ("hedging approach: typically unhedged"),
+# a risk boilerplate ("a hedged or unhedged currency class") or the investor compensation scheme ("no está cubierta por el plan de compensación"), never
+# the class's own hedge. shared/fx_exposure counts a EUR class not stored Hedged as exposed, so the S4 factsheet fallback would count them. Ships OFF: no
+# value changes until the owner's order (it changes fx_exposure, a selection input inside the R6 window: FND-0438 freeze-exception line). Read at call time
+# by kiid_parser (parse_kiid_generic PASO 7 and derive_hedging_policy, so the cycle report's drift check, M1 and the retraction agree). Rollback = False.
+HEDGING_CLASS_TOKEN_ENABLED: bool = False
 # FND-0325 S2 (2026-12-08): Asset_Currency class-tail guard. The name detector masks an ISO code that only the share-class tail follows (distribution tokens plus at
 # most one class code: "EUR AC", "(EUR) INC", "USD INV ACC", a bare "EUR" at the end; classify_utils._acy_mask_class_tail): that code is the class currency, not
 # the portfolio's (owner 2026-12-08: Asset_Currency is EFFECTIVE). The same switch retracts a stored value that only the unguarded detector reproduces

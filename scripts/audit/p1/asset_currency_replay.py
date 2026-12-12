@@ -17,8 +17,11 @@ S4 (FND-0325 option A, owner 2026-12-08): a third pass, S2 + S4 ON = the ON pass
 (classify_utils.resolve_asset_currency_factsheet on the unhedged class source_m1.acy_factsheet_inputs picks, the pipeline's own functions), with its own
 fixpoint and exposure KPI; the NULL-fill count (NULL -> a factsheet value) and the discrepancy count (a primary or stored non-factsheet value against the
 label the fallback's rule gives on the same edition: what the ACY M1 materiality will judge) are reported.
+S7 (FND-0325, HEDGING_CLASS_TOKEN_ENABLED): Hedging_Policy old-vs-new, OFF = kiid_parser.derive_hedging_policy(class_token=False), ON = class_token=True (the
+class's own hedge token in the name first), a non-NULL derived value written, else the stored one; checks: switch OFF equals the forced-OFF derivation, every
+move is NULL/Unhedged -> Hedged on a name with the token. The exposure KPI adds S7 alone and S2 + S4 + S7 (Hedging_Policy and Asset_Currency overridden).
 
-    python scripts/audit/p1/asset_currency_replay.py [--out-dir out/audit/fnd0325_acy/replay]
+    python scripts/audit/p1/asset_currency_replay.py [--out-dir out/audit/fnd0325_acy/replay] [--scenario <scenario_id> ...]
 
 Output: replay.json, moves.csv and replay.md in the output directory. Exit 0, or 1 when check (1), (3) or the fixpoint fails.
 """
@@ -37,14 +40,31 @@ for _p in (ROOT, ROOT / "proyecto1"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+from core.kiid_parser import derive_hedging_policy  # noqa: E402
+from core.classify_utils import detect_hedged_class_currency_from_name  # noqa: E402
 from core.classify_utils import (  # noqa: E402
     decide_asset_currency_retraction, derive_asset_currency_source, detect_asset_currency_from_kiid_text, detect_asset_currency_from_name,
     resolve_asset_currency_factsheet)
 
-Q_UNIVERSE = ("SELECT m.isin, m.fund_name, m.fund_currency, m.hedging_policy, m.asset_currency, m.asset_currency_source, k.raw_kiid_text, k.kiid_status "
+Q_UNIVERSE = ("SELECT m.isin, m.fund_name, m.fund_currency, m.hedging_policy, m.asset_currency, m.asset_currency_source, k.raw_kiid_text, k.kiid_status, "
+              "k.language "
               "FROM silver.fund_master m LEFT JOIN bronze.fund_kiid_metadata k ON k.isin = m.isin AND k.kiid_class = 1 "
               "WHERE m.in_current_universe = 1 ORDER BY m.isin")
 BATCH = 500
+_HP_CANON = {"hedged": "Hedged", "unhedged": "Unhedged", "partial": "Partially Hedged", "partially hedged": "Partially Hedged"}
+
+
+def hp_canon(v):
+    """The stored form of a Hedging_Policy value (the writer stores Title case); None stays None."""
+    if v is None or not str(v).strip():
+        return None
+    return _HP_CANON.get(str(v).strip().lower(), str(v))
+
+
+def replay_hp(text, lang, name, stored, *, class_token: bool):
+    """One P1 pass of Hedging_Policy (S7 off / on). Pure: a non-NULL derived value is written, else the stored one stays (COALESCE)."""
+    derived, tag = derive_hedging_policy(text, lang, name, class_token=class_token)
+    return (hp_canon(derived), tag) if derived else (hp_canon(stored), "stored")
 
 
 def replay_fund(name, stored, text, status, min_chars, *, guard: bool) -> dict:
@@ -92,7 +112,7 @@ def _source(value, text, name, status, guard):
         cfg.ASSET_CURRENCY_CLASS_TAIL_ENABLED = live
 
 
-def exposure(conn, scenario_id, acy_override: dict) -> dict | None:
+def exposure(conn, scenario_id, acy_override: dict, hp_override: dict | None = None) -> dict | None:
     from shared import fx_exposure as fx
     from shared.config import MAX_NON_EUR_UNHEDGED_WEIGHT
     if not scenario_id:
@@ -103,7 +123,7 @@ def exposure(conn, scenario_id, acy_override: dict) -> dict | None:
     holdings = []
     for i, w in weights.items():
         fc, hp, ac = attrs.get(i, (None, None, None))
-        holdings.append((w, fc, hp, acy_override[i] if i in acy_override else ac))
+        holdings.append((w, fc, (hp_override or {}).get(i, hp), acy_override[i] if i in acy_override else ac))
     s = fx.summarize(fx.exposure_by_currency(holdings), MAX_NON_EUR_UNHEDGED_WEIGHT, unknown=fx.unknown_weight(holdings))
     return {"scenario": scenario_id, "non_eur": round(s["non_eur"], 4), "mcy": round(s["mcy"], 4), "unknown": round(s["unknown"], 4),
             "over_budget": s["over_budget"], "by_currency": {k: round(v, 4) for k, v in s["by_currency"].items()}, "line": fx.format_line(s)}
@@ -134,6 +154,7 @@ def _fs_top(ctx, isin):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out-dir", default=str(ROOT / "out" / "audit" / "fnd0325_acy" / "replay"))
+    ap.add_argument("--scenario", action="append", default=[], help="another scenario whose exposure KPI is reported (repeatable)")
     args = ap.parse_args(argv)
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -148,16 +169,31 @@ def main(argv=None) -> int:
     try:
         conn.execute("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY")
         live_switch = bool(getattr(config, "ASSET_CURRENCY_CLASS_TAIL_ENABLED", False))
+        live_s7 = bool(getattr(config, "HEDGING_CLASS_TOKEN_ENABLED", False))
+        hp_off_mismatch, hp_bad_moves, hp_moves = [], [], []
+        hp_off_vs_stored = Counter()
         n = 0
         off_mismatch, fixpoint_fail, violations, moves = [], [], [], []
         stored_counts, off_counts, on_counts, source_on = Counter(), Counter(), Counter(), Counter()
         s4_counts, source_s4, s4_fill, s4_disc = Counter(), Counter(), Counter(), Counter()
         s4_fixpoint_fail, s4_moves = [], []
         acy_ctx = m1.load_acy_factsheet_context(conn)
-        for isin, name, fc, hp, stored, stored_src, text, status in _rows(conn):
+        for isin, name, fc, hp, stored, stored_src, text, status, lang in _rows(conn):
             if status == "WRONG_DOC":
                 continue
             n += 1
+            # S7: Hedging_Policy old-vs-new
+            if not live_s7 and derive_hedging_policy(text, lang, name) != derive_hedging_policy(text, lang, name, class_token=False):
+                hp_off_mismatch.append(isin)
+            hp_off, _t_off = replay_hp(text, lang, name, hp, class_token=False)
+            hp_on, _t_on = replay_hp(text, lang, name, hp, class_token=True)
+            hp_off_vs_stored["same" if hp_off == hp_canon(hp) else f"{hp_canon(hp) or 'NULL'} -> {hp_off or 'NULL'}"] += 1
+            if hp_on != hp_off:
+                tok = detect_hedged_class_currency_from_name(name)
+                if hp_on != "Hedged" or hp_off == "Hedged" or not tok:
+                    hp_bad_moves.append(isin)
+                hp_moves.append({"isin": isin, "name": name, "fund_currency": fc, "token": tok, "stored": hp_canon(hp), "off": hp_off,
+                                 "off_tag": _t_off, "on": hp_on})
             if not live_switch and detect_asset_currency_from_name(name) != detect_asset_currency_from_name(name, class_tail_guard=False):
                 off_mismatch.append(isin)
             off = replay_fund(name, stored, text, status, min_chars, guard=False)
@@ -190,14 +226,21 @@ def main(argv=None) -> int:
                               "off": off["final"], "on": on["final"], "how": on["how"]})
         fs_ctx = m1.load_fx_context(conn, [m["isin"] for m in moves])      # (5) information only
         prod, draft = production_scenario_id(conn), latest_draft_id(conn)
+        extra = [s for s in args.scenario if s not in (prod, draft)]
         held = {sid: {r[0] for r in conn.execute("SELECT DISTINCT isin FROM portfolio_weights WHERE scenario_id = %s", (sid,)).fetchall()}
-                for sid in (prod, draft) if sid}
+                for sid in (prod, draft, *extra) if sid}
         override_on = {m["isin"]: m["on"] for m in moves}
         override_s4 = {m["isin"]: m["s4"] for m in s4_moves}
+        override_hp = {m["isin"]: m["on"] for m in hp_moves}
         expo = {"production": {"before": exposure(conn, prod, {}), "after": exposure(conn, prod, override_on),
-                               "after_s4": exposure(conn, prod, override_s4)},
+                               "after_s4": exposure(conn, prod, override_s4), "after_s7": exposure(conn, prod, {}, override_hp),
+                               "after_s4_s7": exposure(conn, prod, override_s4, override_hp)},
                 "newest_draft": {"before": exposure(conn, draft, {}), "after": exposure(conn, draft, override_on),
-                                 "after_s4": exposure(conn, draft, override_s4)}}
+                                 "after_s4": exposure(conn, draft, override_s4), "after_s7": exposure(conn, draft, {}, override_hp),
+                                 "after_s4_s7": exposure(conn, draft, override_s4, override_hp)}}
+        for sid in extra:
+            expo[sid] = {"before": exposure(conn, sid, {}), "after": exposure(conn, sid, override_on), "after_s4": exposure(conn, sid, override_s4),
+                         "after_s7": exposure(conn, sid, {}, override_hp), "after_s4_s7": exposure(conn, sid, override_s4, override_hp)}
     finally:
         conn.close()
 
@@ -208,6 +251,11 @@ def main(argv=None) -> int:
         m["fs_top"], m["fs_share"] = b, s
         fs_verdict["no usable edition" if b is None else ("factsheet top = off value" if b == m["off"] else "factsheet top != off value")] += 1
     by_kind = Counter(f"{m['off'] or 'NULL'} -> {m['on'] or 'NULL'} ({m['how']})" for m in moves)
+    s4_final = {m["isin"]: m["s4"] for m in s4_moves}
+    for m in hp_moves:
+        m["held"] = [sid for sid, s in held.items() if m["isin"] in s]
+        m["acy_s4"] = s4_final.get(m["isin"], "unchanged")
+    hp_by_kind = Counter(f"{m['fund_currency'] or 'NULL'} class: {m['off'] or 'NULL'} -> {m['on']} (off from {m['off_tag']})" for m in hp_moves)
     res = {"generated": datetime.now().isoformat(timespec="seconds"), "scanned": n, "live_switch": live_switch,
            "stored": dict(stored_counts.most_common()), "off": dict(off_counts.most_common()), "on": dict(on_counts.most_common()),
            "source_on": dict(source_on.most_common()), "switch_off_mismatch": off_mismatch, "fixpoint_fail": fixpoint_fail,
@@ -216,11 +264,22 @@ def main(argv=None) -> int:
            "s4": {"final": dict(s4_counts.most_common()), "source": dict(source_s4.most_common()), "null_fill": dict(s4_fill.most_common()),
                   "null_fill_total": sum(s4_fill.values()), "discrepancy": dict(s4_disc.most_common()), "fixpoint_fail": s4_fixpoint_fail,
                   "moves_vs_off": len(s4_moves), "moves_by_kind": dict(Counter(f"{m['off'] or 'NULL'} -> {m['s4'] or 'NULL'} ({m['how'].split(':')[0]})"
-                                                                            for m in s4_moves).most_common(25))}}
+                                                                            for m in s4_moves).most_common(25))},
+           "s7": {"live_switch": live_s7, "switch_off_mismatch": hp_off_mismatch, "bad_moves": hp_bad_moves, "moves": len(hp_moves),
+                  "moves_by_kind": dict(hp_by_kind.most_common()), "off_vs_stored": dict(hp_off_vs_stored.most_common()),
+                  "eur_moves": sum(1 for m in hp_moves if m["fund_currency"] == "EUR"),
+                  "eur_moves_with_s4_non_eur": sorted(m["isin"] for m in hp_moves if m["fund_currency"] == "EUR"
+                                                      and m["acy_s4"] not in ("unchanged", None, "EUR", "MCY")),
+                  "held_moves": {m["isin"]: m["held"] for m in hp_moves if m["held"]}}}
     with open(out / "moves_s4.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=["isin", "off", "s4", "how", "pick"])
         w.writeheader()
         w.writerows(s4_moves)
+    with open(out / "moves_s7.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["isin", "name", "fund_currency", "token", "stored", "off", "off_tag", "on", "acy_s4", "held"])
+        w.writeheader()
+        for m in hp_moves:
+            w.writerow({**m, "held": ";".join(m["held"])})
     (out / "replay.json").write_text(json.dumps(res, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
     with open(out / "moves.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=["isin", "name", "fund_currency", "hedging_policy", "stored", "off", "on", "how", "fs_top", "fs_share", "held"])
@@ -241,14 +300,24 @@ def main(argv=None) -> int:
            f"NULL-fill (NULL -> factsheet value): {s4r['null_fill_total']} {s4r['null_fill']}",
            f"Discrepancy (primary / stored value vs the fallback's label on the same edition): {s4r['discrepancy']}",
            f"Fixpoint: {'PASS' if not s4r['fixpoint_fail'] else 'FAIL ' + str(s4r['fixpoint_fail'][:10])}. Moves vs OFF: {s4r['moves_vs_off']}", ""] + [
-           f"- {k}: {v}" for k, v in s4r["moves_by_kind"].items()] + ["", "## Currency exposure (shared/fx_exposure; after = S2 ON, after_s4 = S2 + S4 ON)", ""]
+           f"- {k}: {v}" for k, v in s4r["moves_by_kind"].items()]
+    s7r = res["s7"]
+    md += ["", f"## S7 Hedging_Policy (class hedge token first): {s7r['moves']} moves, EUR classes {s7r['eur_moves']}; live switch "
+           f"{'ON' if s7r['live_switch'] else 'OFF'}",
+           f"Switch-OFF equivalence: {'PASS' if not s7r['switch_off_mismatch'] else 'FAIL ' + str(s7r['switch_off_mismatch'][:10])}. "
+           f"Every move NULL/Unhedged -> Hedged on a token: {'PASS' if not s7r['bad_moves'] else 'FAIL ' + str(s7r['bad_moves'][:10])}.",
+           f"OFF pass vs stored (drift, information): {s7r['off_vs_stored']}",
+           f"EUR moves the S4 fallback fills with a non-EUR single currency (exposed without S7): {len(s7r['eur_moves_with_s4_non_eur'])} "
+           f"{s7r['eur_moves_with_s4_non_eur']}", f"Moves held in PRODUCTION / newest DRAFT: {s7r['held_moves'] or 'none'}", ""] + [
+           f"- {k}: {v}" for k, v in s7r["moves_by_kind"].items()]
+    md += ["", "## Currency exposure (shared/fx_exposure; after = S2 ON, after_s4 = S2 + S4 ON, after_s7 = S7 alone, after_s4_s7 = S2 + S4 + S7 ON)", ""]
     for k, v in expo.items():
-        for when in ("before", "after", "after_s4"):
+        for when in ("before", "after", "after_s4", "after_s7", "after_s4_s7"):
             md.append(f"- {k} {when}: " + (v[when]["line"] + f" [{v[when]['scenario']}]" if v[when] else "none"))
     md += ["", f"Moves held in PRODUCTION or the newest DRAFT: {res['held_moves'] or 'none'}.", "", "Every move: moves.csv."]
     (out / "replay.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))
-    return 1 if (off_mismatch or fixpoint_fail or violations or s4_fixpoint_fail) else 0
+    return 1 if (off_mismatch or fixpoint_fail or violations or s4_fixpoint_fail or hp_off_mismatch or hp_bad_moves) else 0
 
 
 if __name__ == "__main__":

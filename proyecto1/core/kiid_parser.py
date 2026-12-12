@@ -469,10 +469,12 @@ try:
     from proyecto1.core.classify_utils import HEDGED_CLASS_CODE_RE   # FND-0244: single definition of the "...H" hedged class codes
     from proyecto1.core.classify_utils import detect_share_class_currency_from_name   # FND-0243
     from proyecto1.core.classify_utils import factsheet_hedge_marker   # FND-0325
+    from proyecto1.core.classify_utils import detect_hedged_class_currency_from_name   # FND-0325 S7
 except ImportError:
     from core.classify_utils import HEDGED_CLASS_CODE_RE
     from core.classify_utils import detect_share_class_currency_from_name
     from core.classify_utils import factsheet_hedge_marker
+    from core.classify_utils import detect_hedged_class_currency_from_name
 
 try:
     from proyecto1.core.srri_text import extract_srri
@@ -905,7 +907,12 @@ def parse_kiid_generic(
     # PASO 7 — Hedging_Policy
     # -------------------------------------------------
 
-    hedge = _detect_hedging_policy(kiid_text, result.get("Language"))
+    # FND-0325 S7 (HEDGING_CLASS_TOKEN_ENABLED): the class's own hedge token in the name decides first (see hedging_from_class_token).
+    _tok_hedge, _tok_tag = hedging_from_class_token(fund_name)
+    if _tok_hedge:
+        result["Hedging_Policy"] = _tok_hedge
+        result["Inference_Trace"] = _append_trace(result["Inference_Trace"], _tok_tag)
+    hedge = None if _tok_hedge else _detect_hedging_policy(kiid_text, result.get("Language"))
     if hedge:
         result["Hedging_Policy"] = hedge
         result["Inference_Trace"] = _append_trace(
@@ -2415,12 +2422,38 @@ def hedging_from_name(fund_name: Optional[str], *, fnd0325: Optional[bool] = Non
     return None, None
 
 
+def _hedging_class_token_on() -> bool:
+    """FND-0325 S7 switch `HEDGING_CLASS_TOKEN_ENABLED` (shared/config.py, default False). Read at call time; a config that cannot be imported = OFF."""
+    try:
+        from shared import config as _cfg
+    except ImportError:
+        return False
+    return bool(getattr(_cfg, "HEDGING_CLASS_TOKEN_ENABLED", False))
+
+
+def hedging_from_class_token(fund_name: Optional[str], *, enabled: Optional[bool] = None) -> tuple:
+    """FND-0325 S7: ('HEDGED', 'HEDGING_FROM_NAME_CLASS_TOKEN') when the name carries the share class's own hedge token (one currency:
+    classify_utils.detect_hedged_class_currency_from_name, the FND-0243 token "EURHDG", "EURH", "EUR HD", "USDH", "(EURHDG)"), else (None, None).
+    The token names the class, so it decides BEFORE the KIID text, whose hedge wording describes the portfolio against its base currency or is
+    boilerplate (measured 2026-12-12, config comment). A positive signal only: no token proves nothing. `enabled`: None = the switch decides."""
+    if not (_hedging_class_token_on() if enabled is None else enabled) or not fund_name:
+        return None, None
+    if detect_hedged_class_currency_from_name(fund_name):
+        return "HEDGED", "HEDGING_FROM_NAME_CLASS_TOKEN"
+    return None, None
+
+
 def derive_hedging_policy(kiid_text: Optional[str], language: Optional[str], fund_name: Optional[str], *,
-                          fnd0325: Optional[bool] = None) -> tuple:
-    """The Hedging_Policy that parse_kiid_generic would PERSIST for these inputs: the KIID text decides first (PASO 7), the name only when
-    the text does not (PASO 9b). One definition for the parser and for the drift check of the cycle report (p1p2_cycle_report.py),
+                          fnd0325: Optional[bool] = None, class_token: Optional[bool] = None) -> tuple:
+    """The Hedging_Policy that parse_kiid_generic would PERSIST for these inputs: the class's own hedge token in the name first when
+    HEDGING_CLASS_TOKEN_ENABLED (FND-0325 S7, PASO 7), then the KIID text (PASO 7), the rest of the name only when the text does not (PASO 9b).
+    One definition for the parser and for the drift check of the cycle report (p1p2_cycle_report.py),
     so the report can never disagree with what a P1 pass would write. Returns (policy, trace tag) or (None, None).
-    `fnd0325`: None = the HEDGING_RETRACTION_ENABLED switch decides the FND-0325 precision fixes; True/False forces them."""
+    `fnd0325`: None = the HEDGING_RETRACTION_ENABLED switch decides the FND-0325 precision fixes; True/False forces them.
+    `class_token`: None = the HEDGING_CLASS_TOKEN_ENABLED switch decides S7; True/False forces it (the replay)."""
+    tok = hedging_from_class_token(fund_name, enabled=class_token)
+    if tok[0]:
+        return tok
     hedge = _detect_hedging_policy(kiid_text or "", language, fnd0325=fnd0325)
     if hedge:
         return hedge, f"HEDGING_TEXT[{language}]"
