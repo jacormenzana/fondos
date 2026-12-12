@@ -1013,24 +1013,24 @@ HEDGING_RETRACT_MIN_KIID_CHARS: int = 2000
 # patterns need a word boundary before HDG/HEDGED, which "EURHDG" has not (R-5), so 88 active EUR classes with the token were stored NULL (45) or 'Unhedged'
 # (43); and the KIID text that "wins" over the name for 13 of them describes the PORTFOLIO against its base currency ("hedging approach: typically unhedged"),
 # a risk boilerplate ("a hedged or unhedged currency class") or the investor compensation scheme ("no está cubierta por el plan de compensación"), never
-# the class's own hedge. shared/fx_exposure counts a EUR class not stored Hedged as exposed, so the S4 factsheet fallback would count them. Ships OFF: no
-# value changes until the owner's order (it changes fx_exposure, a selection input inside the R6 window: FND-0438 freeze-exception line). Read at call time
+# the class's own hedge. shared/fx_exposure counts a EUR class not stored Hedged as exposed, so the S4 factsheet fallback would count them. ON by owner
+# order 2026-12-12 with S2 + S4 (it changes fx_exposure, a selection input inside the R6 window: FND-0438 freeze exception log 3735). Read at call time
 # by kiid_parser (parse_kiid_generic PASO 7 and derive_hedging_policy, so the cycle report's drift check, M1 and the retraction agree). Rollback = False.
-HEDGING_CLASS_TOKEN_ENABLED: bool = False
+HEDGING_CLASS_TOKEN_ENABLED: bool = True
 # FND-0325 S2 (2026-12-08): Asset_Currency class-tail guard. The name detector masks an ISO code that only the share-class tail follows (distribution tokens plus at
 # most one class code: "EUR AC", "(EUR) INC", "USD INV ACC", a bare "EUR" at the end; classify_utils._acy_mask_class_tail): that code is the class currency, not
 # the portfolio's (owner 2026-12-08: Asset_Currency is EFFECTIVE). The same switch retracts a stored value that only the unguarded detector reproduces
 # (classify_utils.decide_asset_currency_retraction, writer 'ow', ingestion_log ACY_RETRACT); WRONG_DOC and a KIID text under HEDGING_RETRACT_MIN_KIID_CHARS keep it.
-# Ships OFF: no value changes until the owner's order after the old-vs-new replay. Read at call time by classify_utils and pipeline.
-ASSET_CURRENCY_CLASS_TAIL_ENABLED: bool = False
+# ON by owner order 2026-12-12 (FND-0325 log 3731; FND-0438 freeze exception log 3735), flipped together with S4 + S7. Read at call time by classify_utils and pipeline.
+ASSET_CURRENCY_CLASS_TAIL_ENABLED: bool = True
 # FND-0325 S4 (2026-12-08, option A by owner order): the DB factsheet fallback of Asset_Currency (M2). It acts ONLY where the KIID / name primary gives nothing (NULL
 # effective value, or a stored value this tier wrote) and never on WRONG_DOC. The breakdown is read from an UNHEDGED class of the fund's family (stored 'Unhedged',
 # no hedge token in its name; the class itself first): before the class hedge by construction. Rule = the S3 truth's own (doc/backlog/HANDOFF_FND0325.md):
 # top known currency share of the edition >= ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE -> that ISO code, else 'MCY'. Source 'factsheet'; a stored factsheet value with no
 # usable edition is kept with DQ WARN ACY_FACTSHEET_RETAINED (no silent revert). No threshold was fitted: the S3 NAV truth measured the class-hedge base currency
 # (not valid for calibration); the check on the 110 sealed pair families found hedged and unhedged siblings printing the same breakdown in 89 of 92, and the
-# unhedged-class label agreeing with 9 of the 10 decided look-through pairs. Ships OFF; read at call time by pipeline._acy_factsheet_context.
-ASSET_CURRENCY_FACTSHEET_ENABLED: bool = False
+# unhedged-class label agreeing with 9 of the 10 decided look-through pairs. ON by owner order 2026-12-12 with S2 + S7; read at call time by pipeline._acy_factsheet_context.
+ASSET_CURRENCY_FACTSHEET_ENABLED: bool = True
 ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE: float = 0.70
 ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS: int = 1      # owner 2026-12-08 (decision 4): min_consecutive_editions = 1
 # FND-0456 (2026-11-28), two switches, both OFF by owner order until the R6 verdict on FND-0438:

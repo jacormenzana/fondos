@@ -29,16 +29,16 @@ def _run(value=None, editions=(), stored=(None, None), status="OK"):
 
 
 # ── switch and parameters ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_ships_off_with_the_owner_parameters():
-    assert cfg.ASSET_CURRENCY_FACTSHEET_ENABLED is False
+def test_on_with_the_owner_parameters():
+    assert cfg.ASSET_CURRENCY_FACTSHEET_ENABLED is True               # owner order 2026-12-12
     assert cfg.ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE == 0.70            # D of the S3 pre-registration
     assert cfg.ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS == 1               # owner decision 4
     assert m1.acy_factsheet_params() == PARAMS
 
 
-def test_registry_declares_the_dormant_fallback():
+def test_registry_declares_the_live_fallback():
     p = sp.policy("Asset_Currency")
-    assert p.m2_status == "dormant:ASSET_CURRENCY_FACTSHEET_ENABLED"
+    assert p.m2_status == "enforced:ASSET_CURRENCY_FACTSHEET_ENABLED"
     assert set(p.allowed_states) == {sp.NOT_DISCOVERED, sp.SECONDARY_HELD}
     assert sp.SOURCE_VALUE_STATE["asset_currency_source"]["factsheet"] == sp.SECONDARY_HELD
 

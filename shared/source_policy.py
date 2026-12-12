@@ -204,7 +204,7 @@ POLICIES: tuple = (
         attribute="Hedging_Policy", semantics="DECLARED", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
         allowed_states=(), source_column=None, m1_status=_M1FX, m2_status="planned:FND-0483",
         divergence_code="HDG_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="exact", derived_attributes=(),
-        conflict_rule="the class's own hedge token in the name first (FND-0325 S7, HEDGING_CLASS_TOKEN_ENABLED, OFF), then KIID text, then the rest "
+        conflict_rule="the class's own hedge token in the name first (FND-0325 S7, HEDGING_CLASS_TOKEN_ENABLED, ON), then KIID text, then the rest "
                       "of the name; the factsheet only keeps a stored 'Hedged' (EXC-HDG-KEEP), never writes one; M1: a present own-class hedge "
                       "marker against an evidenced 'Unhedged' diverges, a missing marker abstains",
         code_sources=(f"{_KP}::derive_hedging_policy", f"{_SM1}::fx_judgements", f"{_SM1}::hedging_distance"),
@@ -213,7 +213,7 @@ POLICIES: tuple = (
     SourcePolicy(
         attribute="Asset_Currency", semantics="EFFECTIVE", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),   # EFFECTIVE: owner 2026-12-08 (log 3697)
         allowed_states=(NOT_DISCOVERED, SECONDARY_HELD), source_column="asset_currency_source", m1_status=_M1FX,
-        m2_status="dormant:ASSET_CURRENCY_FACTSHEET_ENABLED",
+        m2_status="enforced:ASSET_CURRENCY_FACTSHEET_ENABLED",
         divergence_code="ACY_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality=_M1, derived_attributes=(),
         conflict_rule="KIID text, then the name (EFFECTIVE: the portfolio's currency exposure before the class hedge; the class currency is never an "
                       "asset currency); the factsheet fallback (FND-0325 S4) acts only where the primary gives nothing, reading the currency breakdown of "

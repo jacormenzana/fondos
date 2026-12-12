@@ -72,8 +72,9 @@ def test_class_tail_vocabulary():
     assert not cu._acy_class_tail(" P EURHDG AC")
 
 
-def test_guard_follows_the_switch_and_ships_off(monkeypatch):
-    assert cfg.ASSET_CURRENCY_CLASS_TAIL_ENABLED is False
+def test_guard_follows_the_switch(monkeypatch):
+    assert cfg.ASSET_CURRENCY_CLASS_TAIL_ENABLED is True            # ON by owner order 2026-12-12
+    monkeypatch.setattr(cfg, "ASSET_CURRENCY_CLASS_TAIL_ENABLED", False)
     assert cu.detect_asset_currency_from_name("DPAM B EQ US DIV SUST B EUR AC") == "EUR"
     monkeypatch.setattr(cfg, "ASSET_CURRENCY_CLASS_TAIL_ENABLED", True)
     assert cu.detect_asset_currency_from_name("DPAM B EQ US DIV SUST B EUR AC") is None
@@ -134,4 +135,4 @@ def test_replay_models_one_pass_with_both_guard_states():
     assert rp.replay_fund(leak, "EUR", NO_SIGNAL_KIID, "OK", MIN, guard=True) == {"final": None, "source": None, "how": "retracted:class_tail"}
     assert rp.replay_fund(leak, None, NO_SIGNAL_KIID, "OK", MIN, guard=True)["final"] is None
     assert rp.replay_fund("SISF EURO GOV BOND A ACC", None, NO_SIGNAL_KIID, "OK", MIN, guard=True)["final"] == "EUR"
-    assert cfg.ASSET_CURRENCY_CLASS_TAIL_ENABLED is False          # the replay restores the switch it forces
+    assert cfg.ASSET_CURRENCY_CLASS_TAIL_ENABLED is True           # the replay restores the switch it forces

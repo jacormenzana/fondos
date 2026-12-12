@@ -35,9 +35,9 @@ def switch(monkeypatch):
     return _set
 
 
-def test_switch_ships_off():
+def test_switch_is_on_by_owner_order_20261212():
     from shared import config
-    assert config.HEDGING_CLASS_TOKEN_ENABLED is False
+    assert config.HEDGING_CLASS_TOKEN_ENABLED is True
 
 
 # ---------------------------------------------------------------- the token

@@ -73,7 +73,7 @@ def test_registry_carries_the_owner_rulings():
     assert p.semantics == "EFFECTIVE"                                  # owner 2026-12-08, log 3697
     assert p.source_column == "asset_currency_source"
     assert set(p.allowed_states) == {sp.NOT_DISCOVERED, sp.SECONDARY_HELD}   # rule 1: the factsheet only where the primary gives nothing
-    assert p.m2_status == "dormant:ASSET_CURRENCY_FACTSHEET_ENABLED"   # S4 (option A): the factsheet fallback is built, its switch OFF
+    assert p.m2_status == "enforced:ASSET_CURRENCY_FACTSHEET_ENABLED"  # S4 (option A): the factsheet fallback, ON by owner order 2026-12-12
 
 
 # ── owner script ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

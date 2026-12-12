@@ -254,14 +254,14 @@ Solo con `HEDGING_RETRACTION_ENABLED` ON (OFF por defecto). Decisión pura: `kii
 | `BL66_HP_RETRACT` | INFO | Un 'Hedged' guardado sin señal actual se retracta (`[BL-66] ISIN ... retracted`); el escritor sobrescribe (`'ow'`) con el valor final de las reglas (`Unhedged` o `NULL`) |
 | `BL66_HP_RETRACT` | WARNING | El seguro ante fallos conserva el valor: error de lectura de la ficha, ficha sin texto legible o texto KIID < `HEDGING_RETRACT_MIN_KIID_CHARS` |
 
-**FND-0325 S7 (`HEDGING_CLASS_TOKEN_ENABLED`, OFF hasta orden del propietario):** la marca de cobertura de la propia clase en el nombre (`EURHDG`, `EURH`,
+**FND-0325 S7 (`HEDGING_CLASS_TOKEN_ENABLED`, ON por orden del propietario del 2026-12-12, con S2 y S4):** la marca de cobertura de la propia clase en el nombre (`EURHDG`, `EURH`,
 `EUR HD`, `USDH`, `(EURHDG)`: `classify_utils.detect_hedged_class_currency_from_name`, una sola divisa) fija `Hedged` ANTES del texto KIID, cuya redacción de
 cobertura describe la cartera frente a su divisa base. Una sola definición (`kiid_parser.derive_hedging_policy`, traza `HEDGING_FROM_NAME_CLASS_TOKEN`) para
 el parser, el informe del ciclo, M1 y la retracción; repetición de solo lectura: `scripts/audit/p1/asset_currency_replay.py` (pasada S2 + S4 + S7).
 
 ### §4.11c `ACY_RETRACT` — retracción de `Asset_Currency` tomada de la cola de clase (`pipeline.py`, FND-0325 S2)
 
-Solo con `ASSET_CURRENCY_CLASS_TAIL_ENABLED` ON (OFF por defecto). Con el interruptor, el detector del nombre ignora un código ISO al que solo sigue la cola de la
+Solo con `ASSET_CURRENCY_CLASS_TAIL_ENABLED` ON (ON desde el 2026-12-12, orden del propietario). Con el interruptor, el detector del nombre ignora un código ISO al que solo sigue la cola de la
 clase (`classify_utils._acy_mask_class_tail`). Decisión pura de la retracción: `classify_utils.decide_asset_currency_retraction`. La repetición
 `scripts/audit/p1/asset_currency_replay.py` usa las mismas funciones.
 
