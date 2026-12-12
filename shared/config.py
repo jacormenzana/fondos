@@ -602,8 +602,10 @@ P3_DATA_HOLD_WARN_DAYS: int = 14
 # No override; a malformed entry refuses (fail closed). From P3_PROMOTION_FREEZE_WARN_DAYS before 'until' the build and the promotion print a warning, and a
 # lapsed entry warns until deleted. It never renews or lifts by itself: if R6 slips, move 'until' (one line); it is lifted ONLY by deleting the entry (plan Phase 3 step 5).
 # Entry shape: {"ap": "FND-nnnn", "since": "YYYY-MM-DD", "until": "YYYY-MM-DD", "reason": "..."}; {} = no freeze.
-P3_PROMOTION_FREEZE: dict = {"ap": "FND-0492", "since": "2026-12-12", "until": "2027-05-31",
-                             "reason": "R6 reading pending (~2027-05); the next promotion is the single post-R6 rotation"}
+# Owner ruling 2026-12-12 (FND-0438): R6 re-runs January-June 2027 on the corrected model (class access, credit factsheet, fee-aware class, house-key cap, unified
+# closed-month window, all in the January build), so the freeze moves one month to 2027-06-30 and is owned by FND-0438 (FND-0492 closed).
+P3_PROMOTION_FREEZE: dict = {"ap": "FND-0438", "since": "2026-12-12", "until": "2027-06-30",
+                             "reason": "R6 reading pending (January-June 2027 on the corrected model); the next promotion is the single post-R6 rotation"}
 P3_PROMOTION_FREEZE_WARN_DAYS: int = 14
 # FND-0492 (plan item 0.5): HARD promotion gate GATE:REPORT_ALTERED (control T-REPORT-SEAL). The report generator seals what it writes (sha256 of the workbook and its month table
 # in the manifest, files read-only; proyecto3/src/report_seal.py); promotion refuses unless the scenario's newest report in REPORT_DIRS["p3"]/borradores verifies MATCH and none of
