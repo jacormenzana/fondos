@@ -53,7 +53,7 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 evening, 
   - `f5d3758` generator invariants (`check_invariants`, `[GATE:REPORT_INVARIANT]`, raises before the file is written): unique holding identity, weights + declared cash = 1, a legend line for every metric header, one number format per column and `%` headers hold fractions (Peso, DD corto 6M and Vol ajustada 3M moved from percent units to fractions).
   - **Exit check of Phase 1a:** the 12-08 17:18 DRAFT regenerated into the scratchpad with the live DB: 0 invariant violations, sealed, warning block with the Amundi trio (110 s).
   - Found and fixed on the way: the launcher e2e stub tree lacked `report_seal.py` since S1 (`79dc4fd`), 23 e2e tests red; now copied.
-  - **D5 drafted:** `doc/decisiones/DRAFT_D5_STOP_REDESIGN.md` (criteria C1-C6, decision matrix; every value [OWNER]).
+  - **D5:** drafted in S2, decided by the owner 2026-12-12 and committed as `doc/decisiones/D5_STOP_REDESIGN.md` (three [reading] points to confirm by 12-31).
 
 ## 2. Owner actions (cmd.exe, repo root)
 1. Done: the quarantined report was regenerated and sealed (MATCH).
@@ -61,7 +61,7 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 evening, 
    - Optional: `scripts\launch\P3_generateReport.bat --scenario cartera_shock_energetico_202612_b20261212145027` (sealed DRAFT report; also the S3 exit baseline).
 3. 0.0 (not blocking): the fees actually paid at DB (custody/platform, entry/exit, retrocessions) on FND-0438.
 4. **0.7 / 0.8 ruling (FND-0325 log 3770):** swap LU1873128927 -> FR0000447823 (a broker trade the system cannot record while the freeze stands, unless you order a one-off freeze exception) OR the transitional exception (PRODUCTION held at 33.5 % until the post-R6 promotion; 2027-01-31 review).
-5. **D5 by 2026-12-31:** set the [OWNER] values of `doc/decisiones/DRAFT_D5_STOP_REDESIGN.md` (C1 bound, C2b probability, C3 floor and whether binding, C4); the agent then commits it as `D5_STOP_REDESIGN.md`.
+5. D5: done (owner values 2026-12-12). Confirm or correct the three [reading] points of `doc/decisiones/D5_STOP_REDESIGN.md` before 2026-12-31 (C3 pass rule >= 3.2 %, C3 regimes, C3 failure = STOP).
 
 ## 3. Next (agent)
 | # | Item | Depends on |
