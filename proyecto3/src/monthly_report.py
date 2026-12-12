@@ -51,6 +51,7 @@ _PCT_COLS = {8, 9, 10, 11, 16, 17, 18}
 
 _DEFAULT_REPORTS_DIR = REPORT_DIRS["p3"]          # out/reports/p3 (single source: shared/config.py)
 from proyecto3.src import scenario_lifecycle as _lifecycle
+from proyecto3.src import report_warnings as _report_warnings   # FND-0492 Phase 1a: cover warning block (WARN only)
 from proyecto3.src import report_seal as _report_seal   # FND-0492: seal of the written report (MATCH / ALTERED / UNSEALED)
 from shared import fx_exposure as _fx_exposure
 from shared import fee_scales as _fee_scales               # FND-0492 G2: one scale for the fee columns
@@ -302,11 +303,17 @@ def _build_portada(ws, conn, clf, scenario_id, is_production=True):
             cell_val.font = _font(bold=True, size=10, color="721C24")
 
     # Senales del semaforo
+    row = 3 + len(datos_regimen) + 1
     if sem.signals:
-        row = 3 + len(datos_regimen) + 1
         ws.cell(row, 1, "SENALES:").font = _font(bold=True, size=10)
         for j, signal in enumerate(sem.signals):
             ws.cell(row + j + 1, 1, f"  ! {signal}").font = _font(size=10, color="721C24")
+        row += len(sem.signals) + 2
+
+    # FND-0492 Phase 1a: the warning block (proyecto3/src/report_warnings.py), WARN only, the same lines the promotion prints
+    ws.cell(row, 1, _report_warnings.TITLE).font = _font(bold=True, size=10)
+    for j, text in enumerate(_report_warnings.warning_lines(_report_warnings.collect(conn, scenario_id)), 1):
+        ws.cell(row + j, 1, f"  ! {text}").font = _font(size=10, color="856404")
 
     _autofit(ws)
 

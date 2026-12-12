@@ -367,6 +367,10 @@ def main(argv=None) -> int:
             print(f"    {a} / {b}: {why}")
         if DUPLICATE_FUND_GATE_ENABLED:
             gate_kw.update(duplicate_holdings=dup_pairs, duplicate_problem=dup_problem)
+        from proyecto3.src import report_warnings                   # FND-0492 Phase 1a: the report cover's warning block, WARN only (never a gate)
+        print(report_warnings.TITLE + ":")
+        for line in report_warnings.warning_lines(report_warnings.collect(conn, args.scenario_id)):
+            print(f"    {line}")
         from datetime import date as _date_fz
         from shared import config as _cfg_fz                       # FND-0492: owner freeze until the R6 reading (no switch: the entry itself is the switch)
         freeze_blocker, freeze_warnings = lc.promotion_freeze_verdict(_cfg_fz.P3_PROMOTION_FREEZE, _date_fz.today(), _cfg_fz.P3_PROMOTION_FREEZE_WARN_DAYS)

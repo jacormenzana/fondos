@@ -88,3 +88,42 @@ def test_backtesting_columns_share_one_unit():
     assert all(factor == 1 for _key, _fmt, factor in mr._BT_COLUMNS)
     assert len(mr._BT_HEADERS) == len(set(mr._BT_HEADERS))       # no two columns with the same header
     assert all("(pp)" in h for h in mr._BT_HEADERS if h.startswith("Exceso"))
+
+
+# ---------------- warning block (proyecto3/src/report_warnings.py) ----------------
+from proyecto3.src import report_warnings as rw
+
+
+def _series(base, n=40, scale=1.0):
+    return {f"{2023 + (i // 12)}-{(i % 12) + 1:02d}": base[i % len(base)] * scale for i in range(n)}
+
+
+def test_suspects_cross_managers_where_the_gate_rule_does_not():
+    rets = [0.03, -0.02, 0.025, -0.015, 0.01, -0.03, 0.02, 0.015]
+    returns = {"eur": {"A": _series(rets), "B": _series(rets, scale=1.0005), "C": _series(list(reversed(rets)))}}
+    holdings = [{"isin": "A", "family": "F1", "manager": "House X"}, {"isin": "B", "family": "F2", "manager": "House Y"},
+                {"isin": "C", "family": "F3", "manager": "House Z"}]
+    kw = dict(min_corr=0.99, max_mad=0.002, min_months=24, min_vol=0.0)
+    assert rw._dup.duplicate_pairs(holdings, returns, **kw) == []          # the gate's rule needs one manager
+    got = rw.same_underlying_suspects(holdings, returns, **kw)
+    assert [(a, b) for a, b, _ in got] == [("A", "B")] and "cualquier gestora" in got[0][2]
+
+
+def test_us_shares_and_lines():
+    us = rw.us_shares([(0.1, "Renta Variable", "North America", "Indexado"), (0.05, "Renta Variable", "North America", "Activo"),
+                       (0.2, "Mixtos", "Global", "Activo")])
+    assert us["us_index"] == pytest.approx(0.1) and us["us_equity"] == pytest.approx(0.15)
+    lines = rw.warning_lines({"suspects": [("A", "B", "x")], "breaches": {"AMUNDI": ["I1", "I2", "I3"]}, "cap": 2,
+                              "unmapped": ["DWS INVESTMENT S.A."], "us": us, "error": None})
+    assert any("A / B" in l for l in lines) and any("AMUNDI x3" in l for l in lines)
+    assert any("DWS INVESTMENT" in l for l in lines) and lines[-1].startswith("Peso Norteamerica")
+    clean = rw.warning_lines({"suspects": [], "breaches": {}, "cap": 2, "unmapped": [], "us": us, "error": None})
+    assert clean[0].startswith("Sin pares")
+
+
+def test_an_unreadable_block_is_printed_not_raised():
+    class _Bad:
+        def execute(self, *a, **k):
+            raise RuntimeError("boom")
+    w = rw.collect(_Bad(), "sid")                                           # no rollback method: still no exception
+    assert rw.warning_lines(w) == ["AVISOS NO CALCULABLES: RuntimeError: boom"]

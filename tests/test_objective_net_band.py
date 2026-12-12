@@ -50,6 +50,7 @@ def _portada(monkeypatch):
     monkeypatch.setattr(mr, "_scenario_exposure", lambda conn, sid: None)
     monkeypatch.setattr(mr._lifecycle, "declared_cash", lambda conn, sid: 0.0)
     monkeypatch.setattr(mr, "_mmf_weight", lambda conn, sid: None)                    # FND-0492 E-07 / A4 lines read the DB
+    monkeypatch.setattr(mr._report_warnings, "collect", lambda conn, sid: {"error": "stub"})   # the warning block has its own tests
     monkeypatch.setattr(mr, "_srri_kpi", lambda conn, sid: mr.srri_kpi_from_rows([]))
     monkeypatch.setattr(mr, "_get_objetivo_ipc_m3", lambda conn, clf=None: {
         "date": pd.Timestamp("2026-09-30"), "ipc_yoy": 0.03, "m3_yoy": 0.035, "objetivo_anual": 0.065, "objetivo_mensual": 0.0053,

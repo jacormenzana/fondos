@@ -335,6 +335,8 @@ SELECTION_EXEMPT: dict = {
     "created_at": "technical row timestamp",
     "benchmark_type": "no DB factsheet counterpart; read only by the PIT study pit_p35a_prep",
     "style_profile": "no DB factsheet counterpart; read only by the PIT study pit_p35a_prep",
+    "strategy": "read only by the report warning block (report_warnings, WARN only: it never selects, ranks or blocks); its undercount of "
+                "index trackers is FND-0494",
 }
 
 EXCEPTIONS: tuple = (
