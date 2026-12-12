@@ -72,25 +72,31 @@ def candidates_from_scores(scores: pd.DataFrame, sub: str, master: pd.DataFrame)
 
 
 def build_selection(conn, scores: pd.DataFrame, regime_weights: dict, incumbents: dict, master: pd.DataFrame) -> dict:
-    """{sub: DataFrame(isin, fund_nature, score_total, weight)} built the way PortfolioBuilder.build() builds it: sub-portfolios in the regime's order, shared exclusions, the builder's constraints."""
-    constraints = exposure_constrained(PortfolioConstraints(max_funds_per_sub=MAX_FUNDS_PER_SUB, max_weight_per_fund=MAX_WEIGHT_PER_FUND, min_weight_per_fund=MIN_WEIGHT_PER_FUND,
-                                                           max_same_nature=MAX_SAME_NATURE, max_funds_per_mgr=MAX_FUNDS_PER_MGR, hysteresis_band=HYSTERESIS_BAND, weight_method=WEIGHT_METHOD))
-    isins_used, families_used, mgr_used, out = set(), set(), {}, {}
-    for sub, w in regime_weights.items():
-        if w == 0:
-            continue
-        cand = flag_fx_exposed(conn, candidates_from_scores(scores, sub, master))
-        sel = select_within_exposure(cand, constraints, exclude_isins=isins_used, exclude_families=families_used, mgr_global=mgr_used, incumbent_isins=frozenset(incumbents.get(sub, ())))
-        if sel.empty:
-            out[sub] = pd.DataFrame(columns=["isin", "fund_nature", "score_total", "weight"])
-            continue
-        sel = _assign_weights(sel)
-        for _, r in sel.iterrows():
-            isins_used.add(r["isin"])
-            fam = r.get("fund_family_id")
-            families_used.add(fam if (fam and str(fam).strip()) else " ".join((r["fund_name"] or "").strip().split()[:3]).upper())
-            mgr_used[r["management_company"] or "Desconocida"] = mgr_used.get(r["management_company"] or "Desconocida", 0) + 1
-        out[sub] = sel[["isin", "fund_nature", "score_total", "weight"]].reset_index(drop=True)
+    """{sub: DataFrame(isin, fund_nature, score_total, weight)} from the REAL builder (`PortfolioBuilder.build(dry_run=True, candidates=...)`), fed with the candidates
+    the live query would return for these scores (eligible, score > 0, In_Current_Universe = 1, ordered block / score DESC / ISIN).
+    FND-0471 B5 session 2 (control 3): the earlier re-implementation drifted from the builder (it gave the PRODUCTION incumbents the hysteresis bonus the live
+    build has OFF, and lacked the duplicate-fund twin rule), so it reproduced the 12-08 DRAFT 10 / 7 / 4; the builder itself reproduces it 30 / 30. One code
+    path now (P#11). `incumbents` is kept for the callers' signature and ignored: the builder applies hysteresis by its own switch (PORTFOLIO_HYSTERESIS_ENABLED)."""
+    import contextlib
+    import io
+    from src.fee_penalty_shadow import candidates_from_scores as live_candidates
+    from src.portfolio_builder import PortfolioBuilder
+    from src.regime_classifier import RegimeResult
+    in_univ = {r[0] for r in conn.execute("SELECT isin FROM fund_master WHERE in_current_universe = 1").fetchall()}
+    cands = live_candidates(scores, master["management_company"].to_dict())
+    cands = cands[cands["isin"].isin(in_univ)].reset_index(drop=True)
+    w = {s: float(regime_weights.get(s, 0.0)) for s in ("Defensiva", "Equilibrada", "Dinamica")}
+    reg = RegimeResult(date=pd.Timestamp.today().normalize(), regime=str(scores["regime"].iloc[0]) if "regime" in scores.columns and len(scores) else "replica",
+                       weight_defensive=w["Defensiva"], weight_balanced=w["Equilibrada"], weight_dynamic=w["Dinamica"], oil_yoy=None, ipc_yoy_avg=None,
+                       cli_eu=None, rate_deposit=None, d_rate_3m=None, spread_hy=None, vix_yoy=None)
+    with contextlib.redirect_stdout(io.StringIO()):
+        pf = PortfolioBuilder(conn).build(reg, scenario_id="nature_move_impact_replica", dry_run=True, candidates=cands)
+    out = {}
+    for sp in pf.sub_portfolios:
+        rows = [{"isin": f["isin"], "fund_nature": f["fund_nature"], "score_total": f["score"], "weight": f["weight"]} for f in sp.funds]
+        out[sp.name] = pd.DataFrame(rows, columns=["isin", "fund_nature", "score_total", "weight"])
+    for s in regime_weights:
+        out.setdefault(s, pd.DataFrame(columns=["isin", "fund_nature", "score_total", "weight"]))
     return out
 
 

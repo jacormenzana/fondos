@@ -3,7 +3,10 @@
 Plan B5 (approved 2026-11-29, started 2026-12-07 on the owner's order, ahead of its January slot). Read-only: no pipeline run, no live write, no
 full-universe run of a pipeline stage. This page is rewritten in place; it is the package's single record.
 
-**Exit criterion (plan):** every cell PASS / DEFECT / NOT TESTABLE with rerunnable evidence. **State: session 1 of 2 done.**
+**Exit criterion (plan):** every cell PASS / DEFECT / NOT TESTABLE with rerunnable evidence. **State: both sessions done (session 2: 2026-12-08, on
+`CALC_VERSION` 20261208, DRAFT `cartera_shock_energetico_202612_b20261208171806`).** Every cell below has a verdict; the four session-2 gates (owner, 12-08):
+control 1 PASS, control 2 PASS with documented boundaries, control 3 PASS (30 / 30 after the replica fix), control 4 PASS. New defect: **FND-0490**
+(MEDIUM, live builder, not fixed: frozen R6 code).
 
 ## 0. Decisions
 - **Ruled 2026-12-08 (owner, FND-0471 log 3678):** D1, D2 and D3 after the R6 verdict, unless R6 involves real investment in Defensiva.
@@ -24,11 +27,15 @@ full-universe run of a pipeline stage. This page is rewritten in place; it is th
 | P2 Sharpe stored = its stated formula | **PASS** | 3,716 funds: stored = (return_ann - rf of the last month) / vol_ann exactly |
 | PIT chain, time alignment (truncation) | **PASS** | `b5_pit_truncation.py`: `compute_pit_scores` (no cache) on the 57-fund panel full vs cut at 2019-12-31 and at 2024-06-30 (monthly NAV, daily NAV, CPI, rate): every metric frame the scorer reads (180 and 234 dates) and every score (5,592 and 9,468 rows) bit-identical |
 | `fund_scorer`, time alignment | **PASS** by construction | The live scorer reads the stored state at build time, nothing dated later can exist. Its time risks are staleness: the month-end timing (B3, done) and D3 |
-| Publication lags of the macro inputs vs the regime labels; regime history under truncation | pending (session 2) | |
-| `portfolio_builder` / engine: silent filtering, alignment, counts and weights | pending (session 2) | |
-| Macro regressions (`macro_sensitivity.py`) and `regime_returns` (F10) | pending (session 2) | |
-| Monthly report, other sheets: counts, parallel-path drift | pending (session 2) | |
-| FX conversion, NAV month-end alignment | pending (session 2; B4's evidence covers FX conversion and rate age) | |
+| Strict PIT, whole chain (control 1): EUR-view month-end NAV, regime history and objective, group-B betas, frames, scores, final weights / cash / selections | **PASS** | `b5_strict_pit.py`: every time-dated input cut at T BEFORE any derivation (raw monthly and daily NAV and FX rates before conversion and labels; `series_macro` rows before the classifier and the macro-factor builder); at 2019-12-31 and 2024-06-30 every compared cell is bit-identical (tolerance 1e-15): panel 241 / 295 dates, regime history 238 / 292 rows (0 labels differ), betas 60 / 78 dates (12 funds, `iterative_hy`), frames 180 / 234, scores 6,761 / 10,930 rows, weights 3,261 / 4,799 positions, 0 dates with another selection. The rebuilt panel equals `load_nav_panel` (0 cells differ) |
+| Publication lags of the macro inputs vs the regime labels; vintages | **PASS** / vintages **NOT TESTABLE** | Lags applied before every derivation (truncation above). `series_macro` has no vintage store: each indicator's whole history was reloaded in place on 1-3 days (12-06 / 12-08), so every stored value is the latest revision. The fixed lag floor (2 months for CPI, CLI, M3, M2, unemployment) is the conservative proxy; CLI revisions are the residual exposure |
+| Forward fill of the regime inputs | **PASS** (note) | No regime input is ever carried forward after the lags (max age 0 months over 311-324 months, grid complete). `classify_historical` has no staleness cap: harmless today, latent if a series dies (the live freshness gate covers the build) |
+| FX conversion, NAV month-end alignment | **PASS** | Code: conversion by the class currency (`fund_currency`), never by hedging, so a EUR-hedged class is not converted and nothing twice; rate taken backward only (`merge_asof`, 5-day tolerance). Truncation above covers conversion and labels. Rates 1999-2026: 0 NULL, 0 non-positive, 0 reversed spikes, max gap 5 days; the largest move is CHF 2015-01 (real). B4 covers labels and rate age |
+| Retired / dead funds | **PASS** | 5,669 positions of the full PIT run: 0 held with a newest observable NAV older than the stale limit |
+| P2 vs P3 engines (control 2) | **PASS**, boundaries documented | `b5_engine_parity.py`, full universe. (a) PIT = the independent kernel (equal to stored P2 to 1.3e-15, session 1) at 2019-12, 2024-06 and 2026-11-30 on 3,020 / 3,602 / 3,664 funds: max_dd and real return exact, Sharpe <= 1.2e-14 (one 2019 fund with 12 rows, young, outside the scored set, differs by 0.04). (b) Live = the kernel on P2's NAV view: 2,899 funds, max_dd and real return exact, Sharpe <= 1.1e-14. (c) Live vs PIT at the latest date differ by construction: 2,889 of 2,899 funds have an open-month NAV (12-01/12-03) that P2 scores and the PIT drops (owner ruling 11-29 r1, Case 3 D2); the CPI lag (PIT 2 months, live none: `proyecto3/AGENTS.md`); D3 momentum (FND-0489). alpha_persistence agrees exactly (2,458). Eligibility differs on 10 of 2,511 rows (7 real-return thresholds, 3 data-suspect flags). Boundaries also: data hold and accepted residuals live only; class access OFF in both (section 3 item 6 of the handoff) |
+| `portfolio_builder` / engine: silent filtering, counts and weights (control 3) | **DEFECT** FND-0490; replica **fixed** | `b5_replica_gap.py` on the DRAFT's own stored candidates. Stage A: eligible sets equal (299 / 569 / 541). Stage B: stored = in-memory scores, max |d| 0. Stage C: one exact tie in the top 40 (Dinamica, 1.0129, LU0987206694 / LU1670606760; stored scores have 4 decimals), not at a selection boundary; the engine sorts by score only, with no ISIN tie-break (logged on FND-0490). Stage D: real builder = DRAFT 30 / 30. The session-1 replica (10 / 7 / 4) gave PRODUCTION incumbents the hysteresis bonus the live build has OFF (Equilibrada 7 -> 9, Dinamica 4 -> 8), lacked the duplicate-fund twin rule (Dinamica 8 -> 10), and counted the manager cap once where `build()` counts it twice (Equilibrada 9 -> 10). Fix: `nature_move_impact.build_selection` now calls the real builder (dry run): 30 / 30 |
+| Macro regressions (`macro_sensitivity.py`) and `regime_returns` (F10) | **PASS** / **DEFECT** LOW (F10, no selection effect) | PIT group-B betas bit-identical under truncation (above). P2 `load_macro_factors` uses positional `pct_change(12)` / `diff`: equal to by-date on today's complete grid (latent R-9 note). `regime_returns.load_regime_history` swallows every exception into an empty frame, and its per-regime Sharpe / Sortino use the flat 4 %: not scored while the Layer-3 multipliers are 1.0 (FND-0193); kept on FND-0471 F10 |
+| Monthly report, other sheets (control 4) | **PASS** | `b5_report_vs_gold.py` on the DRAFT workbook: 30 / 30 rows of 1_Cartera equal `gold.portfolio_weights`, the stored `fund_scores` of the build's run, `fund_metrics` (real return, max drawdown) and the last NAV date; the cover's regime, sub-portfolio weights, non-EUR exposure (30.0 % recomputed now, same denominator) and declared cash (0) equal the stored state; 2_Regimen's distribution equals the live classifier. Note: in December, 1_Cartera's "Rent. 1A" spans 11 months (shown in its window column) and equals YTD |
 
 ## 2. Findings
 
@@ -75,12 +82,24 @@ full-universe run of a pipeline stage. This page is rewritten in place; it is th
   **Selection:** 0 of 30 change, with either the current values or in-universe peers only.
 - Fix: rank in a post-pass after every return is written. The PIT is not affected (it ranks the expanding returns of each date).
 
+### D4 Medium (S) - the live builder counts each selected fund twice against the global manager cap (FND-0490)
+- `PortfolioBuilder.build()` lets the engine (`select_within_exposure` -> `select_candidates`) increment `mgr_global` for each pick, then adds every fund
+  of the sub-portfolio again. A manager with one fund in an earlier sub-portfolio is blocked in all later ones, so the live rule is not the documented
+  "max 2 per manager, global". The PIT (`select_and_weight`) counts once: live and PIT build under different rules.
+- Effect on the 12-08 DRAFT: 1 of 30 (Equilibrada: LU0826453069 is blocked by LU0099730524 in Defensiva and would replace IE00BDZS0987). Defensiva and
+  Dinamica unchanged.
+- Not fixed: a live selection change inside the R6 window (frozen code); needs the owner's order and a FND-0438 freeze-exception line.
+
 ## 3. Method and reproduction
 - `python scripts/audit/p2/b5_metric_basis.py` (about 2 min): recompute, loader, Sharpe basis, momentum, capture, and each variant through
   `fund_scorer.score_funds_from_df` and the builder replica of `scripts/audit/p3/nature_move_impact.py`. Output `out/audit/b5/b5_metric_basis.json`.
 - `python scripts/audit/p3/b5_pit_truncation.py` (about 1 min): truncation test. Output `out/audit/b5/b5_pit_truncation.json`.
 - Sample (both scripts): the funds of the newest DRAFT plus 4 in-universe funds per Fund_Nature in md5 order (57 funds). Universe-level checks read
   stored values only.
-- Replica fidelity against the newest DRAFT (`..._b20261206020252`): Defensiva 10/10, Equilibrada 9/10, Dinamica 6/10 (the replica does not apply the
-  duplicate-fund twin rule). D1 and D2 act in Defensiva and Equilibrada, where the replica reproduces the DRAFT.
+- Replica fidelity in session 1 (`..._b20261206020252`): Defensiva 10/10, Equilibrada 9/10, Dinamica 6/10; its causes are control 3 above. Since session 2
+  the replica IS the builder (`nature_move_impact.build_selection` -> `PortfolioBuilder.build(dry_run=True)`): 30/30 on the 12-08 DRAFT. Session-1
+  selection deltas were measured with the old replica; the deployed D1 result (section 2) is the real one.
 - Tests of the pure parts: `proyecto2/tests/utils/test_b5_metric_basis.py`.
+- Session 2 (outputs in `out/audit/b5/`): `python scripts/audit/p3/b5_strict_pit.py` (about 2.5 min, control 1), `python scripts/audit/p3/b5_engine_parity.py`
+  (about 4 min with the PIT cache warm, control 2), `python scripts/audit/p3/b5_replica_gap.py` (about 3 min, control 3), `python scripts/audit/p3/b5_report_vs_gold.py`
+  (seconds, control 4). All read-only on the database; the parity script reads the PIT parquet cache and adds content-addressed entries on a miss.

@@ -145,6 +145,10 @@ _UNVERIFIED_BASELINE: dict[str, str] = {
     # _FINDING_COLUMNS: a literal copy would duplicate that list, P#11). Exercised for real by test_statistical_audit_audit_run_pg.py.
     "shared/statistical_audit/persistence.py::persist_run::2725fd2e":
         R_FRAGMENT,
+    # FND-0471 B5 session 2: a read-only connection wrapper of an audit script that replays the literal SQL of the loaders it is handed
+    # (RegimeClassifier, load_macro_factors, the PIT CPI / rate readers, all EXPLAINed at their own sites) and keeps only rows dated <= a cut.
+    "scripts/audit/p3/b5_strict_pit.py::execute::874d473f":
+        "DESIGN: pass-through of other modules' literal SELECTs (each EXPLAINed where it is written); it only filters the returned rows by date",
 }
 
 # site_id -> reason. Statements EXPLAIN rejects for a reason that is not a defect.
