@@ -26,7 +26,7 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S
   - The 22:50 workbook (sha256 `4533278a…`) was saved by **LibreOffice Calc 26.8.3.1** at 2026-12-09 00:00:48 after 5 minutes of editing (`docProps/app.xml` `TotalTime=5`).
   - It was opened from Explorer at 23:55:25 (the Recent `.lnk`); `creator=openpyxl` is the original creator, kept by Calc.
   - No pipeline writer, scheduled task or agent session was involved: it was a manual edit (FND-0492 log 3744).
-- **0.6 quarantine: done.** The 22:50 workbook, its month table and its manifest are in `out/reports/p3/borradores/quarantine/` with their hashes recorded (`.quarantine.json`). The sealed regeneration is the owner's (section 2).
+- **0.6 quarantine: done.** The 22:50 workbook, its month table and its manifest are in `out/reports/p3/borradores/quarantine/` with their hashes recorded (`.quarantine.json`). The owner regenerated it: the new file verifies MATCH (sealed 2026-12-12 11:57:34 UTC). The quarantined copy reads UNSEALED because it predates the seal; its sha256 is recorded.
 - **0.10 groups: done** (`11d26e5`).
   - `shared/manager_groups.py` (29 houses, 14 hosting ManCos) and `report_integrity.py --groups`.
   - Under the house key, 6 of 26 DRAFTs breach the cap; the raw-string key catches none:
@@ -48,7 +48,7 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S
     - Three quarters of the rotation is ranking churn inside stable regimes.
 
 ## 2. Owner actions (cmd.exe, repo root)
-1. Regenerate the quarantined report, sealed: `scripts\launch\P3_generateReport.bat --scenario cartera_shock_energetico_202612_b20261208225059`.
+1. Done: the quarantined report was regenerated and sealed (MATCH).
 2. FX runbook (`out/audit/fnd0325_flip/RUNBOOK.md`):
    - steps 5-6 now;
    - then `scripts\launch\P3_buildPortfolio.bat --no-shadow --dry-run`, which must print the MEASUREMENT BUILD line first;
@@ -58,7 +58,6 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S
 ## 3. Next (agent)
 | # | Item | Depends on |
 |---|---|---|
-| 0.6 | `--verify` after the regeneration: MATCH for the new file | owner action 1 |
 | 0.3 | measurement DRAFT on FND-0438: diff vs the 12-08 DRAFTs and PRODUCTION (FX %, access, twins, groups); `p3_shadow_read.py` December row unchanged | owner action 2 |
 | 0.7 | transitional PRODUCTION exception draft on FND-0325 (2027-01-31 = review milestone) | 0.3 numbers |
 | 0.8 | swap-vs-exception table (DB-accessible, entry = exit = 0, non-duplicate, non-exposed substitutes; full-cycle cost) | 0.3 |
