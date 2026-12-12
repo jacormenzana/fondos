@@ -194,6 +194,7 @@ GATE_DATA_SUSPECT = "DATA_SUSPECT"             # FND-0394: a fund of the scenari
 GATE_METRICS_LINEAGE = "METRICS_LINEAGE"       # FND-0306: the stored P2 metrics the DRAFT was built on differ from (or cannot be compared with) those the evidence audit judged
 GATE_AUDIT_IDENTITY = "AUDIT_IDENTITY"         # FND-0306: the evidence audit ran on other code or configuration than the DRAFT was built under (or either cannot be identified)
 GATE_DUPLICATE_FUND = "DUPLICATE_FUND"         # FND-0446: two holdings are share classes of one sub-fund (proyecto3/src/duplicate_holdings.py); hard, no override
+GATE_PROMOTION_FREEZE = "PROMOTION_FREEZE"     # FND-0492: shared.config.P3_PROMOTION_FREEZE is active (owner freeze until the R6 reading); hard, no override
 # Sum of weights + declared cash must be 1 within this tolerance. The builder rounds to 4 dp by largest remainder, so the exact contract is
 # 1.0000; decision D2 sets the promotion tolerance to half a unit of the 4th decimal, applied by the orchestrator. The legacy gate keeps 1e-3.
 WEIGHT_TOLERANCE = 5e-5
@@ -208,6 +209,33 @@ AP_RE = re.compile(r"^FND-\d{4}$")
 # alarm watch (FND-0289). Everything else is hard: exposure, cash, weights, freshness, a stale audit, and universe-only defects (their way out
 # is an accepted residual with its own AP and expiry, not a promotion flag).
 OVERRIDABLE_GATES = frozenset({GATE_DATA_SCENARIO, GATE_RESIDUAL_SCENARIO, GATE_DATA_COVERAGE, GATE_ALARM_WATCH, GATE_DATA_SUSPECT, GATE_METRICS_LINEAGE, GATE_AUDIT_IDENTITY})
+
+
+def promotion_freeze_verdict(freeze, as_of, warn_days: int) -> tuple:
+    """FND-0492: (blocker text or None, [warning lines]) for shared.config.P3_PROMOTION_FREEZE on `as_of`. Pure.
+
+    An empty / None entry = no freeze. Active while since <= as_of <= until: the text is the blocker of GATE_PROMOTION_FREEZE. A malformed entry
+    (no ticket, a date that does not parse, since > until) refuses too (fail closed: a freeze nobody can read is not lifted by a typo). From
+    `warn_days` before `until` the build and the promotion print a warning; a lapsed entry still listed warns until it is deleted. The freeze never
+    renews or lifts by itself: lifting = deleting the entry by a reviewed commit (Phase 3 step 5), extending = moving `until`."""
+    if not freeze:
+        return None, []
+    from shared.data_hold import parse_day
+    ap, since, until = freeze.get("ap"), parse_day(freeze.get("since")), parse_day(freeze.get("until"))
+    if not (isinstance(ap, str) and AP_RE.match(ap)) or since is None or until is None or since > until:
+        return (f"P3_PROMOTION_FREEZE mal formado ({dict(freeze)!r}): se rechaza (fail closed); corrija la entrada o borrela por commit revisado", [])
+    left = (until - as_of).days
+    warnings = []
+    if 0 <= left <= warn_days:
+        warnings.append(f"la congelacion de promociones ({ap}) vence el {until} ({left} dias): amplie 'until' en shared.config.P3_PROMOTION_FREEZE "
+                        "si la lectura R6 no ha terminado, o borre la entrada al levantarla")
+    elif left < 0:
+        warnings.append(f"la congelacion de promociones ({ap}) VENCIO el {until}: ya no bloquea; borre la entrada de shared.config.P3_PROMOTION_FREEZE "
+                        "o amplie 'until'")
+    if since <= as_of <= until:
+        return (f"promociones congeladas por {ap} del {since} al {until}: {freeze.get('reason', '')} (puerta dura, sin override; se levanta "
+                "borrando la entrada de shared.config.P3_PROMOTION_FREEZE por commit revisado)", warnings)
+    return None, warnings
 
 
 def _names(items, limit: int = 6) -> str:
@@ -233,6 +261,7 @@ def evaluate_promotion(*, status: Optional[str], n_funds: int, weight_sum: float
                        data_suspects: Optional[list] = None, data_suspect_problem: Optional[str] = None,
                        lineage: Optional[tuple] = None, identity: Optional[tuple] = None,
                        duplicate_holdings: Optional[list] = None, duplicate_problem: Optional[str] = None,
+                       promotion_freeze: Optional[str] = None,
                        weight_tolerance: float = WEIGHT_TOLERANCE_LEGACY) -> PromotionVerdict:
     """Pure: why a scenario may not be promoted (empty `blockers` = promotable) and which gates a reasoned override covered.
 
@@ -277,7 +306,9 @@ def evaluate_promotion(*, status: Optional[str], n_funds: int, weight_sum: float
 
     `duplicate_holdings` (FND-0446, only with shared.config.DUPLICATE_FUND_GATE_ENABLED; None = not evaluated): [(isin_a, isin_b, reason)] of
     proyecto3.src.duplicate_holdings.check_scenario, the pairs of the scenario's funds that are share classes of one sub-fund. DUPLICATE_FUND is HARD,
-    no override (the portfolio is rebuilt); `duplicate_problem` (the inputs could not be read) refuses under the same code (fail closed)."""
+    no override (the portfolio is rebuilt); `duplicate_problem` (the inputs could not be read) refuses under the same code (fail closed).
+
+    `promotion_freeze` (FND-0492; None = no active freeze): the blocker text of promotion_freeze_verdict. PROMOTION_FREEZE is HARD, no override."""
     if max_cash is None:
         from shared.config import MAX_PORTFOLIO_CASH_WEIGHT as max_cash
     hard: list = []
@@ -307,6 +338,8 @@ def evaluate_promotion(*, status: Optional[str], n_funds: int, weight_sum: float
         hard.append(g(GATE_DUPLICATE_FUND, f"no se pudo comprobar si la cartera repite un fondo ({duplicate_problem}): puerta dura, sin override"))
     for a, b, why in (duplicate_holdings or []):
         hard.append(g(GATE_DUPLICATE_FUND, f"{a} y {b} son clases del mismo fondo ({why}): puerta dura, sin override; reconstruya la cartera"))
+    if promotion_freeze:                                         # FND-0492: owner freeze until the R6 reading; hard, no override
+        hard.append(g(GATE_PROMOTION_FREEZE, promotion_freeze))
 
     # --- data gates --------------------------------------------------------------------------------------------------------------
     if exceptions_problem:

@@ -596,6 +596,15 @@ P3_DATA_HOLDS: dict = {
 # Days before a hold's 'until' from which the P3 build, the promotion and the P1+P2 cycle report print it (shared.data_hold.attention_lines; FND-0402 plan v3.2 S0a), and a lapsed
 # entry still listed is printed until it is deleted. Informative only: a hold never renews by itself (renewal = a commit that moves 'until', at most HOLD_MAX_DAYS).
 P3_DATA_HOLD_WARN_DAYS: int = 14
+# FND-0492 (P3 report audit plan, Revision 4, item 0.4; R6 freeze framing FND-0438 log 3241): HARD promotion gate GATE:PROMOTION_FREEZE (control G-PROMOTION-FREEZE,
+# proyecto3/src/scenario_lifecycle.promotion_freeze_verdict). While since <= today <= until, NO scenario is promoted: the R6 shadow evidence (reading ~2027-05) and
+# the post-R6 single rotation (FND-0444 + FND-0490 batch, class-access re-baseline, D5 criteria) decide the next PRODUCTION. Building DRAFTs is unaffected.
+# No override; a malformed entry refuses (fail closed). From P3_PROMOTION_FREEZE_WARN_DAYS before 'until' the build and the promotion print a warning, and a
+# lapsed entry warns until deleted. It never renews or lifts by itself: if R6 slips, move 'until' (one line); it is lifted ONLY by deleting the entry (plan Phase 3 step 5).
+# Entry shape: {"ap": "FND-nnnn", "since": "YYYY-MM-DD", "until": "YYYY-MM-DD", "reason": "..."}; {} = no freeze.
+P3_PROMOTION_FREEZE: dict = {"ap": "FND-0492", "since": "2026-12-12", "until": "2027-05-31",
+                             "reason": "R6 reading pending (~2027-05); the next promotion is the single post-R6 rotation"}
+P3_PROMOTION_FREEZE_WARN_DAYS: int = 14
 # FND-0402 plan v3.2: the DB factsheet credit breakdown (shared/credit_breakdown.py). An edition is invalid, and abstains, when a row weighs below CQ_EDITION_MIN_WEIGHT_PCT or the printed
 # sum falls outside [CQ_EDITION_SUM_MIN_PCT, CQ_EDITION_SUM_MAX_PCT] (owner-approved review 3: covers the 33 measured anomalies and keeps the top-10 truncated editions, whose cut tail is
 # counted against them in HY_upper). S0b credit watch: the P3 build and the promotion PRINT every selected Defensiva fund whose factsheet HY share of its rated weight is at least

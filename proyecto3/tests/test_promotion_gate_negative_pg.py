@@ -76,6 +76,7 @@ def world(db, monkeypatch):
 
     import shared.config as _cfg
     monkeypatch.setattr(_cfg, "DATA_SUSPECT_ENABLED", False)     # FND-0394: this world has no fund_metrics (D-DATA-SUSPECT would fail closed, correctly); these tests are about the other controls
+    monkeypatch.setattr(_cfg, "P3_PROMOTION_FREEZE", {})         # FND-0492: no owner freeze in this world; the freeze has its own case below
     import shared.db
     import shared.backlog_client as bc
     import proyecto3.src.data_freshness as df
@@ -217,6 +218,15 @@ def test_control_two_different_funds_of_one_manager_promote(world, capsys):
     out = capsys.readouterr().out
     assert rc == cli.RC_OK, out
     assert "0 par(es) de clases del mismo fondo" in out and statuses(conn)[SCENARIO] == "PRODUCTION"
+
+
+def test_an_active_promotion_freeze_refuses_a_clean_draft_and_no_override_covers_it(world, capsys, monkeypatch):
+    """FND-0492: a DRAFT every other gate passes is refused while shared.config.P3_PROMOTION_FREEZE is active, with or without --accept-alarms."""
+    conn, _ = world
+    import shared.config as cfg
+    monkeypatch.setattr(cfg, "P3_PROMOTION_FREEZE", {"ap": "FND-0492", "since": "2000-01-01", "until": "2999-12-31", "reason": "R6 reading pending"})
+    _assert_refused(conn, cli.main([SCENARIO, "--accept-alarms", "un motivo suficientemente largo", "--ap", "FND-0492"]), capsys, "PROMOTION_FREEZE")
+    assert statuses(conn)[SCENARIO] == "DRAFT"
 
 
 def test_an_unreadable_duplicate_check_refuses(world, capsys):

@@ -340,6 +340,7 @@ def _run_cli(monkeypatch, conn, argv, scope=None, stale=(), ap_status="OPEN", re
     import shared.config as cfg
     monkeypatch.setattr(cfg, "GOVERNANCE_ORCHESTRATOR_ENABLED", False)           # these cases pin the LEGACY gate; the two-pillar verdict has its own
     monkeypatch.setattr(cfg, "CODE_INTEGRITY_GATE_ENABLED", False)               # opt-in cases (test_promotion_gate_negative_pg), whatever production says
+    monkeypatch.setattr(cfg, "P3_PROMOTION_FREEZE", {})                          # FND-0492: the owner freeze has its own cases (test_promotion_freeze_fnd0492)
     scope = scope if scope is not None else _scope()
     monkeypatch.setattr(shared.db, "get_connection", lambda: conn)
     monkeypatch.setattr(df, "check_universe_freshness", lambda c, clf: [SimpleNamespace(name=n, ok=False) for n in stale])

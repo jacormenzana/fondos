@@ -20,6 +20,8 @@ Puertas (todas deben pasar; --dry-run las evalua sin promover). Cada rechazo lle
     ALARM_WATCH_RULES en fund_metric_alerts no puede subir de peso en el DRAFT; si las alarmas no se pueden leer, rechaza (fail closed);
   * DUPLICATE_FUND (FND-0446, con DUPLICATE_FUND_GATE_ENABLED; siempre se calcula y se muestra): la cartera no tiene dos clases del mismo subfondo
     (mismo fund_family_id, o misma gestora con rentabilidades mensuales casi identicas); puerta dura sin override; entrada ilegible = rechazo.
+  * PROMOTION_FREEZE (FND-0492): mientras shared.config.P3_PROMOTION_FREEZE esta vigente no se promueve nada; puerta dura sin override; una entrada
+    mal formada rechaza; avisa desde P3_PROMOTION_FREEZE_WARN_DAYS antes de 'until'; se levanta solo borrando la entrada.
 El unico override (--accept-alarms "motivo" --ap FND-nnnn) cubre DATA_SCENARIO / RESIDUAL_SCENARIO / DATA_COVERAGE / ALARM_WATCH; exige el ticket que
 corrige la causa y queda en ingestion_log como [OVERRIDE:<puerta>] junto con quien promueve. El anterior PRODUCCION pasa a ARCHIVED.
 
@@ -363,6 +365,13 @@ def main(argv=None) -> int:
             print(f"    {a} / {b}: {why}")
         if DUPLICATE_FUND_GATE_ENABLED:
             gate_kw.update(duplicate_holdings=dup_pairs, duplicate_problem=dup_problem)
+        from datetime import date as _date_fz
+        from shared import config as _cfg_fz                       # FND-0492: owner freeze until the R6 reading (no switch: the entry itself is the switch)
+        freeze_blocker, freeze_warnings = lc.promotion_freeze_verdict(_cfg_fz.P3_PROMOTION_FREEZE, _date_fz.today(), _cfg_fz.P3_PROMOTION_FREEZE_WARN_DAYS)
+        print("Congelacion de promociones (G-PROMOTION-FREEZE): " + ("ACTIVA" if freeze_blocker else "no activa"))
+        for line in freeze_warnings:
+            print(f"AVISO: {line}")
+        gate_kw.update(promotion_freeze=freeze_blocker)
         if PROMOTION_AUDIT_IDENTITY_GATE_ENABLED:                # FND-0306 (ships OFF): ON uses the DRAFT-vs-audit verdict; an unreadable lineage refuses (fail closed)
             unreadable = ("UNKNOWN", f"no se pudo leer el linaje ({lineage_problem})")
             gate_kw.update(lineage=lineage_results["audit"] if lineage_results else unreadable,

@@ -220,6 +220,10 @@ def _hold_and_credit_watch(conn, portfolio) -> None:
         from shared import config, credit_breakdown, data_hold
         for line in data_hold.attention_lines(config.P3_DATA_HOLDS, dt.date.today(), config.P3_DATA_HOLD_WARN_DAYS):
             print(f"AVISO: {line}")
+        from proyecto3.src import scenario_lifecycle                # FND-0492: the promotion freeze's expiry warning (the build itself is never refused)
+        _, freeze_warnings = scenario_lifecycle.promotion_freeze_verdict(config.P3_PROMOTION_FREEZE, dt.date.today(), config.P3_PROMOTION_FREEZE_WARN_DAYS)
+        for line in freeze_warnings:
+            print(f"AVISO: {line}")
         defensiva = [f["isin"] for f in portfolio.all_funds if f.get("subportfolio") == "Defensiva"]
         for line in credit_breakdown.watch(conn, defensiva):
             print(f"AVISO: {line}")
