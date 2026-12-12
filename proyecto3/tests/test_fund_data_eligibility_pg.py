@@ -33,7 +33,7 @@ def _pin_the_document_rule_off(monkeypatch):
     monkeypatch.setattr(cfg, "DATA_SUSPECT_ENABLED", False)           # FND-0394: this toy schema has no fund_metrics.source_rows; the suspicion rule has its own tests
 
 
-def _world(conn, schema, with_residuals=True):
+def _world(conn, schema, with_residuals=True, ref: date = AS_OF):
     conn.execute(f"SET search_path = {schema}")
     conn.execute("""CREATE TABLE fund_master (isin text PRIMARY KEY, fund_name text, fund_nature text, srri smallint, investment_focus text,
                     credit_quality text, ongoing_charge_recurrent double precision, srri_quality_flag text, fund_family_id text,
@@ -57,11 +57,11 @@ def _world(conn, schema, with_residuals=True):
                         expires_at date NOT NULL, PRIMARY KEY (domain, rule_id, isin))""")
         ins = ("INSERT INTO audit_accepted_finding (domain, rule_id, isin, ap_id, reason, accepted_at, expires_at) "
                "VALUES (%s, %s, %s, %s, 'known', %s, %s)")
-        past, future = AS_OF - timedelta(days=30), AS_OF + timedelta(days=60)
+        past, future = ref - timedelta(days=30), ref + timedelta(days=60)      # ref: the date the reader judges at (a loader without as_of uses today)
         conn.execute(ins, ("p2_metrics", "WINDOW_FISHER_IDENTITY", "RESID", "FND-0250", past, future))          # active
         conn.execute(ins, ("p2_metrics", "REAL_EQUALS_NOMINAL_sharpe", "RESID", "FND-0252", past, future))      # active, 2nd rule
-        conn.execute(ins, ("p2_metrics", "WINDOW_FISHER_IDENTITY", "FRESH", "FND-0250", AS_OF - timedelta(days=90),
-                           AS_OF - timedelta(days=1)))                                                         # EXPIRED: must not count
+        conn.execute(ins, ("p2_metrics", "WINDOW_FISHER_IDENTITY", "FRESH", "FND-0250", ref - timedelta(days=90),
+                           ref - timedelta(days=1)))                                                         # EXPIRED: must not count
         conn.execute(ins, ("cost_attributes", "OC_NOT_CONTAMINATED", "FRESH", "FND-0034", past, future))        # other domain: must not count
     conn.commit()
 
@@ -87,7 +87,7 @@ def test_a_missing_residual_table_means_no_residuals_not_an_error(pg_session_con
 
 def test_the_loader_attaches_the_inputs_only_when_the_switch_is_on(pg_session_conn, pg_conn_module_schema, monkeypatch):
     conn = pg_session_conn
-    _world(conn, pg_conn_module_schema)
+    _world(conn, pg_conn_module_schema, ref=date.today())       # the loader judges residuals at today: fixed dates expired on 2026-12-10
     monkeypatch.setattr(cfg, "FUND_DATA_ELIGIBILITY_ENABLED", False)
     off = fs.load_fund_metrics_for_scoring(conn)
     assert not set(fs.ELIGIBILITY_COLUMNS) & set(off.columns)                    # OFF: the frame is exactly what it was before
