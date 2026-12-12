@@ -49,6 +49,16 @@ def test_the_legend_lists_every_header_with_its_definition():
         assert any(line.startswith(ml.report_label(k) + ":") for line in lines)
 
 
+def test_the_db_access_header_and_its_legend_state_the_threshold_from_config(monkeypatch):
+    """FND-0438 safeguard 1: 'Acceso DB' carries CLASS_ACCESS_MIN_CAP, read from config (never typed twice), in the class currency."""
+    from shared import config
+    head = ml.report_label("acceso_db")
+    assert head.startswith("Acceso DB") and "10.000 en la divisa de la clase" in head
+    assert any(line.startswith(head + ":") for line in ml.legend_lines())
+    monkeypatch.setattr(config, "CLASS_ACCESS_MIN_CAP", 25_000.0)
+    assert "25.000 en la divisa de la clase" in ml.report_label("acceso_db")
+
+
 # ---------------------------------------------------------- reconciliation
 def _monthly(first="2023-10-31", last="2026-10-31", g=0.005):
     d = pd.date_range(first, last, freq="ME")

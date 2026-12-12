@@ -370,7 +370,7 @@ def _build_cartera(ws, conn, scenario_id):
         headers.append("Calidad P1")
     # FND-0475 S4 (read-only, always shown): can the owner buy this class at Deutsche Bank? (shared/class_access.access_view: DB's minimum against
     # CLASS_ACCESS_MIN_CAP, the KID tie-break and the sibling rule; an accessible class of the same sub-fund is named). It never changes the selection.
-    headers.append("Acceso DB")
+    headers.append(_rep("acceso_db"))                       # FND-0438: the header states CLASS_ACCESS_MIN_CAP (shared/metric_labels.py)
     _N_COLS = len(headers)                                   # 36 (37 with the FND-0456 column)
     _apply_header(ws, headers, row=2)
     ws.merge_cells(f"A1:{get_column_letter(_N_COLS)}1")
@@ -1349,7 +1349,7 @@ class ReportInvariantError(RuntimeError):
 
 
 # 1_Cartera headers that are identity or plain text (not a metric): no legend line needed
-_PLAIN_HEADERS = {"Sub-cartera", "ISIN", "Nombre", "Naturaleza", "Gestora", "Moneda", "Cobertura", "Geografia", "SRRI KIID", "Calidad P1", "Acceso DB"}
+_PLAIN_HEADERS = {"Sub-cartera", "ISIN", "Nombre", "Naturaleza", "Gestora", "Moneda", "Cobertura", "Geografia", "SRRI KIID", "Calidad P1"}
 _CASH_TOLERANCE = 1e-4
 
 

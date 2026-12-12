@@ -74,7 +74,18 @@ REPORT_ONLY_LABELS = {
                             "Rent. 12M cerrados (el VL ya descuenta el OCF: no se resta otra vez) menos la custodia DB anual (mientras no se conoce cuenta 0: PROVISIONAL) "
                             "menos (comisión de entrada DB + comisión de salida) / H x 12, con H = 12 meses. N/D (no contratable DB): la clase no se puede comprar en DB; "
                             "N/D: sin 12 meses cerrados o con una comisión desconocida."),
+    # FND-0438 safeguard 1 (owner 2026-12-12): the header states the access threshold, read from shared.config.CLASS_ACCESS_MIN_CAP (report_label)
+    "acceso_db": MetricLabel("", "", 0, "Acceso DB",
+                             "Si la clase se puede comprar en Deutsche Bank: Accesible cuando el mínimo de suscripción de DB (ficha mensual; el KID desempata) "
+                             "no supera el umbral, en la divisa de la clase; NO accesible si lo supera o hay una restricción de inversor; Desconocido sin "
+                             "mínimo publicado. Una alternativa accesible del mismo subfondo se nombra. Informativo: la columna no cambia la selección."),
 }
+
+
+def access_threshold_text() -> str:
+    """'10.000 en la divisa de la clase': CLASS_ACCESS_MIN_CAP (shared.config) with the Spanish thousands separator. Read at call time."""
+    from shared import config
+    return f"{float(config.CLASS_ACCESS_MIN_CAP):,.0f}".replace(",", ".") + " en la divisa de la clase"
 
 
 def metric_label(metric: str, horizon: str, real_flag: int) -> MetricLabel:
@@ -98,9 +109,13 @@ def net_estimate_basis() -> str:
 
 
 def report_label(key: str) -> str:
-    """The header of a report-only column; the net estimate carries its fee basis in the header (FND-0492 G1)."""
+    """The header of a report-only column; the net estimate carries its fee basis (FND-0492 G1), the DB access column its threshold (FND-0438)."""
     label = REPORT_ONLY_LABELS[key].label
-    return f"{label} ({net_estimate_basis()})" if key == "neta_12m" else label
+    if key == "neta_12m":
+        return f"{label} ({net_estimate_basis()})"
+    if key == "acceso_db":
+        return f"{label} (mínimo hasta {access_threshold_text()})"
+    return label
 
 
 def legend_lines(keys=None) -> list:
