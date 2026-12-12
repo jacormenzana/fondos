@@ -297,9 +297,11 @@ def test_the_hook_runs_last_in_real_builds_only_and_is_fail_soft():
     text = SCRIPT.read_text(encoding="utf-8")
     tree = ast.parse(text)
     main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
-    calls = {getattr(n.func, "id", ""): n.lineno for n in ast.walk(main) if isinstance(n, ast.Call)}
-    assert calls["_baseline_shadow"] > calls["_fee_penalty_shadow"]          # the first chain row reads the AC row of an EARLIER build; this one's is skipped by id
-    guard = next(n for n in ast.walk(main) if isinstance(n, ast.If) and "_baseline_shadow" in ast.get_source_segment(text, n) and "dry_run" in ast.get_source_segment(text, n.test))
+    # FND-0492 0.1: main() runs the three shadows through _run_shadows (skipped as a whole by --no-shadow), in the order of its tuple
+    runner = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_run_shadows")
+    order = next([e.id for e in n.elts] for n in ast.walk(runner) if isinstance(n, ast.Tuple) and all(isinstance(e, ast.Name) for e in n.elts) and n.elts)
+    assert order[-1] == "_baseline_shadow" and order.index("_baseline_shadow") > order.index("_fee_penalty_shadow")   # the first chain row reads the AC row of an EARLIER build; this one's is skipped by id
+    guard = next(n for n in ast.walk(main) if isinstance(n, ast.If) and "_run_shadows" in ast.get_source_segment(text, n) and "dry_run" in ast.get_source_segment(text, n.test))
     assert "not dry_run" in ast.get_source_segment(text, guard.test)
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_baseline_shadow")
     assert isinstance(fn.body[-1], ast.Try) and any(getattr(h.type, "id", "") == "Exception" for h in fn.body[-1].handlers)

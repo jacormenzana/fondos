@@ -332,7 +332,10 @@ def test_the_hook_runs_after_the_draft_is_persisted_in_real_runs_only_and_is_fai
     main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
     src = text.splitlines()
     build_line = next(n.lineno for n in ast.walk(main) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "build")
-    hook = next(n for n in ast.walk(main) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_fee_penalty_shadow")
+    # FND-0492 0.1: main() runs the three shadows through _run_shadows (skipped as a whole by --no-shadow); the hook is that call, and the shadow is in its list
+    hook = next(n for n in ast.walk(main) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_run_shadows")
+    runner = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_run_shadows")
+    assert "_fee_penalty_shadow" in {n.id for n in ast.walk(runner) if isinstance(n, ast.Name)}
     assert hook.lineno > build_line
     guard = max((n for n in ast.walk(main) if isinstance(n, ast.If) and any(c is hook for c in ast.walk(n))), key=lambda n: n.lineno)
     assert "not dry_run" in src[guard.lineno - 1]
