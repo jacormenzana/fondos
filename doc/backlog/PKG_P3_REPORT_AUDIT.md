@@ -1,6 +1,6 @@
 # Package: P3 report audit (DRAFT b20261130015713), ticket FND-0492
 
-One page, rewritten in place (never amended). Last rewrite: 2026-12-12, S2 (Phase 1a delivered, D5 drafted). Plan: Revision 4, approved 2026-12-12 (owner).
+One page, rewritten in place (never amended). Last rewrite: 2026-12-12 evening, S2 (Phase 1a delivered, D5 drafted) plus 0.3 / 0.7 / 0.8 after the owner's post-flip cycle. Plan: Revision 4, approved 2026-12-12 (owner).
 
 **Exit metric.** (1) The cover shows the backtest net of fees against the matched pool, at real fees (FND-0438 D1) or labelled PROVISIONAL. (2) 0 invariant violations on the regenerated report. (3) PRODUCTION FX <= 30 % (0.8 swap) or an owner-ruled exception (0.7). Time box: 3 sessions (S1 Phase 0, S2 Phase 1a + D5 draft, S3 Phase 2a + exit measurement).
 
@@ -57,19 +57,17 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12, S2 (Phas
 
 ## 2. Owner actions (cmd.exe, repo root)
 1. Done: the quarantined report was regenerated and sealed (MATCH).
-2. FX runbook (`out/audit/fnd0325_flip/RUNBOOK.md`):
-   - steps 5-6 now;
-   - then `scripts\launch\P3_buildPortfolio.bat --no-shadow --dry-run`, which must print the MEASUREMENT BUILD line first;
-   - then steps 7-8 with `--no-shadow` (measurement DRAFT, NOT FOR PROMOTION; the freeze refuses it anyway).
+2. Done 12-12: flip `6995ff6` (full receipt PASS, 9,530), P1 -> P2 -> P3. DRAFT `cartera_shock_energetico_202612_b20261212145027`; promotion refused (freeze, no sealed report, `GATE:CODE` on the owner's modified `.claude/settings.local.json`). The real build ran without `--no-shadow` (only the 12:58 dry run had it): see 0.3.
+   - Optional: `scripts\launch\P3_generateReport.bat --scenario cartera_shock_energetico_202612_b20261212145027` (sealed DRAFT report; also the S3 exit baseline).
 3. 0.0 (not blocking): the fees actually paid at DB (custody/platform, entry/exit, retrocessions) on FND-0438.
-4. **D5 by 2026-12-31:** set the [OWNER] values of `doc/decisiones/DRAFT_D5_STOP_REDESIGN.md` (C1 bound, C2b probability, C3 floor and whether binding, C4); the agent then commits it as `D5_STOP_REDESIGN.md`.
+4. **0.7 / 0.8 ruling (FND-0325 log 3770):** swap LU1873128927 -> FR0000447823 (a broker trade the system cannot record while the freeze stands, unless you order a one-off freeze exception) OR the transitional exception (PRODUCTION held at 33.5 % until the post-R6 promotion; 2027-01-31 review).
+5. **D5 by 2026-12-31:** set the [OWNER] values of `doc/decisiones/DRAFT_D5_STOP_REDESIGN.md` (C1 bound, C2b probability, C3 floor and whether binding, C4); the agent then commits it as `D5_STOP_REDESIGN.md`.
 
 ## 3. Next (agent)
 | # | Item | Depends on |
 |---|---|---|
-| 0.3 | measurement DRAFT on FND-0438: diff vs the 12-08 DRAFTs and PRODUCTION (FX %, access, twins, groups); `p3_shadow_read.py` December row unchanged | owner action 2 |
-| 0.7 | transitional PRODUCTION exception draft on FND-0325 (2027-01-31 = review milestone) | 0.3 numbers |
-| 0.8 | swap-vs-exception table (DB-accessible, entry = exit = 0, non-duplicate, non-exposed substitutes; full-cycle cost) | 0.3 |
+| 0.3 | **done** (FND-0438 log 3769): FX 30.0 % (12-08 DRAFTs 39.0 %, PRODUCTION 33.5 %); access 19/30; overlap 26/30 and 24/30 with the 12-08 DRAFTs, 20/30 with PRODUCTION; 0 group breaches; 1 suspected tracker pair. December's R6 row is now this build (no `--no-shadow`); agent reading: keep it (post-flip universe, normal later build under the reading rule; append-only) | — |
+| 0.7 / 0.8 | **drafted** (FND-0325 log 3770): the smallest swap is ONE fund: LU1873128927 (GBP money-market fund, 5.5 %) -> FR0000447823 (EUR money-market fund, in the 12-12 DRAFT), FX 33.5 -> 28.0 %, stated fees 0 on both sides; or the transitional exception | owner ruling (action 4) |
 | C6 | survivorship margin for D5 (830 retired 2022-2026 vs survivors by nature, read-only) | before R6 |
 | S3 | Phase 2a+2b **merged** (0.9a): `trailing_window` becomes the closed-month rule for every `rolling_Ny` and momentum, CALC_VERSION bump, span gate, net estimate; in the background: timeseries recompute, PIT cold run, T3 windows; then re-run `replay_09a_a1*.py` | S2 |
 
