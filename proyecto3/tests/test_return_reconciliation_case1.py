@@ -203,12 +203,12 @@ def test_e2e_every_figure_of_the_sheet_and_manifest_equals_the_engine_table(e2e)
     for label, row in sheet.items():
         sub = base if label == "GLOBAL" else base[base["regime"] == label]
         exp = {"n": len(sub), "ret": sub["ret_12m"].mean(), "pool_free": sub["bench_12m"].mean(), "pool_costed": sub["pool_costed_12m"].mean(),
-               "excess_pool": (sub["ret_12m"] - sub["pool_costed_12m"]).mean() * 100, "known_target": sub["target_12m"].mean(),
-               "known_excess": (sub["ret_12m"] - sub["target_12m"]).mean() * 100}
+               "excess_pool": (sub["ret_12m"] - sub["pool_costed_12m"]).mean(), "known_target": sub["target_12m"].mean(),
+               "known_excess": (sub["ret_12m"] - sub["target_12m"]).mean()}   # E-08: one unit, fractions
         cols = {k: c for c, (k, _f, _x) in enumerate(mr._BT_COLUMNS, 1)}
         assert row[cols["n"]] == exp["n"]
         for key in ("ret", "pool_free", "pool_costed", "excess_pool", "known_target", "known_excess"):
-            assert abs(row[cols[key]] - exp[key]) <= TOL * (100 if "excess" in key else 1), (label, key)
+            assert abs(row[cols[key]] - exp[key]) <= TOL, (label, key)
         real = sub.dropna(subset=["realised_12m"])
         if len(real):
             assert abs(row[cols["real_target"]] - real["realised_12m"].mean()) <= TOL

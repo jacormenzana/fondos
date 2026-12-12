@@ -202,8 +202,12 @@ def test_5_macro_yoy_skips_a_missing_month_and_has_its_moving_averages_from_the_
     mr._build_macro_indicadores(ws, _MacroConn(list(reversed(rows))))
     data = {r[0].value: (r[1].value, r[2].value, r[3].value) for r in ws.iter_rows(min_row=5) if isinstance(r[0].value, str) and r[0].value[:2] == "20"}
     lvl = {d.strftime("%Y-%m"): v for d, v in zip(dates, vals)}
-    m52 = dates[52].strftime("%Y-%m")                                               # base = month 40: missing -> not shown
-    assert m52 not in data
+    m52 = dates[52].strftime("%Y-%m")                                               # base = month 40: missing -> a SIN DATO row
+    assert data[m52] == (None, None, None)                                           # FND-0492 E-03: the calendar month is shown, empty
+    tend = {r[0].value: r[4].value for r in ws.iter_rows(min_row=5) if isinstance(r[0].value, str) and r[0].value[:2] == "20"}
+    assert tend[m52] == "SIN DATO"
+    m54 = dates[54].strftime("%Y-%m")
+    assert data[m54][0] is not None and data[m54][1] is None                         # MM3 never averages across the gap month
     m53 = dates[53].strftime("%Y-%m")
     assert data[m53][0] == pytest.approx(round((lvl[m53] / lvl[dates[41].strftime('%Y-%m')] - 1) * 100, 2))
     first = min(data)
@@ -219,6 +223,8 @@ def test_missing_means_none_or_nan_and_zero_is_a_value(value, na):
 
 def test_the_cover_prints_a_zero_as_a_value_and_dates_the_objective(monkeypatch):
     monkeypatch.setattr(mr, "_scenario_exposure", lambda conn, sid: None)
+    monkeypatch.setattr(mr, "_mmf_weight", lambda conn, sid: 0.0)                     # FND-0492 E-07 / A4 lines: their own tests
+    monkeypatch.setattr(mr, "_srri_kpi", lambda conn, sid: mr.srri_kpi_from_rows([]))
     monkeypatch.setattr(mr._lifecycle, "declared_cash", lambda conn, sid: 0.0)
     cur = SimpleNamespace(regime="Contraccion", ipc_yoy_avg=0.0, cli_eu=99.5, rate_deposit=0.0, oil_yoy=0.0,
                           weight_defensive=0.6, weight_balanced=0.35, weight_dynamic=0.05)
@@ -234,10 +240,11 @@ def test_the_cover_prints_a_zero_as_a_value_and_dates_the_objective(monkeypatch)
     assert labels.count("IPC medio EU+ES (régimen)") == 1 and labels.count("IPC medio EU+ES") == 1
     assert labels.index("IPC medio EU+ES (régimen)") < labels.index("OBJETIVO MINIMO ANUAL") < labels.index("IPC medio EU+ES")
     assert cells["IPC medio EU+ES (régimen)"] == "0.0%"
-    assert cells["IPC medio EU+ES"] == f"{clf.current_objective()['ipc_yoy'] * 100:.1f}%"
+    assert cells["IPC medio EU+ES"] == f"{clf.current_objective()['ipc_yoy'] * 100:.2f}%"      # E-06: 2 decimals
     assert cells["OBJETIVO MINIMO ANUAL"] == "IPC y M3 a 2026-09"
     snap = clf.current_objective()
-    assert cells["Objetivo IPC+M3"].startswith(f"{snap['objetivo_anual'] * 100:.1f}% anual")
+    assert cells["Objetivo IPC+M3"].startswith(f"{snap['objetivo_anual'] * 100:.2f}% anual")
+    assert cells["PESO EN FONDOS MONETARIOS"].startswith("0.0%") and cells["SRRI PONDERADO KIID / REALIZADO"].startswith("N/D")
 
 
 def test_3_backtesting_never_writes_nan_and_prints_N_D(monkeypatch):

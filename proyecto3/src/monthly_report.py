@@ -53,6 +53,7 @@ _DEFAULT_REPORTS_DIR = REPORT_DIRS["p3"]          # out/reports/p3 (single sourc
 from proyecto3.src import scenario_lifecycle as _lifecycle
 from proyecto3.src import report_seal as _report_seal   # FND-0492: seal of the written report (MATCH / ALTERED / UNSEALED)
 from shared import fx_exposure as _fx_exposure
+from shared import fee_scales as _fee_scales               # FND-0492 G2: one scale for the fee columns
 from shared.db import round_sql, int_cast_sql
 
 # FND-0441: a Geography that was a default, or read from a wrong document, is not printed as a fact (fund_master.Geography_Source).
@@ -166,6 +167,46 @@ def _scenario_exposure(conn, scenario_id):
     return _fx_exposure.portfolio_summary(conn, weights, MAX_NON_EUR_UNHEDGED_WEIGHT)
 
 
+def _mmf_weight(conn, scenario_id):
+    """E-07: weight of the scenario held in money-market FUNDS (Fund_Nature 'Monetario'); None when the scenario has no weights."""
+    row = conn.execute(
+        "SELECT SUM(pw.weight), SUM(CASE WHEN fm.Fund_Nature = 'Monetario' THEN pw.weight ELSE 0 END)"
+        " FROM portfolio_weights pw JOIN fund_master fm ON fm.ISIN = pw.isin WHERE pw.scenario_id = %s", (scenario_id,)).fetchone()
+    return None if row is None or row[0] is None else float(row[1] or 0.0)
+
+
+def _srri_kpi(conn, scenario_id) -> dict:
+    """A4 (FND-0492): the KIID SRRI against the SRRI realised on the NAV (P2 srri_nav), weighted over the funds that have BOTH.
+    Counts of |realised - KIID| >= 1 and >= 2 and of realised above KIID. The per-row colours of 1_Cartera stay; this says it on the cover."""
+    rows = conn.execute(
+        "SELECT pw.weight, fm.SRRI, srri.value FROM portfolio_weights pw JOIN fund_master fm ON fm.ISIN = pw.isin"
+        " LEFT JOIN fund_metrics srri ON srri.isin = pw.isin AND srri.metric = 'srri_nav' AND srri.horizon = 'since_inception'"
+        " AND srri.real_flag = 0 WHERE pw.scenario_id = %s", (scenario_id,)).fetchall()
+    return srri_kpi_from_rows(rows)
+
+
+def srri_kpi_from_rows(rows) -> dict:
+    """Pure part of _srri_kpi: rows of (weight, kiid_srri, realised_srri)."""
+    both = [(float(w), int(k), int(round(float(s)))) for w, k, s in rows if not _is_na(w) and not _is_na(k) and not _is_na(s)]
+    out = {"funds": len(rows), "with_both": len(both), "kiid": None, "realised": None, "d1": 0, "d2": 0, "above": 0}
+    wsum = sum(w for w, _, _ in both)
+    if not both or wsum <= 0:
+        return out
+    out["kiid"] = sum(w * k for w, k, _ in both) / wsum
+    out["realised"] = sum(w * s for w, _, s in both) / wsum
+    out["d1"] = sum(1 for _, k, s in both if abs(s - k) >= 1)
+    out["d2"] = sum(1 for _, k, s in both if abs(s - k) >= 2)
+    out["above"] = sum(1 for _, k, s in both if s > k)
+    return out
+
+
+def _srri_kpi_text(kpi: dict) -> str:
+    if kpi["kiid"] is None:
+        return NA_TEXT + f" (0 de {kpi['funds']} fondos con SRRI KIID y realizado)"
+    return (f"KIID {kpi['kiid']:.1f} / realizado {kpi['realised']:.1f} (ponderado, {kpi['with_both']} de {kpi['funds']} fondos); "
+            f"|dif| >= 1: {kpi['d1']}, |dif| >= 2: {kpi['d2']}; realizado por encima del KIID: {kpi['above']}")
+
+
 def _build_portada(ws, conn, clf, scenario_id, is_production=True):
     """Hoja 0 — Portada con resumen ejecutivo."""
     ws.sheet_view.showGridLines = False
@@ -191,7 +232,7 @@ def _build_portada(ws, conn, clf, scenario_id, is_production=True):
         # owner decision 2026-11-29: the regime's IPC input (forward-filled, the legs available) is a different quantity from the objective's
         # IPC below (both legs at the last common month); they differ when ES and EU publish on different dates
         ("IPC medio EU+ES (régimen)", _txt(r.ipc_yoy_avg, "{:.1f}%", 100)),
-        ("CLI Eurozona", _txt(r.cli_eu, "{:.1f}")),
+        ("CLI Alemania (proxy zona euro)", _txt(r.cli_eu, "{:.1f}")),   # E-01: the series is the German CLI
         ("Tipo deposito BCE", _txt(r.rate_deposit, "{:.2f}%")),
         ("Petroleo YoY", _txt(r.oil_yoy, "{:+.1f}%", 100)),
         ("", ""),
@@ -214,8 +255,11 @@ def _build_portada(ws, conn, clf, scenario_id, is_production=True):
           ", ".join(f"{c} {w:.1%}" for c, w in expo["by_currency"].items() if c != _fx_exposure.MCY)
           + _fx_exposure.unknown_note(expo) + "]")
          if expo else "N/D (escenario sin pesos)"),
+        # E-07 (FND-0492): the declared cash is UNINVESTED cash; money-market FUNDS are invested and are counted on their own line
         ("LIQUIDEZ ESTRUCTURAL DECLARADA",
-         f"{cash_declared:.1%} (tope de promocion {MAX_PORTFOLIO_CASH_WEIGHT:.0%})"),
+         f"{cash_declared:.1%} efectivo no invertido (tope de promocion {MAX_PORTFOLIO_CASH_WEIGHT:.0%})"),
+        ("PESO EN FONDOS MONETARIOS", _txt(_mmf_weight(conn, scenario_id), "{:.1%}") + " (fondos invertidos, no efectivo)"),
+        ("SRRI PONDERADO KIID / REALIZADO", _srri_kpi_text(_srri_kpi(conn, scenario_id))),   # A4
     ]
 
     # Objetivo IPC+M3
@@ -224,13 +268,14 @@ def _build_portada(ws, conn, clf, scenario_id, is_production=True):
         ("", ""),
         # Case 3: the month the objective is measured at (the last one with IPC ES, IPC EU and M3 published), on the row that was empty
         ("OBJETIVO MINIMO ANUAL", f"IPC y M3 a {obj['date']:%Y-%m}" if obj["date"] is not None else NA_TEXT),
-        ("IPC medio EU+ES", _txt(obj["ipc_yoy"], "{:.1f}%", 100)),
-        ("M3 Eurozona YoY", _txt(obj["m3_yoy"], "{:.1f}%", 100)),
+        # E-06 (FND-0492): 2 decimals on the components AND the sum, so the printed IPC + M3 add up to the printed objective (1 decimal did not)
+        ("IPC medio EU+ES", _txt(obj["ipc_yoy"], "{:.2f}%", 100)),
+        ("M3 Eurozona YoY", _txt(obj["m3_yoy"], "{:.2f}%", 100)),
         ("Objetivo IPC+M3",
          NA_TEXT if _is_na(obj["objetivo_anual"]) else
-         f"{obj['objetivo_anual']*100:.1f}% anual / {obj['objetivo_mensual']*100:.2f}% mensual"),
+         f"{obj['objetivo_anual']*100:.2f}% anual / {obj['objetivo_mensual']*100:.2f}% mensual (suma antes de redondear: puede diferir 0.01 de los componentes)"),
         (f"Aspiracion IPC+M3+{PORTFOLIO_TARGET_SPREAD*100:.0f}pp (se informa, no restringe)",
-         _txt(obj["aspiracion_anual"], "{:.1f}% anual", 100)),
+         _txt(obj["aspiracion_anual"], "{:.2f}% anual", 100)),
         # Package L: banda neta atendible, decision del propietario 2026-11-23; junto a IPC+M3, no lo sustituye
         ("Banda neta atendible (decision del propietario)",
          f"{net_band_text()} anual neto, con tope de drawdown {_shared_config.PORTFOLIO_NET_BAND_DD_CAP*100:.0f}% (se informa, no restringe)"),
@@ -296,7 +341,10 @@ def _build_cartera(ws, conn, scenario_id):
                "SRRI KIID", _lab("srri_nav", "since_inception", 0),
                # v24 short-horizon overlay (d1 metrics) ----------------
                _lab("short_max_drawdown", "rolling_6m", 0), _lab("short_vol_adj", "rolling_3m", 0),
-               _lab("short_liquidity_flag", "rolling_6m", 0)]
+               _lab("short_liquidity_flag", "rolling_6m", 0),
+               # G2 (FND-0492): the fees, each brought to a ratio in ONE place (shared/fee_scales.py); NAV returns are already net of the OCF
+               _rep("ocf"), _rep("entrada_db"), _rep("salida")]
+    _FEE_COLS = (32, 33, 34)
     # FND-0456 (report only, owner ruling 2026-11-28): with P3_REPORT_P1_QUALITY_ENABLED ON a last column says why a held fund's P1 quality is
     # doubtful (shared/p1_quality.py). It never changes the selection; OFF = the sheet as before, column for column.
     _p1q_on = bool(P3_REPORT_P1_QUALITY_ENABLED)
@@ -305,7 +353,7 @@ def _build_cartera(ws, conn, scenario_id):
     # FND-0475 S4 (read-only, always shown): can the owner buy this class at Deutsche Bank? (shared/class_access.access_view: DB's minimum against
     # CLASS_ACCESS_MIN_CAP, the KID tie-break and the sibling rule; an accessible class of the same sub-fund is named). It never changes the selection.
     headers.append("Acceso DB")
-    _N_COLS = len(headers)                                   # 32 (33 with the FND-0456 column)
+    _N_COLS = len(headers)                                   # 35 (36 with the FND-0456 column)
     _apply_header(ws, headers, row=2)
     ws.merge_cells(f"A1:{get_column_letter(_N_COLS)}1")
 
@@ -356,7 +404,9 @@ def _build_cartera(ws, conn, scenario_id):
                -- FND-0428: nominal headline returns (r[23] YTD, r[24] 1 year, r[25] since inception nominal: only for the reconciliation gate) --
                {round_sql("ytd.value * 100", 4)}       as ret_ytd,
                {round_sql("r1y.value * 100", 4)}       as ret_1y,
-               {round_sql("rsi.value * 100", 4)}       as ret_si_nominal
+               {round_sql("rsi.value * 100", 4)}       as ret_si_nominal,
+               -- G2 (FND-0492): r[26] OCF (ratio), r[27] DB applied entry fee (PERCENT), r[28] exit fee (ratio); scales: shared/fee_scales.py
+               fm.Ongoing_Charge_Recurrent, dbt.entry_applied_pct, fm.Exit_Fee_Pct
         FROM portfolio_weights pw
         JOIN portfolio_scenarios ps ON ps.scenario_id = pw.scenario_id
         JOIN fund_master fm ON fm.ISIN = pw.isin
@@ -431,9 +481,12 @@ def _build_cartera(ws, conn, scenario_id):
                                    AND rsi.horizon = 'since_inception'
                                    AND rsi.metric_version = 'v1'
                                    AND rsi.real_flag = 0
+        LEFT JOIN LATERAL (SELECT t.entry_applied_pct FROM silver.fund_distributor_terms t
+                           WHERE t.isin = pw.isin AND t.distributor = {_ph}
+                           ORDER BY t.as_of DESC, t.last_seen_at DESC LIMIT 1) dbt ON TRUE
         WHERE pw.scenario_id = {_ph}
         ORDER BY pw.block, pw.weight DESC
-    """, (scenario_id,)).fetchall()
+    """, (_class_access.DISTRIBUTOR_DB, scenario_id)).fetchall()
     _p1q = p1_quality_notes(conn, [r[1] for r in rows]) if _p1q_on else {}      # FND-0456: {isin: note} of the doubtful ones
     _acc = _class_access.access_view(conn, [r[1] for r in rows], date.today(), _shared_config.CLASS_ACCESS_MIN_CAP,
                                      _shared_config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)    # FND-0475 S4: {isin: (kind, note)}; {} before the migrations
@@ -481,7 +534,7 @@ def _build_cartera(ws, conn, scenario_id):
         _wc(12, ctx["window_months"])
         _wc(13, ctx["history_years"])
         _wc(14, None if ctx["last_date"] is None else ctx["last_date"].strftime("%Y-%m-%d"))
-        _wc(15, "SI" if ctx["stale"] else "", AMBER_FILL if ctx["stale"] else None)
+        _wc(15, "SI" if ctx["stale"] else "NO", AMBER_FILL if ctx["stale"] else None)   # C1: a fresh NAV prints NO, never an empty cell
         if ctx["nav"] is not None:
             gate_rows.append((r[1], {"ytd": _frac(ret_ytd), "ret_1y": _frac(ret_1y), "ret_si_nominal": _frac(ret_si_nom)}, ctx["nav"]))
 
@@ -586,10 +639,17 @@ def _build_cartera(ws, conn, scenario_id):
         else:
             _wc(31, None)
 
-        # -- Col 32 (FND-0456, only with P3_REPORT_P1_QUALITY_ENABLED): why the fund's P1 quality is doubtful, amber; empty when clean
+        # -- Cols 32-34 (G2): OCF, DB applied entry fee, exit fee, as ratios (0.00%); out of range or missing = N/D
+        for _col, _val, _src in zip(_FEE_COLS, (r[26], r[27], r[28]), ("ongoing_charge_recurrent", "entry_applied_pct", "exit_fee_pct")):
+            _ratio = _fee_scales.to_ratio(_val, _src)
+            _wc(_col, _ratio)
+            if _ratio is not None:
+                ws.cell(row_idx, _col).number_format = "0.00%"
+
+        # -- Col 35 (FND-0456, only with P3_REPORT_P1_QUALITY_ENABLED): why the fund's P1 quality is doubtful, amber; empty when clean
         if _p1q_on:
             _note = _p1q.get(r[1])
-            _wc(32, _note or "", AMBER_FILL if _note else None)
+            _wc(_FEE_COLS[-1] + 1, _note or "", AMBER_FILL if _note else None)
 
         # -- Last column (FND-0475 S4): access at DB; red = cannot be bought, amber = unknown, green = accessible
         _kind, _anote = _acc.get(r[1], ("na", "N/D"))
@@ -647,6 +707,28 @@ def _reconcile_or_raise(gate_rows):
                            + "; ".join(m.text() for m in bad[:10]))
 
 
+# 2_Regimen macro columns: (macro_df column, header) -- the as-of footer and the '*' marks read the RAW (not forward-filled) frame
+REGIMEN_SHEET_COLUMNS = (("ipc_yoy_avg", "IPC avg"), ("cli_eu", "CLI DE"), ("rate_deposit", "Tipo dep"), ("oil_yoy", "Petroleo"),
+                         ("m3_yoy", "M3"), ("rate_us", "Tipo US"), ("rate_jp", "Tipo JP"), ("rate_cn", "Tipo CN"),
+                         ("copper_yoy", "Cobre"), ("d_rate_3m", "D.Rate 3m"))
+
+
+def _is_imputed(raw, dt, col) -> bool:
+    """E-04: True when the raw macro frame has no value of `col` at `dt` (the printed value is carried forward)."""
+    if raw is None or col not in getattr(raw, "columns", ()) or dt not in raw.index:
+        return False
+    return _is_na(raw.at[dt, col])
+
+
+def macro_as_of(raw, columns) -> list:
+    """[(header, 'YYYY-MM' of the last published value or N/D)] per column of the raw macro frame. Pure."""
+    out = []
+    for col, label in columns:
+        last = raw[col].last_valid_index() if raw is not None and col in raw.columns else None
+        out.append((label, NA_TEXT if last is None else f"{pd.Timestamp(last):%Y-%m}"))
+    return out
+
+
 def _build_regimen(ws, clf):
     """Hoja 2 — Clasificacion macro actual e historica."""
     ws.sheet_view.showGridLines = False
@@ -678,13 +760,14 @@ def _build_regimen(ws, clf):
         ws.cell(ws.max_row + 2, 1,
                 "CLASIFICACION MENSUAL (ultimos 120 meses)").font = _font(bold=True, size=11)
         headers2 = ["Fecha", "Regimen", "Defensiva", "Equilibrada", "Dinamica",
-                    "IPC avg %", "CLI EU", "Tipo dep %", "Petroleo YoY %",
+                    "IPC avg %", "CLI DE (proxy EU)", "Tipo dep %", "Petroleo YoY %",
                     "M3 YoY %", "Tipo US %", "Tipo JP %", "Tipo CN %",
                     "Cobre YoY %", "D.Rate 3m"]
         _apply_header(ws, headers2, row=ws.max_row + 1)
 
         import numpy as _np
-        macro_extra = clf._macro.ffill() if hasattr(clf, '_macro') else None
+        macro_raw = clf._macro if hasattr(clf, '_macro') else None
+        macro_extra = macro_raw.ffill() if macro_raw is not None else None
 
         def _v(row, col, mult=1, fmt=".1f"):
             """Obtiene valor de macro_df formateado, N/D si no disponible."""
@@ -713,7 +796,10 @@ def _build_regimen(ws, clf):
                     return "N/D"
                 try:
                     fv = float(v)
-                    return "N/D" if _np.isnan(fv) else format(fv * mult, fmt)
+                    if _np.isnan(fv):
+                        return "N/D"
+                    # E-04 (FND-0492): a value carried forward from an earlier month (the source has not published this one) is marked '*'
+                    return format(fv * mult, fmt) + ("*" if _is_imputed(macro_raw, dt, col) else "")
                 except Exception:
                     return "N/D"
 
@@ -759,9 +845,14 @@ def _build_regimen(ws, clf):
             "(*) Tipo JP: serie IRSTCI01JPM156N (BoJ overnight). "
             "Tipo CN: INTDSRCNM193N (deposito), no refleja el LPR real "
             "(3.10% oct-2024, 3.00% may-2025). "
-            "Datos con forward-fill cuando la fuente no tiene actualizacion mensual."
+            "Un valor con '*' se arrastra (forward-fill) del ultimo mes publicado: la fuente no tiene dato de ese mes."
             ).font = _font(size=8, color="888780")
     ws.merge_cells(f"A{note_row}:{get_column_letter(15)}{note_row}")
+    # E-04 (FND-0492): the as-of date of every column, so a carried-forward tail is visible without reading every '*'
+    if hasattr(clf, "_macro"):
+        ws.cell(note_row + 1, 1, "Ultimo mes publicado por columna: " + "; ".join(
+            f"{label} {asof}" for label, asof in macro_as_of(clf._macro, REGIMEN_SHEET_COLUMNS))).font = _font(size=8, color="888780")
+        ws.merge_cells(f"A{note_row + 1}:{get_column_letter(15)}{note_row + 1}")
 
     _autofit(ws)
 
@@ -770,13 +861,15 @@ def _build_regimen(ws, clf):
 # 3_Backtesting (FND-0469): the POINT-IN-TIME backtest. Figures and gates: proyecto3/src/backtest_report.py (pure).
 # ------------------------------------------------------------------------------------------------------------------
 _BT_HEADERS = ["Regimen (al inicio de la ventana)", "Ventanas 12m", "Sin solape", "Cartera 12m", "Pool sin costes", "Pool con costes",
-               "Exceso vs pool", "Hit vs pool", "Cobertura NAV", "N obj. realizado", "IPC+M3 realizado", "Exceso", "Hit",
-               "IPC+M3 conocido en t", "Exceso", "Hit"]
-_PCT, _SIGNED_PP, _SHARE = "0.0%", '+0.0"pp";-0.0"pp"', "0%"
-# (summary key, number format, factor) per column after the regime label; None format = plain count
+               "Exceso vs pool (pp)", "Hit vs pool", "Cobertura NAV", "N obj. realizado", "IPC+M3 realizado", "Exceso vs realizado (pp)", "Hit realizado",
+               "IPC+M3 conocido en t", "Exceso vs conocido (pp)", "Hit conocido"]
+# E-08 (FND-0492): ONE unit in the sheet -- every return, excess and share is stored as a FRACTION (the excess columns were stored x100 in
+# pp next to fractions: 0.0204 beside 1.28). The excess shows as a signed percentage under a '(pp)' header.
+_PCT, _SIGNED_PP, _SHARE = "0.0%", "+0.0%;-0.0%", "0%"
+# (summary key, number format, factor) per column after the regime label; None format = plain count; the factor is 1 everywhere (one unit)
 _BT_COLUMNS = [("n", None, 1), ("n_nonoverlap", None, 1), ("ret", _PCT, 1), ("pool_free", _PCT, 1), ("pool_costed", _PCT, 1),
-               ("excess_pool", _SIGNED_PP, 100), ("hit_pool", _SHARE, 1), ("coverage", _SHARE, 1), ("n_realised", None, 1), ("real_target", _PCT, 1),
-               ("real_excess", _SIGNED_PP, 100), ("real_hit", _SHARE, 1), ("known_target", _PCT, 1), ("known_excess", _SIGNED_PP, 100), ("known_hit", _SHARE, 1)]
+               ("excess_pool", _SIGNED_PP, 1), ("hit_pool", _SHARE, 1), ("coverage", _SHARE, 1), ("n_realised", None, 1), ("real_target", _PCT, 1),
+               ("real_excess", _SIGNED_PP, 1), ("real_hit", _SHARE, 1), ("known_target", _PCT, 1), ("known_excess", _SIGNED_PP, 1), ("known_hit", _SHARE, 1)]
 
 
 def _scenario_weights(conn, scenario_id) -> dict:
@@ -822,6 +915,9 @@ def _backtest_notes(survivors: dict) -> list:
         "- El regimen de una ventana es el de su inicio; los 12 meses pueden cruzar otros. 2_Regimen usa etiquetas sin retraso y puede diferir.",
         "- Un fondo que desaparece dentro de una ventana deja su peso en liquidez (esa caida no se registra).",
         "- Muestra efectiva: estimacion de Bartlett sobre ventanas solapadas; no tiene por que coincidir con 'Sin solape'.",
+        "- 'Sin solape' cuenta las ventanas que se pueden elegir sin que compartan ningun mes (desde la primera, inicios separados 12 meses o mas; "
+        "en un regimen con meses salteados no es 'Ventanas 12m' / 12). Las medias de la tabla usan TODAS las ventanas, solapadas: no son independientes.",
+        "- Unidades: todas las cifras son fracciones mostradas como %; las columnas '(pp)' son diferencias de rentabilidad en puntos porcentuales.",
     ]
 
 
@@ -976,12 +1072,42 @@ def _build_rotacion(ws, conn, scenario_id):
 # ============================================================
 
 
+MACRO_SHEET_MONTHS = 36
+NO_DATA_TEXT = "SIN DATO"
+
+
+def macro_calendar(df: pd.DataFrame, months: int = MACRO_SHEET_MONTHS) -> pd.DataFrame:
+    """E-03 (FND-0492): one row per CALENDAR month between the first and the last value (a month the source did not publish is a row
+    with no value), and MM3 / MM6 that need all their months: an average never spans a gap (the old rolling over rows averaged across
+    it and printed the gap month as if it did not exist). The averages are taken before the cut, so the first rows shown have theirs.
+    `df` has columns date, plot; returns date, plot, mm3, mm6 (the last `months` calendar months)."""
+    s = df.dropna(subset=["plot"]).assign(m=lambda d: d["date"].dt.to_period("M")).groupby("m")["plot"].last()
+    if s.empty:
+        return pd.DataFrame(columns=["date", "plot", "mm3", "mm6"])
+    s = s.reindex(pd.period_range(s.index.min(), s.index.max(), freq="M")).astype(float)
+    out = pd.DataFrame({"date": s.index.to_timestamp(), "plot": s.values,
+                        "mm3": s.rolling(3).mean().values, "mm6": s.rolling(6).mean().values})
+    return out.tail(months).reset_index(drop=True)
+
+
+def trend_state(val, mm3, mm6) -> str:
+    """E-05 (FND-0492): SUB / BAJ / PLANO (equal averages at the 2 decimals shown were printed as BAJ), SIN DATO on a gap month,
+    N/D while an average is not computable."""
+    if val is None:
+        return NO_DATA_TEXT
+    if mm3 is None or mm6 is None:
+        return NA_TEXT
+    if abs(mm3 - mm6) < 0.005:
+        return "PLANO"
+    return "SUB" if mm3 > mm6 else "BAJ"
+
+
 def _build_macro_indicadores(ws, conn):
     """Hoja 4 — Indicadores macro: ultimos 36 meses con MM3 y MM6."""
     ws.sheet_view.showGridLines = False
 
     ws.merge_cells(f"A1:{get_column_letter(12)}1")
-    ws["A1"] = "INDICADORES MACRO -- Evolucion 120 meses con medias moviles MM3 y MM6"
+    ws["A1"] = "INDICADORES MACRO -- Evolucion 36 meses con medias moviles MM3 y MM6 (meses sin dato: SIN DATO)"
     ws["A1"].font = TITLE_FONT
     ws["A1"].fill = TITLE_FILL
     ws["A1"].alignment = _center()
@@ -999,7 +1125,7 @@ def _build_macro_indicadores(ws, conn):
         ("rate_policy",  "JP",     "Tipo BoJ",           "%",      False, 1),
         ("oil_wti",      "GLOBAL", "Petroleo WTI",       "YoY %",  True,  1),
         ("copper",       "GLOBAL", "Cobre",              "YoY %",  True,  1),
-        ("cli",          "EU",     "CLI Europa (Alem.)", "Indice", False, 1),
+        ("cli",          "EU",     "CLI Alemania (proxy zona euro)", "Indice", False, 1),
         ("cli",          "US",     "CLI EEUU",           "Indice", False, 1),
         ("unemployment", "US",     "Desempleo EEUU",     "%",      False, 1),
     ]
@@ -1030,11 +1156,7 @@ def _build_macro_indicadores(ws, conn):
         else:
             df["plot"] = df["value"] * mult
 
-        df = df.dropna(subset=["plot"])
-        # MM3 / MM6 over the history BEFORE the 36-month cut, so the first rows shown have their average (they were blank)
-        df["mm3"] = df["plot"].rolling(3).mean()
-        df["mm6"] = df["plot"].rolling(6).mean()
-        df = df.tail(36)
+        df = macro_calendar(df)
         if df.empty:
             continue
 
@@ -1048,23 +1170,18 @@ def _build_macro_indicadores(ws, conn):
             ws.cell(r_title+1, c, h).font = _font(bold=True, size=9)
             ws.cell(r_title+1, c).fill = _fill("457B9D")
 
-        # Datos (ultimos 24 meses)
-        recent = df.tail(120)
+        # Datos: los ultimos MACRO_SHEET_MONTHS meses de calendario (macro_calendar)
+        recent = df
         for _, drow in recent.iterrows():
             r_idx = ws.max_row + 1 if ws.max_row >= r_title+1 else r_title+2
             r_idx = ws.max_row + 1
 
-            val  = round(float(drow["plot"]), 2)
-            mm3  = round(float(drow["mm3"]), 2) if not _np.isnan(drow["mm3"]) else None
-            mm6  = round(float(drow["mm6"]), 2) if not _np.isnan(drow["mm6"]) else None
+            val  = None if _is_na(drow["plot"]) else round(float(drow["plot"]), 2)     # E-03: a gap month stays blank (chart data)
+            mm3  = None if _is_na(drow["mm3"]) else round(float(drow["mm3"]), 2)
+            mm6  = None if _is_na(drow["mm6"]) else round(float(drow["mm6"]), 2)
 
-            # Semaforo tendencia
-            if mm3 is not None and mm6 is not None:
-                tendencia = "SUB" if mm3 > mm6 else "BAJ"
-                trend_fill = _fill("D4EDDA") if mm3 > mm6 else _fill("F8D7DA")
-            else:
-                tendencia = "N/D"
-                trend_fill = None
+            tendencia = trend_state(val, mm3, mm6)
+            trend_fill = {"SUB": _fill("D4EDDA"), "BAJ": _fill("F8D7DA"), "PLANO": _fill("E2E3E5")}.get(tendencia)
 
             ws.cell(r_idx, 1, drow["date"].strftime("%Y-%m")).font = _font(size=9)
             ws.cell(r_idx, 2, val).font = _font(size=9)

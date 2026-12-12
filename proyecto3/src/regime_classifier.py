@@ -767,7 +767,7 @@ class RegimeClassifier:
             f"",
             f"Indicadores de ciclo:",
             f"  IPC medio EU+ES: {r.ipc_yoy_avg*100:.1f}%" if r.ipc_yoy_avg else "  IPC: N/D",
-            f"  CLI Eurozona:    {r.cli_eu:.1f}" if r.cli_eu else "  CLI: N/D",
+            f"  CLI Alemania (proxy zona euro): {r.cli_eu:.1f}" if r.cli_eu else "  CLI: N/D",
             f"  Tipo deposito:   {r.rate_deposit:.2f}%" if r.rate_deposit else "  Tipo: N/D",
             f"  Petroleo YoY:    {r.oil_yoy*100:+.1f}%" if r.oil_yoy else "  Petroleo: N/D",
             f"",

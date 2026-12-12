@@ -49,6 +49,8 @@ def _portada(monkeypatch):
     clf = SimpleNamespace(classify_current=lambda: reg, semaforo=lambda: SimpleNamespace(color="VERDE", signals=[]))
     monkeypatch.setattr(mr, "_scenario_exposure", lambda conn, sid: None)
     monkeypatch.setattr(mr._lifecycle, "declared_cash", lambda conn, sid: 0.0)
+    monkeypatch.setattr(mr, "_mmf_weight", lambda conn, sid: None)                    # FND-0492 E-07 / A4 lines read the DB
+    monkeypatch.setattr(mr, "_srri_kpi", lambda conn, sid: mr.srri_kpi_from_rows([]))
     monkeypatch.setattr(mr, "_get_objetivo_ipc_m3", lambda conn, clf=None: {
         "date": pd.Timestamp("2026-09-30"), "ipc_yoy": 0.03, "m3_yoy": 0.035, "objetivo_anual": 0.065, "objetivo_mensual": 0.0053,
         "aspiracion_anual": 0.085, "aspiracion_mensual": 0.0068})
@@ -59,7 +61,7 @@ def _portada(monkeypatch):
 
 def test_cover_shows_the_band_next_to_ipc_m3(monkeypatch):
     rows = _portada(monkeypatch)
-    assert "Objetivo IPC+M3" in rows and rows["Objetivo IPC+M3"].startswith("6.5%")      # added, not replaced
+    assert "Objetivo IPC+M3" in rows and rows["Objetivo IPC+M3"].startswith("6.50%")      # added, not replaced
     band = [v for k, v in rows.items() if k.startswith("Banda neta")]
     assert len(band) == 1
     assert "3.2%-4.0%" in band[0] and "15%" in band[0]                                 # the drawdown cap travels with it

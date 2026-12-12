@@ -58,7 +58,11 @@ REPORT_ONLY_LABELS = {
     "ventana_1a": MetricLabel("", "", 0, "Ventana 1A (meses)", "Plazo real, en meses, de la ventana de la columna «Rent. 1A» (los VL mensuales son el último de cada mes)."),
     "historia": MetricLabel("", "", 0, "Historia (años)", "Años entre el primer y el último VL mensual del fondo."),
     "fecha_vl": MetricLabel("", "", 0, "Fecha último VL", "Fecha del último VL del fondo: todas las rentabilidades de la fila son a esa fecha."),
-    "vl_obsoleto": MetricLabel("", "", 0, "VL obsoleto", "SI si el último VL es anterior al límite de antigüedad de P3 (`P3_FUND_NAV_MAX_AGE_DAYS`)."),
+    "vl_obsoleto": MetricLabel("", "", 0, "VL obsoleto", "SI si el último VL es anterior al límite de antigüedad de P3 (`P3_FUND_NAV_MAX_AGE_DAYS`); NO si no lo es."),
+    # FND-0492 G2: fees as ratios (shared/fee_scales.py); a value outside 0-10 % or missing is N/D
+    "ocf": MetricLabel("", "", 0, "Gastos corrientes (OCF) %", "Gasto corriente anual del KID. Ya está descontado en el VL: no se resta otra vez de las rentabilidades."),
+    "entrada_db": MetricLabel("", "", 0, "Comisión entrada DB %", "Comisión de suscripción que aplica Deutsche Bank según su ficha mensual (una vez, a la compra)."),
+    "salida": MetricLabel("", "", 0, "Comisión salida %", "Comisión de reembolso aplicada que declara el KID (una vez, a la venta)."),
 }
 
 
