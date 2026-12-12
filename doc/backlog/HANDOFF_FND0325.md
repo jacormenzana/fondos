@@ -1,4 +1,4 @@
-# Handoff: FND-0325, package `Asset_Currency` (EFFECTIVE), state of 2026-12-12 (S1-S7 done, three switches OFF; flip waits on the owner's budget reading)
+# Handoff: FND-0325, package `Asset_Currency` (EFFECTIVE), state of 2026-12-12 evening (S1-S7 done; joint flip APPROVED, owner-run runbook ready)
 
 Rewrite this page in place, never amend it. It is the package's decision record and the next session's start. Approved plan (owner 2026-12-08, "Approve as written"):
 S1 FND-0483 `asset_currency_source` · S2 class-tail fix + retraction · S3 sealed NAV/FX ground truth · S4 factsheet M2 fallback · S5 hermetic end-to-end test · S6 replay,
@@ -128,8 +128,11 @@ signature on ONE class is too noisy to name a currency (equity: +/- 0.5 over 60 
   LU0672672143 JPM US Select 3.5, LU0996179429 Amundi S&P 500 1.0, LU2092974778 CT Global Tech 1.0). MCY (not budgeted) 17.0 / 13.5 / 12.5 %.
 
 ## 3. Owner actions
-No flip asked yet. Precondition (1), the hedge-token defect, is DONE (S7, OFF). Still open: (2) the owner's reading of the FX budget on the S2 + S4 + S7 numbers
-above (PRODUCTION 33.5 %, both 12-08 DRAFTs 39.0 %, budget 30 %). The flip is ONE change of three switches, `HEDGING_CLASS_TOKEN_ENABLED` +
+**Decision 3 RULED 2026-12-12 (log 3731):** the 30.0 % non-EUR cap stays a HARD promotion gate, no relaxation; hidden FX risk is resolved before any promotion.
+**Joint flip S2 + S4 + S7 APPROVED** (FND-0438 freeze exception log 3735). Runbook: `out/audit/fnd0325_flip/RUNBOOK.md` (`apply_flip.py`: 18 replacements in 8
+files, dry run checked; patched tests pass with the switches ON; in-memory ON run of the P1 suite + `tests/`: only the four "ships OFF" assertions failed).
+P2: `7674d73` makes the three switches fx-family bundle flags; the runbook forces `--metrics fx` because P2 aborts without new NAV. Side ticket: FND-0491
+(ES_UNHEDGED compensation-scheme false positive, DEFERRED to 2027-06-01). The flip is ONE change of three switches, `HEDGING_CLASS_TOKEN_ENABLED` +
 `ASSET_CURRENCY_CLASS_TAIL_ENABLED` + `ASSET_CURRENCY_FACTSHEET_ENABLED` (S2 alone raises the unknown share to 59 %; S4 without S7 counts the 25 hedged classes as
 exposed), then a P1 pass and a DRAFT (owner-run) and an FND-0438 freeze-exception line (it changes `fx_exposure`, a construction constraint, inside R6).
 

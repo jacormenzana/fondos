@@ -1,4 +1,4 @@
-# Handoff: fund-system reliability, consolidated state of 2026-12-12 evening (B5 session 2 and FND-0325 S7 closed)
+# Handoff: fund-system reliability, consolidated state of 2026-12-12 evening (FND-0325 S7 closed; decision 3 ruled; joint flip prepared for the owner)
 
 Rewrite this page in place, never amend it. **This page is the single synchronization point** for three workstreams: FND-0489 D1 (Sharpe risk-free),
 FND-0325 (`Asset_Currency`), and the share-class access analysis (FND-0475). `doc/backlog/HANDOFF_FND0325.md` stays the FND-0325 measurement record
@@ -20,7 +20,8 @@ superseded by section 8 here.
 | **FND-0489** D1 Sharpe rf (IN_PROGRESS) | code `73397ea`; flip `2d492b4`; recompute + DRAFT `cartera_shock_energetico_202612_b20261208171806`; diff on FND-0489 log 3714, `AUDIT_B5_INTEGRITY_SWEEP.md` (`4f4da1d`); first affected scenario on FND-0438 log 3715 | nothing now | D2 (capture sign) and D3 (momentum basis) after R6, ruled; the ticket stays IN_PROGRESS until then |
 | **FND-0471** B5 audit (IN_PROGRESS) | session 1 (`24249c1`): D1-D3 found; **session 2 DONE** (`4a51878` + `1b1064c`, log 3722): controls 1-4 **PASS 4/4**, every matrix cell has a verdict (`AUDIT_B5_INTEGRITY_SWEEP.md`); full receipt PASS 9,515 / 0 at `1b1064c` | nothing now; F10 (`regime_returns` flat 4 % rf, swallowed exceptions, no selection effect) stays on this ticket | D2, D3 after R6 |
 | **FND-0490** manager-cap double count + no ISIN tie-break (**DEFERRED** to 2027-06-01 / R6 verdict) | found by B5 control 3: `build()` counts a manager twice across sub-portfolios (1 of 30 picks: Equilibrada LU0826453069 vs IE00BDZS0987); one score tie (Dinamica 1.0129) resolved by input order | frozen: FND-0438 freeze intact, zero exceptions | post-R6 gates (section 3 item 9) |
-| **FND-0325** `Asset_Currency` (IN_PROGRESS, HIGH) | S1 `32f1139` (DDL applied), S2 `4f8503c`, S3 `17c537b`/`50f7db5`, S4 `3cd647f`, S5 `c08c1bb`, S6 `067072e`, **S7 `6813e65`** (class hedge token, OFF; 109 classes, the 25 fixed); three switches OFF; no live write. Numbers: `HANDOFF_FND0325.md` section 2, S7 | the flip of the three switches together (section 5 row 3) | owner: FX budget reading (decision 3) on PRODUCTION 33.5 % / DRAFTs 39.0 %, then the flip order |
+| **FND-0325** `Asset_Currency` (IN_PROGRESS, HIGH) | S1 `32f1139` (DDL applied), S2 `4f8503c`, S3 `17c537b`/`50f7db5`, S4 `3cd647f`, S5 `c08c1bb`, S6 `067072e`, **S7 `6813e65`** (class hedge token, OFF; 109 classes, the 25 fixed); three switches OFF; no live write. Numbers: `HANDOFF_FND0325.md` section 2, S7 | flip APPROVED (decision 3, FND-0325 log 3731); script ready: `out/audit/fnd0325_flip/RUNBOOK.md` (`apply_flip.py`, dry run checked: 18 replacements, 8 files); P2 fx family staled by the same switches (`7674d73`) | the owner runs the runbook (flip commit, receipt, P1, P2 fx, DRAFT, FX gate check) |
+| **FND-0491** ES_UNHEDGED matches the investor compensation scheme sentence (DEFERRED, LOW) | opened 12-12 from S7 (13 funds, no exposure effect; 3 fixed by S7), link RELATED CONFIRMED to FND-0325 (893) | frozen | post-R6: 2027-06-01 / R6 verdict |
 | **FND-0486** Development_Status EM (OPEN, LOW) | scope widened 12-07 (about 16 real defects among 27 Geography M1 divergences) | not started | FND-0325's closure-gate counts (done in S6) and the owner's order |
 | **Class access** (FND-0475 CLOSED) | in-memory build OFF vs ON (log 3716): OFF = the 12-08 DRAFT 30/30; ON = 30 buyable funds, no cash, 13 change (Defensiva 6, Equilibrada 3, Dinamica 3, one Dinamica fund moves to Equilibrada). Owner chose Option A (log 3717) | nothing | the R6 verdict AND a full PIT ON-vs-OFF backtest comparison; then the owner's order |
 
@@ -30,12 +31,12 @@ superseded by section 8 here.
 | `SHARPE_RF_PERIOD_MEAN_ENABLED` | **ON** (`2d492b4`) | done. Rollback = False AND another full recompute | FND-0489 |
 | `P3_CLASS_ACCESS_ENABLED` | OFF | R6 verdict + full PIT ON-vs-OFF re-baseline, then the owner's order (Option A, FND-0475 log 3717). Do not propose it before then | owner |
 | `CLASS_ACCESS_RESTRICTION_FILTER_ENABLED` | OFF | not planned (KID restriction recorded, never filtered) | - |
-| `ASSET_CURRENCY_FACTSHEET_ENABLED` (S4) | OFF | S7 done (`6813e65`); waits on the owner's FX budget reading (S2 + S4 + S7: PRODUCTION 33.5 %, both 12-08 DRAFTs 39.0 %, budget 30 %) | FND-0325 |
-| `ASSET_CURRENCY_CLASS_TAIL_ENABLED` (S2) | OFF | in the same flip as S4 (alone it raises the unknown share to 59 %) | FND-0325 |
-| `HEDGING_CLASS_TOKEN_ENABLED` (S7) | OFF | in the same flip as S4 (S4 without it counts the 25 EUR-hedged classes as exposed) | FND-0325 |
+| `ASSET_CURRENCY_FACTSHEET_ENABLED` (S4) | OFF, **flip approved 12-12** | the owner's run of `out/audit/fnd0325_flip/RUNBOOK.md` (S2 + S4 + S7 together) | FND-0325 |
+| `ASSET_CURRENCY_CLASS_TAIL_ENABLED` (S2) | OFF, **flip approved 12-12** | same runbook (alone it raises the unknown share to 59 %) | FND-0325 |
+| `HEDGING_CLASS_TOKEN_ENABLED` (S7) | OFF, **flip approved 12-12** | same runbook (S4 without it counts the 25 EUR-hedged classes as exposed) | FND-0325 |
 | `P3_FEE_AWARE_CLASS_ENABLED` | OFF | not planned; relevant to the class-access question (it picks among classes of a family by fees) | FND-0436 |
 | `P3_DATA_HOLD_ENABLED` | ON; one hold: IE00008TZ2E8 (credit, FND-0402) until 2027-03-05 | - | FND-0402 |
-| `FX_EXPOSURE_CONSTRAINT_ENABLED` | ON (budget `MAX_NON_EUR_UNHEDGED_WEIGHT` 0.30) | - | - |
+| `FX_EXPOSURE_CONSTRAINT_ENABLED` | ON (budget `MAX_NON_EUR_UNHEDGED_WEIGHT` 0.30; HARD promotion gate, no relaxation: decision 3) | - | - |
 | `MACRO_LEGS_*` | OFF permanently (FND-0479 REJECTED) | never without a new pre-registration | - |
 | `PROMOTION_AUDIT_IDENTITY_GATE_ENABLED` | OFF (shadow) | - | - |
 
@@ -63,13 +64,18 @@ superseded by section 8 here.
    FND-0489, FND-0470, mapping shared assumptions: FND-0470 zero-imputation score ties vs the FND-0490 ISIN tie-break, FND-0489 parity boundaries.
    (c) End-to-end portfolio invariant tests: zero duplicate underlying funds across ISINs, the real manager concentration limit. (b) and (c) are `manual`
    close conditions 255-257 on FND-0490 / FND-0444.
+10. **FND-0325 flip -> P2 fx family (found 12-12):** P2's cache key never reads `fund_master` and P2 aborts when no NAV is new, so a P1 change of `Asset_Currency` /
+    `Hedging_Policy` leaves `fx_contribution_ann` (the scorer's x0.80 fx rule, the P3 `fx_view_canary` gate) on the old attributes. `7674d73` makes the three switches
+    P2 bundle flags of the fx family; the runbook still forces the fx recompute (`P2_calculateIndicators.bat --force --metrics fx`) because of the no-new-NAV abort.
+11. **R6 freeze exception (FND-0438 log 3735, 12-12):** the joint activation S2 + S4 + S7 is approved as a classification / FX metadata fix; the first scenario built
+    under it is to be named on FND-0438 after the owner's DRAFT (runbook step 9).
 
 ## 4. Owner decisions (decided 2026-12-08 evening; FND-0325 and FND-0438 logs)
 | # | Decision | Ruling |
 |---|---|---|
 | 1 | Next FND-0325 step | **S7 APPROVED**, before FND-0486 (hard precondition of the switch flip) |
 | 2 | Session order | **B5 session 2 first**, then S7 (independent) |
-| 3 | Reading of the FX budget (cap 30 %) | **OPEN, numbers ready (S7 replay 12-12):** S2 + S4 + S7 = PRODUCTION 33.5 % (USD 28.0, GBP 5.5), both 12-08 DRAFTs 39.0 % USD; per-fund list in `HANDOFF_FND0325.md` section 2, S7 |
+| 3 | FX budget (cap 30 %) | **RULED 12-12 (FND-0325 log 3731):** the 30.0 % cap stays a HARD promotion gate, no relaxation; hidden FX risk (S2 + S4 + S7: PRODUCTION 33.5 %, 12-08 DRAFTs 39.0 % USD) is resolved before any promotion. Joint flip S2 + S4 + S7 approved; FND-0438 freeze exception log 3735 |
 | 4 | Promotion of the 12-08 DRAFT | **NOT promoted** for new Defensiva capital (6 of 10 Defensiva funds not buyable at DB) |
 | 5 | D5 stop / redesign criteria | **define and commit by 2026-12-31**, strictly before any R6 result is read. Still open: D6 dead-fund source (FND-0436) |
 | 6 | Sleep test; FND-0488 (plug in disk D:, run 'Fondos PG offbox copy' and 'Fondos PG backup (rotating)' once; last off-box copy 11-28) | **owner to do** (one-off, manual) |
@@ -82,7 +88,7 @@ class-access filter OFF until R6 + PIT re-baseline (12-08); D2 and D3 after R6 (
 |---|---|---|
 | 1 | ~~B5 session 2~~ **DONE 12-12** (`4a51878`, `1b1064c`): 4/4 controls PASS; defect FND-0490 deferred post-R6 (section 3 item 9) | done |
 | 2 | ~~FND-0325 S7~~ **DONE 12-12** (`6813e65`, switch OFF): 109 class-token moves, the 25 fixed; replay on PRODUCTION and both 12-08 DRAFTs | owner reads the budget (decision 3) |
-| 3 | FND-0325 flip of the three switches together (S2 + S4 + S7, owner's order after decision 3), P1 pass and DRAFT (owner-run), FND-0438 freeze-exception line | DRAFT diff recorded |
+| 3 | **FND-0325 flip, APPROVED 12-12, owner-run:** `out/audit/fnd0325_flip/RUNBOOK.md` (flip commit, receipt, P1, P2 fx, DRAFT, FX gate <= 30.0 %); freeze-exception line done (log 3735) | new DRAFT within 30 %, its id on FND-0438, DRAFT diff recorded |
 | 4 | FND-0486, then B6, B7 (plan calendar) | see the plan |
 | post-R6 | FND-0490 + FND-0444 batch behind its audit and invariant-test gates (section 3 item 9); D2, D3 (FND-0489); class-access PIT ON-vs-OFF re-baseline and the flip decision; the four FND-0456/0458/0459 follow-ups and tickets linked to FND-0438; delete legacy `Backtester.run()` | - |
 
@@ -108,7 +114,7 @@ class-access filter OFF until R6 + PIT re-baseline (12-08); D2 and D3 after R6 (
 ## 6. State (verify before relying on it)
 | Item | State |
 |---|---|
-| Git | code baseline (frozen for R6) `1b1064c` (full receipt PASS 9,515 / 0); S7 `6813e65` adds an OFF switch only (P1 classifier, no selection code); receipt of the S7 package in the FND-0325 log; untracked `SKILL.md` and modified `.claude/settings.local.json` belong to other sessions: never touch |
+| Git | code baseline (frozen for R6) `1b1064c` (full receipt PASS 9,515 / 0); S7 `6813e65` + `7674d73` (P2 fx flags) add OFF switches only, no selection code; S7 receipt PASS 9,546 / 0 at `7ea1511` (FND-0325 log 3730); untracked `SKILL.md` and modified `.claude/settings.local.json` belong to other sessions: never touch |
 | PRODUCTION / DRAFTs | `cartera_shock_energetico_202611_b20261115113822` / D1 DRAFT `..._202612_b20261208171806` (not promoted; 11 of 30 not buyable at DB); newest DRAFT `..._202612_b20261208225059` (22:51, section 0) |
 | Stored metrics | 3,709 funds on `20261208` (P2 run 12-08 14:56-17:17, RC 0); POST audit `post_20261208_171959_p2` OK |
 | Backtest | the 12-08 report's `3_Backtesting` passed its four gates (263 months, data end 2026-11-30) |
@@ -129,7 +135,7 @@ no work logged); 12-04 telemetry `STEP_SLOW` (P2_DISCOVER 5371 s, P2_CALC 7425 s
 | 2027-03-01 | FND-0487 returns |
 | 2027-03-05 | IE00008TZ2E8 data hold lapses (FND-0402) |
 | about 2027-05 | R6 verdict releases the tickets linked to FND-0438 |
-| 2027-06-01 | FND-0490 returns (with FND-0444): transversal audit first, then code |
+| 2027-06-01 | FND-0490 returns (with FND-0444): transversal audit first, then code; FND-0491 returns |
 | 2027-05-31 | FND-0421, 0418, 0424 |
 
 Facts not to re-derive: portfolio vs costed eligible pool, 84-month floor, 25 bp: Sharpe 0.647 vs 0.620, max drawdown -11.34 % vs -14.51 % (log 3260); the
@@ -155,10 +161,10 @@ ultra-short, decision first.
 ```
 Read doc/backlog/HANDOFF_FUND_RELIABILITY.md (the single synchronization point; doc/backlog/HANDOFF_FND0325.md is only the FND-0325 measurement record).
 Run the preflight first, leave SKILL.md and .claude/settings.local.json alone, start the WSL keepalive before database work.
-First tell me: whether master is published, and which of my section 4 decisions are still open.
-This session: <the owner's order after decision 3: the FND-0325 flip script (three switches together, owner runs and commits, then P1 pass + DRAFT
-owner-run + FND-0438 freeze-exception line) OR FND-0486 (section 5 row 4)>.
-Code baseline 1b1064c is frozen for R6 (FND-0438): no selection-code change; FND-0490 stays deferred (with FND-0444, section 3 item 9). D5 due 2026-12-31.
+First tell me: whether master is published, whether I ran out/audit/fnd0325_flip/RUNBOOK.md (flip commit on master, receipt, P1/P2/DRAFT logs), and the new DRAFT's FX line.
+This session: if the runbook ran, record the first scenario under the FND-0438 freeze exception and the DRAFT diff (read-only), then FND-0486 only on my order;
+if not, nothing on FND-0325.
+Code baseline 1b1064c is frozen for R6 (FND-0438): no selection-code change; FND-0490 / FND-0491 stay deferred. D5 due 2026-12-31. The 30 % FX cap is a HARD gate.
 Do not read the shadow comparison fields. No live write, switch flip, study or promotion without my order.
 Stop after that package and report. Replies in English, ultra-short, decision first.
 ```
