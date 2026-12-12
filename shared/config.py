@@ -1011,7 +1011,7 @@ HEDGING_RETRACT_MIN_KIID_CHARS: int = 2000
 # FND-0325 S7 (2026-12-12): the share class's own hedge token in its NAME ("A EURHDG ACC", "EURH AC", "EUR HD ACC", "USDH INC", "(EURHDG)": the FND-0243 token,
 # classify_utils.detect_hedged_class_currency_from_name, one currency only) sets Hedging_Policy 'Hedged' FIRST, before the KIID text. Root cause: the name
 # patterns need a word boundary before HDG/HEDGED, which "EURHDG" has not (R-5), so 88 active EUR classes with the token were stored NULL (45) or 'Unhedged'
-# (43); and the KIID text that "wins" over the name for 14 of them describes the PORTFOLIO against its base currency ("hedging approach: typically unhedged"),
+# (43); and the KIID text that "wins" over the name for 13 of them describes the PORTFOLIO against its base currency ("hedging approach: typically unhedged"),
 # a risk boilerplate ("a hedged or unhedged currency class") or the investor compensation scheme ("no está cubierta por el plan de compensación"), never
 # the class's own hedge. shared/fx_exposure counts a EUR class not stored Hedged as exposed, so the S4 factsheet fallback would count them. Ships OFF: no
 # value changes until the owner's order (it changes fx_exposure, a selection input inside the R6 window: FND-0438 freeze-exception line). Read at call time
