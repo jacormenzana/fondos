@@ -109,3 +109,61 @@ def excess_is_like_for_like(shown_excess_pct, ret_1y_nominal_pct, objective_pct,
     if shown_excess_pct is None or ret_1y_nominal_pct is None or objective_pct is None:
         return shown_excess_pct is None
     return abs(float(shown_excess_pct) - (float(ret_1y_nominal_pct) - float(objective_pct))) <= tolerance_pp
+
+
+# ---- FND-0492 N4: the closed 12-month window and its span gate ----------------------------------------------------------------------------------------
+# A second, deliberately independent definition of P2's `returns.closed_month_window(nav, 12)` (plain pandas, no P2 import; the same exception to P#11 as the
+# headline recomputation above, pinned to P2 by proyecto2/tests/calculations/test_report_reconciliation_matches_p2_fnd0428.py). A row closes its month when
+# it is dated within CLOSE_TOLERANCE_DAYS of the calendar month-end; the window runs from the close 12 months before the newest close to the newest close.
+SPAN_MONTHS = 12
+CLOSE_TOLERANCE_DAYS = 5          # the month-close tolerance of shared/period_key.PARTIAL_TAIL_DAYS, restated here on purpose (independence)
+GATE_WINDOW_SPAN = "REPORT_WINDOW_SPAN"
+
+
+class ReportWindowSpanError(RuntimeError):
+    """[GATE:REPORT_WINDOW_SPAN]: a report row's 12-month figure does not rest on exactly 12 closed months."""
+
+
+def closed_12m(nav_df: pd.DataFrame, months: int = SPAN_MONTHS, tolerance_days: int = CLOSE_TOLERANCE_DAYS) -> "dict | None":
+    """{value, base, end} of the closed-month window, or None when the fund has no close `months` before its newest close (a young fund)."""
+    if nav_df is None or nav_df.empty:
+        return None
+    df = nav_df.assign(date=pd.to_datetime(nav_df["date"])).sort_values("date")
+    month_end = df["date"].dt.normalize() + pd.offsets.MonthEnd(0)
+    closing = df[(month_end - df["date"].dt.normalize()).dt.days <= tolerance_days].assign(_me=month_end)
+    if closing.empty:
+        return None
+    closing = closing.drop_duplicates("_me", keep="last")
+    end = closing.iloc[-1]
+    target = _ordinal(end["_me"]) - months
+    base = closing[[_ordinal(t) == target for t in closing["_me"]]]
+    if base.empty:
+        return None
+    b, e = float(base["nav"].iloc[0]), float(end["nav"])
+    if not (np.isfinite(b) and np.isfinite(e)) or b <= 0:
+        return None
+    return {"value": e / b - 1.0, "base": base["_me"].iloc[0], "end": end["_me"]}
+
+
+def window_span_problems(rows, tolerance_bp: float = TOLERANCE_BP_DEFAULT) -> list:
+    """The span violations of the report rows `rows` = (isin, stored 12M fraction or None, EUR-view NAV). A fund with 12 closed months must have a stored value
+    equal (within `tolerance_bp`) to the return over exactly those 12 months; a fund without them must have none. Year-to-date is checked by `reconcile`. Pure."""
+    out = []
+    for isin, stored, nav in rows:
+        fresh = closed_12m(nav)
+        has = stored is not None and not (isinstance(stored, float) and not np.isfinite(stored))
+        if fresh is None and has:
+            out.append(f"{isin}: 12M row stored but the NAV has no 12 closed months")
+        elif fresh is not None and not has:
+            out.append(f"{isin}: no 12M row although the NAV has 12 closed months to {fresh['end']:%Y-%m}")
+        elif fresh is not None and abs(float(stored) - fresh["value"]) * 1e4 > tolerance_bp:
+            out.append(f"{isin}: 12M stored {float(stored):.6f} vs {fresh['value']:.6f} over {fresh['base']:%Y-%m}..{fresh['end']:%Y-%m} "
+                       f"({abs(float(stored) - fresh['value']) * 1e4:.1f} bp)")
+    return out
+
+
+def check_window_span(rows, tolerance_bp: float = TOLERANCE_BP_DEFAULT) -> None:
+    """Raise ReportWindowSpanError when `window_span_problems` finds any; nothing is written then."""
+    bad = window_span_problems(rows, tolerance_bp)
+    if bad:
+        raise ReportWindowSpanError(f"[GATE:{GATE_WINDOW_SPAN}] {len(bad)} fila(s) sin ventana de 12 meses cerrados exacta: " + "; ".join(bad[:10]))

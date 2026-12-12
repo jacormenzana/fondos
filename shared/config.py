@@ -933,6 +933,7 @@ HORIZONS: list[str] = [
     "rolling_2y",   # v26: añadido para cerrar el gap 1y–3y
     "rolling_1y",
     "ytd",
+    "trailing_12m_closed",   # FND-0492 A1: cumulative return between two closed month-ends 12 months apart (report only, never a selection input)
     "crisis_2008",
     "crisis_2011",
     "crisis_2020",
@@ -1129,6 +1130,23 @@ ROLLING_UNCOVERED_PRUNE_ENABLED: bool = True
 YTD_METRIC_ENABLED: bool = True      # ON with CALC_VERSION 20261116 (owner order 2026-11-16, FND-0426)
 YTD_BASE_MAX_STALENESS_BDAYS: int = 5
 
+# FND-0492 A1 (owner order 2026-12-12, S3): `rolling_1y` drops its base NAV (trailing_window: date > last - 12 months), so the report's "1A" return spans 11 monthly
+# returns, often from an intra-month last NAV. `returns.closed_month_window` is the 12-month return between two CLOSED calendar month-ends exactly 12 months apart
+# (both rows required; a fund with fewer than 12 closed months gets no row). Written as metric `return_cum`, horizon `trailing_12m_closed` (nominal and real) by the risk
+# family; a P2 bundle flag on that family. REPORT ONLY: no scorer, builder or PIT input reads it, and the data-suspect panel leaves it out (REPORT_ONLY_HORIZONS), so it
+# cannot change the selection; `trailing_window`, momentum and the PIT stay byte-identical. OFF = nothing is written (the report then shows N/D and the span gate refuses).
+CLOSED_MONTH_12M_ENABLED: bool = True
+CLOSED_MONTH_12M_HORIZON: str = "trailing_12m_closed"
+# Horizons stored for the report only: never a selection input. The data-suspect panel (shared/data_suspect.load_panel) excludes them, because the closed 12-month
+# return is the same quantity as return_ann|rolling_1y and counting it would add a quantity to a fund's deviation count.
+REPORT_ONLY_HORIZONS: tuple = (CLOSED_MONTH_12M_HORIZON,)
+# FND-0492 G1 (owner ruling 2026-12-12): the report's net-of-fees 12-month estimate (shared/fee_scales.net_estimate_12m). The one-off entry and exit fees are
+# amortised over H = 12 months. The DB custody / platform rate is not stored: None = unknown (FND-0438 D1 pending), counted as 0 and every net figure carries
+# NET_ESTIMATE_PROVISIONAL_LABEL. Setting the real annual rate (a ratio) here, once the owner logs it on FND-0438, relabels the figures with one report rerun.
+NET_ESTIMATE_FEE_AMORTISATION_MONTHS: int = 12
+NET_ESTIMATE_DB_CUSTODY_ANNUAL = None          # Optional[float], a ratio (0.002 = 0.20 % a year)
+NET_ESTIMATE_PROVISIONAL_LABEL: str = "PROVISIONAL, sin custodia DB (pendiente D1)"
+
 # ============================================================
 # Parámetros horizonte corto (P2 daily-NAV) — v24
 # ============================================================
@@ -1227,7 +1245,8 @@ P2_BUNDLE_FLAGS: tuple = ("MACRO_VIF_ITERATIVE_ENABLED", "MACRO_FACTOR_CLEAN_ENA
                           # FND-0325 (2026-12-12): P1 Asset_Currency / Hedging_Policy inputs of the fx family (currency_factor reads both). P2's cache key does not
                           # read fund_master, so without these the stored fx_contribution_ann would keep the old attributes after the owner's flip and P3's
                           # fx_view_canary would refuse. While they are OFF nothing changes; ON stales the fx family only (utils/family_versions.FLAG_FAMILIES).
-                          "ASSET_CURRENCY_CLASS_TAIL_ENABLED", "ASSET_CURRENCY_FACTSHEET_ENABLED", "HEDGING_CLASS_TOKEN_ENABLED")
+                          "ASSET_CURRENCY_CLASS_TAIL_ENABLED", "ASSET_CURRENCY_FACTSHEET_ENABLED", "HEDGING_CLASS_TOKEN_ENABLED",
+                          "CLOSED_MONTH_12M_ENABLED")   # FND-0492 A1: the report-only trailing_12m_closed horizon of the risk family
 # FND-0240: annualise a NAV window over its INTERVALS (N points span N - 1 periods) instead of its points. OFF = the stored
 # convention (years = N / 12), bit-for-bit. ON changes the stored return_ann / sharpe / sortino of the risk family and the
 # rolling timeseries: about +0.5 pp on rolling_1y, -1.2 pp on the crisis windows, +0.04 pp since inception -- and nothing in the

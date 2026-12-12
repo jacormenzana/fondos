@@ -115,7 +115,7 @@ _UNVERIFIED_BASELINE: dict[str, str] = {
     # of unresolved statement.
     "proyecto2/src/reports/rolling_dashboard.py::_load_snapshot::2486c866":
         R_FRAGMENT,
-    "proyecto3/src/monthly_report.py::_build_cartera::748266d0":
+    "proyecto3/src/monthly_report.py::_build_cartera::23dad3af":
         R_FRAGMENT,
     "scripts/audit/stat/run_statistical_audit.py::_periodic_return_variance::63f46a57":
         R_FRAGMENT,

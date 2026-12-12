@@ -174,3 +174,93 @@ def test_invariants_refuse_two_formats_in_one_backtesting_column():
     ws3.cell(7, 1, "Expansion"); ws3.cell(7, 4, 3.0).number_format = "General"
     with pytest.raises(mr.ReportInvariantError, match="varios formatos"):
         mr.check_invariants(wb, {"A": 0.5, "B": 0.5}, 0.0)
+
+
+# ---------------- S3: closed 12 months (A1), span gate (N4), net estimate (G1) ----------------
+from shared import report_reconciliation as rr   # noqa: E402
+from shared import metric_labels as ml           # noqa: E402
+from shared import config as cfg                 # noqa: E402
+
+
+def _months(first, last, g=0.005):
+    d = pd.date_range(first, last, freq="ME")
+    return pd.DataFrame({"date": d, "nav": 100.0 * (1.0 + g) ** np.arange(len(d))})
+
+
+def test_span_gate_accepts_exact_windows_and_absent_young_rows():
+    mature, young = _months("2024-01-31", "2026-11-30"), _months("2026-03-31", "2026-11-30")
+    truth = rr.closed_12m(mature)["value"]
+    assert truth == pytest.approx(1.005 ** 12 - 1.0)
+    assert rr.window_span_problems([("M", truth, mature), ("Y", None, young)]) == []
+
+
+@pytest.mark.parametrize("stored_m, stored_y, fragment", [
+    (None, None, "no 12M row"),                 # a mature fund without its row
+    ("truth", 0.05, "no 12 closed months"),     # a young fund with a row
+    ("off", None, "bp"),                        # the value does not span the exact 12 months
+])
+def test_span_gate_refuses(stored_m, stored_y, fragment):
+    mature, young = _months("2024-01-31", "2026-11-30"), _months("2026-03-31", "2026-11-30")
+    truth = rr.closed_12m(mature)["value"]
+    m = {"truth": truth, "off": truth + 0.01, None: None}[stored_m]
+    with pytest.raises(rr.ReportWindowSpanError, match=r"\[GATE:REPORT_WINDOW_SPAN\].*" + fragment):
+        rr.check_window_span([("M", m, mature), ("Y", stored_y, young)])
+
+
+def test_an_open_month_last_nav_does_not_move_the_window():
+    nav = pd.concat([_months("2024-01-31", "2026-11-30"), pd.DataFrame({"date": [pd.Timestamp("2026-12-07")], "nav": [999.0]})], ignore_index=True)
+    w = rr.closed_12m(nav)
+    assert w["end"] == pd.Timestamp("2026-11-30") and w["base"] == pd.Timestamp("2025-11-30")
+
+
+def test_net_estimate_formula_and_scales():
+    # gross 8 %, DB entry 2 (PERCENT) -> 0.02, exit 0.01 (ratio), H = 12: 0.08 - (0.02 + 0.01) = 0.05; custody unknown = 0
+    entry, exit_ = fs.to_ratio(2.0, "entry_applied_pct"), fs.to_ratio(0.01, "exit_fee_pct")
+    assert fs.net_estimate_12m(0.08, entry, exit_) == pytest.approx(0.05)
+    assert fs.net_estimate_12m(0.08, entry, exit_, custody_annual=0.002) == pytest.approx(0.048)
+    assert fs.net_estimate_12m(0.08, entry, exit_, amortisation_months=24) == pytest.approx(0.065)
+    assert fs.net_estimate_12m(None, entry, exit_) is None             # young fund: N/D even with valid fees
+    assert fs.net_estimate_12m(0.08, None, exit_) is None              # a NULL fee never enters the sum
+    assert fs.net_estimate_12m(0.08, fs.to_ratio(12.0, "entry_applied_pct"), exit_) is None   # out of range -> N/D
+
+
+def test_net_rows_reasons():
+    acc = {"OK": ("ok", ""), "NO": ("no", ""), "UNK": ("unknown", "")}
+    out = mr.net_rows([("OK", 0.5, 0.08, 1.0, 0.0), ("NO", 0.2, 0.08, 0.0, 0.0), ("UNK", 0.1, 0.08, 0.0, 0.0),
+                       ("YOUNG", 0.1, None, 0.0, 0.0)], dict(acc, YOUNG=("ok", "")))
+    assert out["OK"][0] == pytest.approx(0.07)                         # OCF never subtracted: only entry 1 % + exit 0
+    assert out["NO"] == (None, mr.NOT_BUYABLE_TEXT) and out["NO"][1] == "N/D (no contratable DB)"
+    assert out["UNK"][0] is None and "desconocido" in out["UNK"][1]
+    assert out["YOUNG"] == (None, mr.NA_TEXT)
+
+
+def test_cover_aggregate_renormalises_and_shows_coverage():
+    k = mr.net_kpi_from_rows([("A", 0.6, 0.10, 0.0, 0.0), ("B", 0.2, None, 0.0, 0.0), ("C", 0.2, 0.05, 0.0, None)],
+                             {"A": ("ok", ""), "B": ("ok", ""), "C": ("ok", "")})
+    assert k["gross"]["value"] == pytest.approx((0.6 * 0.10 + 0.2 * 0.05) / 0.8) and k["gross"]["coverage"] == pytest.approx(0.8)
+    assert k["net"]["value"] == pytest.approx(0.10) and k["net"]["coverage"] == pytest.approx(0.6)
+    assert "60%" in mr._net_kpi_text(k["net"])
+    none = mr.net_kpi_from_rows([("B", 1.0, None, 0.0, 0.0)], {"B": ("ok", "")})
+    assert none["net"]["value"] is None and mr._net_kpi_text(none["net"]).startswith("N/D")   # all N/D -> N/D, never 0
+
+
+def test_net_header_carries_the_provisional_label_until_d1(monkeypatch):
+    monkeypatch.setattr(cfg, "NET_ESTIMATE_DB_CUSTODY_ANNUAL", None)
+    assert ml.report_label("neta_12m").endswith("(PROVISIONAL, sin custodia DB (pendiente D1))")
+    monkeypatch.setattr(cfg, "NET_ESTIMATE_DB_CUSTODY_ANNUAL", 0.002)
+    assert "PROVISIONAL" not in ml.report_label("neta_12m") and "0.20%" in ml.report_label("neta_12m")
+
+
+def test_the_report_labels_name_the_closed_12m_basis():
+    assert ml.label_for("return_cum", cfg.CLOSED_MONTH_12M_HORIZON, 0) == "Rent. 12M cerrados % (nominal)"
+    assert "12M" in ml.report_label("exceso")
+    with pytest.raises(KeyError):
+        ml.label_for("return_ann", "rolling_1y", 0)                    # "Rent. 1A" left the report
+
+
+def test_cover_backtest_line():
+    chain = {"portfolio": {"ann_return": 0.031, "sharpe": 0.42, "max_drawdown": -0.102},
+             "pool": {"ann_return": 0.025, "sharpe": 0.36, "max_drawdown": -0.12},
+             "sharpe_diff": {"diff": 0.06, "ci_low": -0.11, "ci_high": 0.21}}
+    t = mr.cover_backtest_text(chain, 25.0, cfg.NET_ESTIMATE_PROVISIONAL_LABEL)
+    assert "cartera 3.10% anual" in t and "pool con costes 2.50% anual" in t and "+0.06" in t and "25 pb" in t and "PROVISIONAL" in t

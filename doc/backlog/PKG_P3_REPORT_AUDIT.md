@@ -1,6 +1,6 @@
 # Package: P3 report audit (DRAFT b20261130015713), ticket FND-0492
 
-One page, rewritten in place (never amended). Last rewrite: 2026-12-12 evening, S2 (Phase 1a delivered, D5 drafted) plus 0.3 / 0.7 / 0.8 after the owner's post-flip cycle. Plan: Revision 4, approved 2026-12-12 (owner).
+One page, rewritten in place (never amended). Last rewrite: 2026-12-12 night, S3 delivered (owner run pending), owner rulings 0.7 / D1 / December row recorded, D5 decided. Plan: Revision 4, approved 2026-12-12 (owner).
 
 **Exit metric.** (1) The cover shows the backtest net of fees against the matched pool, at real fees (FND-0438 D1) or labelled PROVISIONAL. (2) 0 invariant violations on the regenerated report. (3) PRODUCTION FX <= 30 % (0.8 swap) or an owner-ruled exception (0.7). Time box: 3 sessions (S1 Phase 0, S2 Phase 1a + D5 draft, S3 Phase 2a + exit measurement).
 
@@ -53,23 +53,36 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 evening, 
   - `f5d3758` generator invariants (`check_invariants`, `[GATE:REPORT_INVARIANT]`, raises before the file is written): unique holding identity, weights + declared cash = 1, a legend line for every metric header, one number format per column and `%` headers hold fractions (Peso, DD corto 6M and Vol ajustada 3M moved from percent units to fractions).
   - **Exit check of Phase 1a:** the 12-08 17:18 DRAFT regenerated into the scratchpad with the live DB: 0 invariant violations, sealed, warning block with the Amundi trio (110 s).
   - Found and fixed on the way: the launcher e2e stub tree lacked `report_seal.py` since S1 (`79dc4fd`), 23 e2e tests red; now copied.
-  - **D5:** drafted in S2, decided by the owner 2026-12-12 and committed as `doc/decisiones/D5_STOP_REDESIGN.md` (three [reading] points to confirm by 12-31).
+  - **D5:** drafted in S2, decided by the owner 2026-12-12 and committed as `doc/decisiones/D5_STOP_REDESIGN.md` (`8a0c8b7`, FND-0438 log 3774; three [reading] points to confirm by 12-31).
+
+- **Owner rulings 2026-12-12 (final):** 0.7 Option B, PRODUCTION held at 33.5 % FX under a transitional exception, no forced trade until the single post-R6 promotion, 2027-01-31 review only (FND-0325 log 3771); December R6 row = `b20261212145027`, post-flip (FND-0438 log 3772); D1 not blocking, net figures PROVISIONAL until the real DB terms are logged (log 3773). Exit metric (3) is met by the exception.
+
+- **S3 = Phase 2a, zero selection change** (owner order: `trailing_window`, momentum, PIT and scorer golden untouched, so 2a and 2b do NOT merge; 2b stays post-R6):
+  - A1: `returns.closed_month_window` (two closed month-ends exactly 12 months apart, both required) stored as `return_cum` / `trailing_12m_closed`, nominal and real, by the risk family behind the bundle flag `CLOSED_MONTH_12M_ENABLED`; no row for a fund without 12 closed months. Report only: the data-suspect panel skips `REPORT_ONLY_HORIZONS`.
+  - N4: 1_Cartera `Rent. 12M cerrados % (nominal)` + window end + excess on that basis (`N/D (<12m)` for a young fund); `Rent. 1A` left the report; `[GATE:REPORT_WINDOW_SPAN]` (`shared/report_reconciliation.check_window_span`) recomputes the window independently from the NAV. YTD stays in the FND-0428 gate.
+  - G1: `Rent. neta est. 12M` (NAV 12M, already net of OCF, - DB custody (None: 0, PROVISIONAL) - (DB entry + exit) / 12 x 12); `N/D (no contratable DB)`; cover: gross and net renormalised over the weight with data, with coverage, plus the chained PIT backtest vs the costed pool.
+  - Read-only preview on the 12-12 DRAFT's 30 funds (live NAV): P2 and the gate agree 30/30, all windows end 2026-11, |12M closed - rolling_1y| median 1.00 pp, max 3.80 pp. Data-suspect verdicts snapshotted before the P2 run (5 ISINs) for the zero-change check.
 
 ## 2. Owner actions (cmd.exe, repo root)
 1. Done: the quarantined report was regenerated and sealed (MATCH).
-2. Done 12-12: flip `6995ff6` (full receipt PASS, 9,530), P1 -> P2 -> P3. DRAFT `cartera_shock_energetico_202612_b20261212145027`; promotion refused (freeze, no sealed report, `GATE:CODE` on the owner's modified `.claude/settings.local.json`). The real build ran without `--no-shadow` (only the 12:58 dry run had it): see 0.3.
+2. **S3 owner run (now):**
+   - `C:\Users\jacor\.conda\envs\des\python.exe -X utf8 -m proyecto2.src.pipeline.run_pipeline --metrics risk --horizon trailing_12m_closed --force` (writes only the new horizon; stamps the risk family under the new flag);
+   - then `scripts\launch\P3_generateReport.bat --scenario cartera_shock_energetico_202612_b20261212145027` (sealed; the span gate runs inside);
+   - then revert `.claude/settings.local.json` (`git checkout -- .claude/settings.local.json`) and tell the agent: it verifies and runs the ONE full receipt (section 3).
+3. Done 12-12: flip `6995ff6` (full receipt PASS, 9,530), P1 -> P2 -> P3. DRAFT `cartera_shock_energetico_202612_b20261212145027`; promotion refused (freeze, no sealed report, `GATE:CODE` on the owner's modified `.claude/settings.local.json`). The real build ran without `--no-shadow` (only the 12:58 dry run had it): see 0.3.
    - Optional: `scripts\launch\P3_generateReport.bat --scenario cartera_shock_energetico_202612_b20261212145027` (sealed DRAFT report; also the S3 exit baseline).
-3. 0.0 (not blocking): the fees actually paid at DB (custody/platform, entry/exit, retrocessions) on FND-0438.
-4. **0.7 / 0.8 ruling (FND-0325 log 3770):** swap LU1873128927 -> FR0000447823 (a broker trade the system cannot record while the freeze stands, unless you order a one-off freeze exception) OR the transitional exception (PRODUCTION held at 33.5 % until the post-R6 promotion; 2027-01-31 review).
-5. D5: done (owner values 2026-12-12). Confirm or correct the three [reading] points of `doc/decisiones/D5_STOP_REDESIGN.md` before 2026-12-31 (C3 pass rule >= 3.2 %, C3 regimes, C3 failure = STOP).
+4. 0.0 (not blocking): the fees actually paid at DB (custody/platform, entry/exit, retrocessions) on FND-0438.
+5. Done: 0.7 ruled Option B (exception).
+6. D5: done (owner values 2026-12-12). Confirm or correct the three [reading] points of `doc/decisiones/D5_STOP_REDESIGN.md` before 2026-12-31 (C3 pass rule >= 3.2 %, C3 regimes, C3 failure = STOP).
 
 ## 3. Next (agent)
 | # | Item | Depends on |
 |---|---|---|
 | 0.3 | **done** (FND-0438 log 3769): FX 30.0 % (12-08 DRAFTs 39.0 %, PRODUCTION 33.5 %); access 19/30; overlap 26/30 and 24/30 with the 12-08 DRAFTs, 20/30 with PRODUCTION; 0 group breaches; 1 suspected tracker pair. December's R6 row is now this build (no `--no-shadow`); agent reading: keep it (post-flip universe, normal later build under the reading rule; append-only) | — |
-| 0.7 / 0.8 | **drafted** (FND-0325 log 3770): the smallest swap is ONE fund: LU1873128927 (GBP money-market fund, 5.5 %) -> FR0000447823 (EUR money-market fund, in the 12-12 DRAFT), FX 33.5 -> 28.0 %, stated fees 0 on both sides; or the transitional exception | owner ruling (action 4) |
+| 0.7 / 0.8 | **ruled** Option B (log 3771); the swap table stays on log 3770 for reference | — |
 | C6 | survivorship margin for D5 (830 retired 2022-2026 vs survivors by nature, read-only) | before R6 |
-| S3 | Phase 2a+2b **merged** (0.9a): `trailing_window` becomes the closed-month rule for every `rolling_Ny` and momentum, CALC_VERSION bump, span gate, net estimate; in the background: timeseries recompute, PIT cold run, T3 windows; then re-run `replay_09a_a1*.py` | S2 |
+| Close | after the owner run: `report_integrity.py --verify` MATCH for the new report, the span gate passed (the report was written), DB `trailing_12m_closed` spans 12 months for every mature held fund, data-suspect verdicts equal to the snapshot, scorer golden + builder replica unchanged; record rewritten; the ONE full receipt (`delivery_attest.py --scope full`); close FND-0492 | owner action 2 |
+| 2b | `trailing_window` unification (rolling_Ny, momentum, PIT), CALC bump, timeseries + PIT re-baseline, T3 windows | post-R6 (owner order 12-12) |
 
 ## 4. Deviations from the plan (recorded)
 - The seal logic is a small module, `proyecto3/src/report_seal.py`, shared by the generator, the gate and the CLI, so the promotion command does not import the report module. The plan's inventory named the gate and the CLI, not the module.
@@ -78,3 +91,7 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 evening, 
 - Two invariants move from S2 to S3, with the closed-month window: the per-period span check and the independent closed-month re-derivation of the headline returns. On the current rolling window (A1) they would refuse every report, including the monthly DRAFT task.
 - The warning block reads `fund_master.Strategy` (declared in `SELECTION_EXEMPT`, report only). `Geography` is stored in English ("North America"); the SCHEMA_REFERENCE row still lists Spanish values (doc drift, not fixed here).
 - `scripts/audit/p3/b5_report_vs_gold.py` reads the weight cell both ways (fraction since S2, percent in older reports).
+- S3: 2a and 2b do not merge (owner order 12-12 overrides the 0.9 merge rule): only the new horizon, `trailing_window` untouched.
+- S3: the PROVISIONAL label sits in the net column's header and on the cover lines, not in each cell (a cell holds a number); setting `NET_ESTIMATE_DB_CUSTODY_ANNUAL` relabels both.
+- S3: the cover's backtest line uses the PIT engine's flat 25 bp per side on the realised rotation, not per-fund fees; the per-fund fee imputation in the backtest aggregate (plan 2a (b)) is not built.
+- S3: the span gate shares the `REPORT_RECONCILIATION_ENABLED` switch with the FND-0428 reconciliation gate (no new switch).

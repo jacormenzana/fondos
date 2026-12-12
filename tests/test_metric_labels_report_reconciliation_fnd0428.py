@@ -32,7 +32,7 @@ def test_a_since_inception_label_always_says_so():
 
 def test_short_horizon_and_period_labels_carry_their_window():
     assert "YTD" in ml.label_for("return_cum", "ytd", 0)
-    assert "1A" in ml.label_for("return_ann", "rolling_1y", 0)
+    assert "12M" in ml.label_for("return_cum", "trailing_12m_closed", 0)
     assert "6M" in ml.label_for("short_max_drawdown", "rolling_6m", 0)
 
 
@@ -45,8 +45,8 @@ def test_the_legend_lists_every_header_with_its_definition():
     lines = ml.legend_lines()
     for m in ml._LABELS:
         assert any(line.startswith(m.label + ":") for line in lines)
-    for m in ml.REPORT_ONLY_LABELS.values():
-        assert any(line.startswith(m.label + ":") for line in lines)
+    for k in ml.REPORT_ONLY_LABELS:
+        assert any(line.startswith(ml.report_label(k) + ":") for line in lines)
 
 
 # ---------------------------------------------------------- reconciliation

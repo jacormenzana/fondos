@@ -58,6 +58,7 @@ proyecto2/
       test_annualization_by_dates_fnd0253.py
       test_annualization_interval_fnd0240.py
       test_calculations_pg.py
+      test_closed_month_window_fnd0492.py
       test_consistency.py
       test_deflation.py
       test_deflation_month_align_fnd0241.py
@@ -159,7 +160,7 @@ proyecto2/
 
 ### Metric horizons
 
-`since_inception` (always), `crisis_windows` (per `CRISIS_WINDOWS` in config), rolling windows (per `ROLLING_WINDOWS` in config).  
+`since_inception` (always), `crisis_windows` (per `CRISIS_WINDOWS` in config), rolling windows (per `ROLLING_WINDOWS` in config), `ytd`, and `trailing_12m_closed` (FND-0492: `return_cum` between two closed month-ends 12 months apart, `returns.closed_month_window`, risk family, `CLOSED_MONTH_12M_ENABLED`; report only, never a selection input).  
 `real_flag=0` → nominal; `real_flag=1` → deflated by IPC.
 
 ### Annualisation convention (FND-0240, FND-0253)

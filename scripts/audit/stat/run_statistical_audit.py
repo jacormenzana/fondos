@@ -748,7 +748,9 @@ def _pivot_by_real_flag(long_df: pd.DataFrame, metric: str) -> pd.DataFrame:
 
 # FND-0467: horizons stored on the MONTHLY NAV that carry no return_ann, so their window is located from their own metric's source_rows
 # (ytd: base..last NAV, P2 _write_ytd). Never a daily short horizon: its source_rows count daily points, not monthly positions.
-_OWN_WINDOW_HORIZONS = frozenset({"ytd"})
+# FND-0492: trailing_12m_closed (return_cum only) too; its window ends at the last CLOSED month-end, one row before an open last NAV, which shifts its CPI
+# window by at most one month: immaterial for the only use, the REAL_EQUALS_NOMINAL eligibility of the cumulative real row.
+_OWN_WINDOW_HORIZONS = frozenset({"ytd", "trailing_12m_closed"})
 # FND-0467: cumulative (never annualised) deflated metrics; REAL_EQUALS_NOMINAL gates them on the expected deflation gap (catalog_pairs._ipc_eligibility).
 _CUMULATIVE_DEFLATED_METRICS = frozenset({"return_cum"})
 

@@ -264,6 +264,12 @@ def _build_portada(ws, conn, clf, scenario_id, is_production=True):
         ("PESO EN FONDOS MONETARIOS", _txt(_mmf_weight(conn, scenario_id), "{:.1%}") + " (fondos invertidos, no efectivo)"),
         ("SRRI PONDERADO KIID / REALIZADO", _srri_kpi_text(_srri_kpi(conn, scenario_id))),   # A4
     ]
+    # G1 (FND-0492): the 12-month figures of the holdings, gross (NAV, net of OCF) and net of the DB one-off fees, renormalised over the rows that have them
+    _nk = _net_kpi(conn, scenario_id)
+    datos_regimen += [
+        ("RENT. 12M CERRADOS CARTERA (bruta VL)", _net_kpi_text(_nk["gross"])),
+        (f"RENT. NETA EST. 12M CARTERA ({_metric_labels.net_estimate_basis()})", _net_kpi_text(_nk["net"])),
+    ]
 
     # Objetivo IPC+M3
     obj = _get_objetivo_ipc_m3(conn, clf)
@@ -340,8 +346,8 @@ def _build_cartera(ws, conn, scenario_id):
     headers = ["Sub-cartera", "ISIN", "Nombre", "Naturaleza", "Gestora",
                _rep("peso"), _rep("score"),
                _lab("return_ann", "since_inception", 1), _lab("max_dd", "since_inception", 0),
-               _lab("return_cum", "ytd", 0), _lab("return_ann", "rolling_1y", 0),
-               _rep("ventana_1a"), _rep("historia"), _rep("fecha_vl"), _rep("vl_obsoleto"),
+               _lab("return_cum", "ytd", 0), _lab("return_cum", _shared_config.CLOSED_MONTH_12M_HORIZON, 0),   # FND-0492 A1: closed 12 months
+               _rep("fin_ventana_12m"), _rep("historia"), _rep("fecha_vl"), _rep("vl_obsoleto"),
                _rep("objetivo"), _rep("exceso"), _lab("fx_contribution_ann", "since_inception", 0),
                "Moneda", "Cobertura", "Geografia",
                _lab("beta_oil", "since_inception", 0), _lab("beta_rate_eu", "since_inception", 0),
@@ -352,8 +358,11 @@ def _build_cartera(ws, conn, scenario_id):
                _lab("short_max_drawdown", "rolling_6m", 0), _lab("short_vol_adj", "rolling_3m", 0),
                _lab("short_liquidity_flag", "rolling_6m", 0),
                # G2 (FND-0492): the fees, each brought to a ratio in ONE place (shared/fee_scales.py); NAV returns are already net of the OCF
-               _rep("ocf"), _rep("entrada_db"), _rep("salida")]
+               _rep("ocf"), _rep("entrada_db"), _rep("salida"),
+               # G1 (FND-0492): the net-of-fees 12-month estimate (shared/fee_scales.net_estimate_12m; the header carries the fee basis)
+               _rep("neta_12m")]
     _FEE_COLS = (32, 33, 34)
+    _NET_COL = 35
     # FND-0456 (report only, owner ruling 2026-11-28): with P3_REPORT_P1_QUALITY_ENABLED ON a last column says why a held fund's P1 quality is
     # doubtful (shared/p1_quality.py). It never changes the selection; OFF = the sheet as before, column for column.
     _p1q_on = bool(P3_REPORT_P1_QUALITY_ENABLED)
@@ -362,7 +371,7 @@ def _build_cartera(ws, conn, scenario_id):
     # FND-0475 S4 (read-only, always shown): can the owner buy this class at Deutsche Bank? (shared/class_access.access_view: DB's minimum against
     # CLASS_ACCESS_MIN_CAP, the KID tie-break and the sibling rule; an accessible class of the same sub-fund is named). It never changes the selection.
     headers.append("Acceso DB")
-    _N_COLS = len(headers)                                   # 35 (36 with the FND-0456 column)
+    _N_COLS = len(headers)                                   # 36 (37 with the FND-0456 column)
     _apply_header(ws, headers, row=2)
     ws.merge_cells(f"A1:{get_column_letter(_N_COLS)}1")
 
@@ -410,9 +419,9 @@ def _build_cartera(ws, conn, scenario_id):
                {round_sql("sh_dd.value * 100", 2)}     as short_dd_6m,
                {round_sql("sh_va.value * 100", 2)}     as short_vol_adj_3m,
                {round_sql("sh_lq.value", 4)}           as short_liq_flag,
-               -- FND-0428: nominal headline returns (r[23] YTD, r[24] 1 year, r[25] since inception nominal: only for the reconciliation gate) --
+               -- FND-0428: nominal headline returns (r[23] YTD, r[24] closed 12 months (FND-0492), r[25] since inception nominal: only for the reconciliation gate) --
                {round_sql("ytd.value * 100", 4)}       as ret_ytd,
-               {round_sql("r1y.value * 100", 4)}       as ret_1y,
+               {round_sql("r12.value * 100", 4)}       as ret_12m,
                {round_sql("rsi.value * 100", 4)}       as ret_si_nominal,
                -- G2 (FND-0492): r[26] OCF (ratio), r[27] DB applied entry fee (PERCENT), r[28] exit fee (ratio); scales: shared/fee_scales.py
                fm.Ongoing_Charge_Recurrent, dbt.entry_applied_pct, fm.Exit_Fee_Pct
@@ -480,11 +489,11 @@ def _build_cartera(ws, conn, scenario_id):
                                    AND ytd.horizon = 'ytd'
                                    AND ytd.metric_version IN ('v1', 'ytd_partial')
                                    AND ytd.real_flag = 0
-        LEFT JOIN fund_metrics r1y ON r1y.isin = pw.isin
-                                   AND r1y.metric = 'return_ann'
-                                   AND r1y.horizon = 'rolling_1y'
-                                   AND r1y.metric_version = 'v1'
-                                   AND r1y.real_flag = 0
+        LEFT JOIN fund_metrics r12 ON r12.isin = pw.isin
+                                   AND r12.metric = 'return_cum'
+                                   AND r12.horizon = {_ph}
+                                   AND r12.metric_version = 'v1'
+                                   AND r12.real_flag = 0
         LEFT JOIN fund_metrics rsi ON rsi.isin = pw.isin
                                    AND rsi.metric = 'return_ann'
                                    AND rsi.horizon = 'since_inception'
@@ -495,10 +504,11 @@ def _build_cartera(ws, conn, scenario_id):
                            ORDER BY t.as_of DESC, t.last_seen_at DESC LIMIT 1) dbt ON TRUE
         WHERE pw.scenario_id = {_ph}
         ORDER BY pw.block, pw.weight DESC
-    """, (_class_access.DISTRIBUTOR_DB, scenario_id)).fetchall()
+    """, (_shared_config.CLOSED_MONTH_12M_HORIZON, _class_access.DISTRIBUTOR_DB, scenario_id)).fetchall()
     _p1q = p1_quality_notes(conn, [r[1] for r in rows]) if _p1q_on else {}      # FND-0456: {isin: note} of the doubtful ones
     _acc = _class_access.access_view(conn, [r[1] for r in rows], date.today(), _shared_config.CLASS_ACCESS_MIN_CAP,
                                      _shared_config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)    # FND-0475 S4: {isin: (kind, note)}; {} before the migrations
+    _net = net_rows([(r[1], None, _frac(r[24]), r[27], r[28]) for r in rows], _acc)   # FND-0492 G1: {isin: (net fraction or None, N/D text)}
 
     sub_colors = {
         "Defensiva":   "D1ECF1",
@@ -511,6 +521,7 @@ def _build_cartera(ws, conn, scenario_id):
     AMBER_FILL = _fill("FFF3CD")
 
     gate_rows = []        # (isin, stored headline fractions, EUR-view NAV) for the reconciliation gate below
+    span_rows = []        # FND-0492 N4: (isin, stored closed-12M fraction, EUR-view NAV) for the window-span gate below
     for r in rows:
         row_idx = ws.max_row + 1
         bg = sub_colors.get(r[0], "FFFFFF")
@@ -534,28 +545,32 @@ def _build_cartera(ws, conn, scenario_id):
         for c_idx, val in enumerate(r[:9], 1):
             _wc(c_idx, val)
 
-        # Cols 10-15 (FND-0428): nominal YTD and 1-year returns plus what they rest on. A fund without a YTD row (P2 not yet recomputed with
+        # Cols 10-15 (FND-0428): nominal YTD and closed 12-month returns plus what they rest on. A fund without a YTD row (P2 not yet recomputed with
         # YTD_METRIC_ENABLED, or a stale base) shows N/D; nothing is derived here, the stored value is the one reconciled below.
-        ret_ytd, ret_1y, ret_si_nom = r[23], r[24], r[25]
+        # FND-0492 A1/N4: the 12-month figure is the stored trailing_12m_closed row; the window end comes from the independent closed-month recomputation the span
+        # gate checks it against, so the printed date is the one the value was verified over. No 12 closed months: N/D (<12m).
+        ret_ytd, ret_12m, ret_si_nom = r[23], r[24], r[25]
         ctx = _nav_context(conn, r[1])
+        win12 = _report_reconciliation.closed_12m(ctx["nav"]) if ctx["nav"] is not None else None
         _wc(10, ret_ytd)
-        _wc(11, ret_1y)
-        _wc(12, ctx["window_months"])
+        _wc(11, YOUNG_12M_TEXT if (_is_na(ret_12m) and win12 is None) else ret_12m)
+        _wc(12, None if win12 is None else win12["end"].strftime("%Y-%m-%d"))
         _wc(13, ctx["history_years"])
         _wc(14, None if ctx["last_date"] is None else ctx["last_date"].strftime("%Y-%m-%d"))
         _wc(15, "SI" if ctx["stale"] else "NO", AMBER_FILL if ctx["stale"] else None)   # C1: a fresh NAV prints NO, never an empty cell
         if ctx["nav"] is not None:
-            gate_rows.append((r[1], {"ytd": _frac(ret_ytd), "ret_1y": _frac(ret_1y), "ret_si_nominal": _frac(ret_si_nom)}, ctx["nav"]))
+            gate_rows.append((r[1], {"ytd": _frac(ret_ytd), "ret_si_nominal": _frac(ret_si_nom)}, ctx["nav"]))
+            span_rows.append((r[1], _frac(ret_12m), ctx["nav"]))
 
         # Col 16: Objetivo IPC+M3
         _wc(16, None if obj_anual is None else round(obj_anual, 2))
 
-        # Col 17: Exceso vs objetivo -- NOMINAL 1-year return minus the NOMINAL objective (the old column subtracted the objective from the
-        # REAL since-inception annualized return: different basis and different horizon).
-        if not _is_na(ret_1y) and obj_anual is not None:
-            exceso = round(float(ret_1y) - obj_anual, 2)
-            if not _report_reconciliation.excess_is_like_for_like(exceso, float(ret_1y), obj_anual):
-                raise RuntimeError(f"[GATE:REPORT_EXCESS] {r[1]}: excess {exceso} is not nominal 1Y minus nominal objective")
+        # Col 17: Exceso vs objetivo -- NOMINAL closed 12-month return minus the NOMINAL annual objective (FND-0492: same 12-month basis; the old column
+        # subtracted the objective from the REAL since-inception annualized return: different basis and different horizon).
+        if not _is_na(ret_12m) and obj_anual is not None:
+            exceso = round(float(ret_12m) - obj_anual, 2)
+            if not _report_reconciliation.excess_is_like_for_like(exceso, float(ret_12m), obj_anual):
+                raise RuntimeError(f"[GATE:REPORT_EXCESS] {r[1]}: excess {exceso} is not nominal 12M minus nominal objective")
             _wc(17, exceso, GREEN_FILL if exceso >= 0 else RED_FILL)
         else:
             _wc(17, None)
@@ -655,10 +670,16 @@ def _build_cartera(ws, conn, scenario_id):
             if _ratio is not None:
                 ws.cell(row_idx, _col).number_format = "0.00%"
 
-        # -- Col 35 (FND-0456, only with P3_REPORT_P1_QUALITY_ENABLED): why the fund's P1 quality is doubtful, amber; empty when clean
+        # -- Col 35 (G1): net-of-fees 12-month estimate (fraction, 0.00%), or its N/D reason
+        _nv, _nd = _net.get(r[1], (None, NA_TEXT))
+        _wc(_NET_COL, _nd if _nv is None else _nv)
+        if _nv is not None:
+            ws.cell(row_idx, _NET_COL).number_format = "0.00%"
+
+        # -- Col 36 (FND-0456, only with P3_REPORT_P1_QUALITY_ENABLED): why the fund's P1 quality is doubtful, amber; empty when clean
         if _p1q_on:
             _note = _p1q.get(r[1])
-            _wc(_FEE_COLS[-1] + 1, _note or "", AMBER_FILL if _note else None)
+            _wc(_NET_COL + 1, _note or "", AMBER_FILL if _note else None)
 
         # -- Last column (FND-0475 S4): access at DB; red = cannot be bought, amber = unknown, green = accessible
         _kind, _anote = _acc.get(r[1], ("na", "N/D"))
@@ -670,6 +691,9 @@ def _build_cartera(ws, conn, scenario_id):
 
     # FND-0428: the report never leaves the building with a return that its own NAV cannot reproduce (identical definitions, 5 bp).
     _reconcile_or_raise(gate_rows)
+    # FND-0492 N4: every 12-month figure spans exactly 12 closed months; a fund without them shows none ([GATE:REPORT_WINDOW_SPAN], same switch).
+    if REPORT_RECONCILIATION_ENABLED:
+        _report_reconciliation.check_window_span(span_rows, tolerance_bp=REPORT_RECONCILIATION_TOLERANCE_BP)
 
     # Legend under the table: every header with its definition (one source: shared/metric_labels.py).
     legend_row = ws.max_row + 2
@@ -680,7 +704,56 @@ def _build_cartera(ws, conn, scenario_id):
 
 def _frac(pct):
     """Percent (as selected) to fraction, None-safe."""
-    return None if pct is None else float(pct) / 100.0
+    return None if _is_na(pct) else float(pct) / 100.0
+
+
+YOUNG_12M_TEXT = "N/D (<12m)"                  # FND-0492: the fund has no 12 closed months
+NOT_BUYABLE_TEXT = "N/D (no contratable DB)"   # FND-0492 G1: no retail DB fee applies to a class DB does not sell
+
+
+def net_rows(rows, access) -> dict:
+    """FND-0492 G1, pure: {isin: (net 12M fraction or None, text shown when None)} for rows (isin, weight, gross closed-12M fraction, DB entry PERCENT, exit RATIO).
+    `access` = class_access.access_view's {isin: (kind, note)}. A class DB does not sell -> NOT_BUYABLE_TEXT; no 12 closed months or an unknown fee -> N/D.
+    Fees go through shared/fee_scales.to_ratio; the OCF is never subtracted (the NAV is net of it)."""
+    out = {}
+    for isin, _w, gross, entry, exit_ in rows:
+        kind = (access.get(isin) or ("na",))[0]
+        if kind == "no":
+            out[isin] = (None, NOT_BUYABLE_TEXT)
+            continue
+        if kind != "ok":
+            out[isin] = (None, NA_TEXT + " (acceso DB desconocido)")
+            continue
+        net = _fee_scales.net_estimate_12m(gross, _fee_scales.to_ratio(entry, "entry_applied_pct"), _fee_scales.to_ratio(exit_, "exit_fee_pct"),
+                                           _shared_config.NET_ESTIMATE_DB_CUSTODY_ANNUAL, _shared_config.NET_ESTIMATE_FEE_AMORTISATION_MONTHS)
+        out[isin] = (net, NA_TEXT)
+    return out
+
+
+def _net_kpi(conn, scenario_id) -> dict:
+    """FND-0492 G1: the cover's weight-renormalised gross and net closed-12M figures of the scenario, with the share of the invested weight each covers."""
+    rows = conn.execute(
+        "SELECT pw.isin, pw.weight, r12.value, dbt.entry_applied_pct, fm.Exit_Fee_Pct FROM portfolio_weights pw JOIN fund_master fm ON fm.ISIN = pw.isin"
+        " LEFT JOIN fund_metrics r12 ON r12.isin = pw.isin AND r12.metric = 'return_cum' AND r12.horizon = %s AND r12.metric_version = 'v1' AND r12.real_flag = 0"
+        " LEFT JOIN LATERAL (SELECT t.entry_applied_pct FROM silver.fund_distributor_terms t WHERE t.isin = pw.isin AND t.distributor = %s"
+        " ORDER BY t.as_of DESC, t.last_seen_at DESC LIMIT 1) dbt ON TRUE WHERE pw.scenario_id = %s",
+        (_shared_config.CLOSED_MONTH_12M_HORIZON, _class_access.DISTRIBUTOR_DB, scenario_id)).fetchall()
+    acc = _class_access.access_view(conn, [r[0] for r in rows], date.today(), _shared_config.CLASS_ACCESS_MIN_CAP,
+                                    _shared_config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)
+    return net_kpi_from_rows([(r[0], r[1], None if _is_na(r[2]) else float(r[2]), r[3], r[4]) for r in rows], acc)
+
+
+def net_kpi_from_rows(rows, access) -> dict:
+    """Pure part of _net_kpi: rows (isin, weight, gross fraction, DB entry PERCENT, exit RATIO)."""
+    net = net_rows(rows, access)
+    return {"gross": _fee_scales.weighted_with_coverage([(float(w), g) for _i, w, g, _e, _x in rows if not _is_na(w)]),
+            "net": _fee_scales.weighted_with_coverage([(float(w), net[i][0]) for i, w, _g, _e, _x in rows if not _is_na(w)])}
+
+
+def _net_kpi_text(part: dict) -> str:
+    if part["value"] is None:
+        return NA_TEXT + " (cobertura 0 % del peso)"
+    return f"{part['value']:.2%} (media renormalizada sobre el {part['coverage']:.0%} del peso invertido con dato)"
 
 
 def _nav_context(conn, isin):
@@ -1003,6 +1076,25 @@ def _build_backtesting(ws, conn, scenario_id=None, score_version: str = "v1"):
     for c_idx in range(2, n_cols + 1):
         ws.column_dimensions[get_column_letter(c_idx)].width = 14
     return res
+
+
+def cover_backtest_text(chain: dict, bps: float, basis: str) -> str:
+    """FND-0492, pure: the cover's line on the chained point-in-time backtest (net of its real rotation) against the costed matched pool."""
+    p, q, d = chain["portfolio"], chain["pool"], chain["sharpe_diff"]
+
+    def _one(s):
+        return f"{_txt(s['ann_return'], '{:.2%}')} anual, Sharpe {_txt(s['sharpe'], '{:.2f}')}, MaxDD {_txt(s['max_drawdown'], '{:.1%}')}"
+    return (f"cartera {_one(p)} | pool con costes {_one(q)} | dif. Sharpe {d['diff']:+.2f} (IC 90 %: {d['ci_low']:+.2f} a {d['ci_high']:+.2f}); "
+            f"rotacion a {bps:.0f} pb por lado, supuesto plano ({basis})")
+
+
+def _append_cover_backtest(ws0, res) -> None:
+    """Writes the backtest line under the cover's last row (the cover is built before 3_Backtesting runs)."""
+    if not res or "chain" not in res:
+        return
+    row = ws0.max_row + 2
+    ws0.cell(row, 1, "BACKTEST PIT NETO vs POOL (serie encadenada 1M)").font = _font(bold=True, size=10)
+    ws0.cell(row, 2, cover_backtest_text(res["chain"], _btr.PIT_REPORT_TX_COST_BPS, _metric_labels.net_estimate_basis())).font = _font(size=10)
 
 
 def _save_backtest_evidence(report_path: Path, res: dict, scenario_id) -> None:
@@ -1383,6 +1475,7 @@ def generate_report(
 
     ws3 = wb.create_sheet("3_Backtesting")
     backtest = _build_backtesting(ws3, conn, scenario_id, score_version)
+    _append_cover_backtest(ws0, backtest)    # FND-0492 exit metric: the backtest net of costs against the costed matched pool, on the cover
     print("  3_Backtesting OK")
 
     ws4 = wb.create_sheet("4_Rotacion")

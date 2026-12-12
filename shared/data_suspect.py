@@ -208,7 +208,8 @@ def load_panel(conn: "psycopg.Connection") -> pd.DataFrame:
     """The in-universe panel of stored metrics for find_suspects: one row per (fund, metric key 'metric|horizon|real_flag|version'), with `source_rows`. Read-only."""
     rows = conn.execute(
         "SELECT m.isin, f.fund_nature, m.metric || '|' || m.horizon || '|' || m.real_flag || '|' || m.metric_version, m.value, m.source_rows "
-        "FROM fund_metrics m JOIN fund_master f ON f.isin = m.isin WHERE f.in_current_universe = 1 AND f.fund_nature IS NOT NULL AND m.value IS NOT NULL").fetchall()
+        "FROM fund_metrics m JOIN fund_master f ON f.isin = m.isin WHERE f.in_current_universe = 1 AND f.fund_nature IS NOT NULL AND m.value IS NOT NULL "
+        "AND m.horizon <> ALL(%s)", (list(_cfg.REPORT_ONLY_HORIZONS),)).fetchall()   # FND-0492: report-only horizons are never a selection input
     return pd.DataFrame([tuple(r) for r in rows], columns=list(PANEL_COLUMNS))
 
 

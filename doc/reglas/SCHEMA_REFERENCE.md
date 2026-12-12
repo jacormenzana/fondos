@@ -680,7 +680,7 @@ Superset y la auditoría estadística).
 |---------|------|----------------|
 | isin | TEXT | FK → fund_master |
 | metric | TEXT | Nombre canónico — ver catálogo completo en `schema_fondos.sql` (`return_ann`, `sharpe`, `max_drawdown`, `beta_rate_eu`, `macro_r2`, `return_ann_expansion`, etc.) |
-| horizon | TEXT | `since_inception` \| `rolling_10y` \| `rolling_5y` \| `rolling_3y` \| `rolling_1y` \| `ytd` \| `crisis_2008` \| `crisis_2011` \| `crisis_2020` \| `crisis_2022` |
+| horizon | TEXT | `since_inception` \| `rolling_10y` \| `rolling_5y` \| `rolling_3y` \| `rolling_1y` \| `ytd` \| `trailing_12m_closed` (FND-0492: `return_cum` between two closed month-ends 12 months apart, report only) \| `crisis_2008` \| `crisis_2011` \| `crisis_2020` \| `crisis_2022` |
 | value | REAL | Valor de la métrica |
 | real_flag | INTEGER | `0` = nominal; `1` = deflactado por IPC |
 | calculation_date | DATE | Fecha del cálculo |

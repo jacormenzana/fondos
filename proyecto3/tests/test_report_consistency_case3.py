@@ -226,6 +226,7 @@ def test_the_cover_prints_a_zero_as_a_value_and_dates_the_objective(monkeypatch)
     monkeypatch.setattr(mr, "_mmf_weight", lambda conn, sid: 0.0)                     # FND-0492 E-07 / A4 lines: their own tests
     monkeypatch.setattr(mr._report_warnings, "collect", lambda conn, sid: {"error": "stub"})   # the warning block has its own tests
     monkeypatch.setattr(mr, "_srri_kpi", lambda conn, sid: mr.srri_kpi_from_rows([]))
+    monkeypatch.setattr(mr, "_net_kpi", lambda conn, sid: mr.net_kpi_from_rows([], {}))      # FND-0492 G1
     monkeypatch.setattr(mr._lifecycle, "declared_cash", lambda conn, sid: 0.0)
     cur = SimpleNamespace(regime="Contraccion", ipc_yoy_avg=0.0, cli_eu=99.5, rate_deposit=0.0, oil_yoy=0.0,
                           weight_defensive=0.6, weight_balanced=0.35, weight_dynamic=0.05)

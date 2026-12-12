@@ -98,7 +98,7 @@ from src.readers.db_readers import (
     load_peer_returns,               # FND-0392: one-month return panel by Fund_Nature (unshared NAV jump test)
 )
 from src.calculations.short_horizon import compute_short_horizon_metrics
-from src.calculations.returns import trailing_window, window_coverage_ok, ytd_return   # FND-0302, FND-0427, FND-0426
+from src.calculations.returns import closed_month_window, trailing_window, window_coverage_ok, ytd_return   # FND-0302, FND-0427, FND-0426, FND-0492
 from src.calculations.deflation import deflate_nav                                       # FND-0426: the real YTD deflates the NAV once, like rolling_stats
 from src.calculations.risk_metrics import compute_risk_metrics
 from src.calculations.consistency import consistency_metrics
@@ -814,6 +814,36 @@ def _write_ytd(
         metric_version="ytd_partial" if nominal["partial"] else METRIC_VERSION,
     )
     _log(conn, isin, "CALC", "OK", "ytd", f"{written} metricas calculadas", dry_run)
+    return written
+
+
+def _write_closed_12m(
+    isin: str,
+    nav_df: pd.DataFrame,
+    ipc_df: "pd.DataFrame | None",
+    conn: "psycopg.Connection",
+    dry_run: bool,
+) -> int:
+    """FND-0492 A1: the 12-month return between two closed month-ends (metric `return_cum`, horizon `trailing_12m_closed`), nominal and, when CPI is available, real
+    over the SAME two month-ends (`returns.closed_month_window`). The fund's rows are REPLACED on every call: a fund without 12 closed months writes no row and keeps
+    none from an earlier run. Report only (no selection input reads it). Runs inside the per-fund transaction of the caller; returns the rows written."""
+    horizon = shared_config.CLOSED_MONTH_12M_HORIZON
+    _clear_short_horizon_rows(conn, isin, horizon, dry_run)
+    nominal = closed_month_window(nav_df, 12)
+    if nominal is None:
+        return 0
+    metrics = [{"metric": "return_cum", "value": nominal["value"], "real_flag": 0, "source_rows": nominal["n_rows"]}]
+    if ipc_df is not None and not ipc_df.empty:
+        df_real = deflate_nav(nav_df[["date", "nav"]], ipc_df)
+        if not df_real.empty:
+            real = closed_month_window(pd.DataFrame({"date": df_real["date"], "nav": df_real["nav_real"]}), 12)
+            if real is not None and real["end_date"] == nominal["end_date"] and real["base_date"] == nominal["base_date"]:
+                metrics.append({"metric": "return_cum", "value": real["value"], "real_flag": 1, "source_rows": real["n_rows"]})
+    written = _write_metrics(
+        conn, isin, metrics, horizon, dry_run,
+        algorithm_version=_algo("risk"), batch_id=RUN_BATCH_ID, metric_version=METRIC_VERSION,
+    )
+    _log(conn, isin, "CALC", "OK", horizon, f"{written} metricas calculadas", dry_run)
     return written
 
 
@@ -1572,6 +1602,11 @@ def run(
                     # ---- Year to date (FND-0426) ---------------------
                     if shared_config.YTD_METRIC_ENABLED and (horizons_filter is None or "ytd" in horizons_filter):
                         isin_written += _write_ytd(isin, nav_df, ipc_df, conn, dry_run)
+
+                    # ---- Closed 12 months (FND-0492 A1, report only) ----
+                    if shared_config.CLOSED_MONTH_12M_ENABLED and (horizons_filter is None
+                                                                    or shared_config.CLOSED_MONTH_12M_HORIZON in horizons_filter):
+                        isin_written += _write_closed_12m(isin, nav_df, ipc_df, conn, dry_run)
 
                 # ---- Horizontes cortos diarios (v24) -----------------
                 if _wantf("short"):

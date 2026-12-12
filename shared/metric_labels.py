@@ -26,8 +26,10 @@ class MetricLabel:
 _LABELS = (
     MetricLabel("return_cum", "ytd", 0, "Rent. YTD % (nominal)",
                 "Rentabilidad acumulada del año natural hasta el último VL del fondo; nominal; no anualizada. Un fondo lanzado este año muestra la rentabilidad desde su primer VL."),
-    MetricLabel("return_ann", "rolling_1y", 0, "Rent. 1A % (nominal)",
-                "Rentabilidad de los últimos 12 meses sobre VL mensuales; nominal. El plazo real de la ventana figura en la columna «Ventana 1A (meses)»."),
+    # FND-0492 A1/N4: replaces "Rent. 1A" (rolling_1y dropped its base month: 11 monthly returns, often to an intra-month VL)
+    MetricLabel("return_cum", "trailing_12m_closed", 0, "Rent. 12M cerrados % (nominal)",
+                "Rentabilidad entre dos cierres de mes naturales separados exactamente 12 meses (el último mes cerrado del fondo y el mismo mes un año antes); "
+                "nominal; un VL de un mes aún abierto no cuenta. N/D (<12m): el fondo no tiene 12 meses cerrados."),
     MetricLabel("return_ann", "since_inception", 1, "Rent. desde inicio % anualiz. (real IPC)",
                 "Rentabilidad geométrica ANUALIZADA desde el primer VL del fondo, deflactada por el IPC de España. No es un dato del último año."),
     MetricLabel("return_ann", "since_inception", 0, "Rent. desde inicio % anualiz. (nominal)",
@@ -54,8 +56,8 @@ REPORT_ONLY_LABELS = {
     "peso": MetricLabel("", "", 0, "Peso %", "Peso del fondo en la cartera maestra."),
     "score": MetricLabel("", "", 0, "Score (v1, régimen del escenario)", "Puntuación compuesta v1 calculada bajo el régimen del escenario."),
     "objetivo": MetricLabel("", "", 0, "Obj. IPC+M3 % (nominal anual)", "Objetivo de la cartera: IPC + M3 interanual (nominal, anual)."),
-    "exceso": MetricLabel("", "", 0, "Exceso 1A vs obj. % (nominal)", "Rentabilidad nominal a 1 año menos el objetivo nominal anual: misma base y mismo plazo."),
-    "ventana_1a": MetricLabel("", "", 0, "Ventana 1A (meses)", "Plazo real, en meses, de la ventana de la columna «Rent. 1A» (los VL mensuales son el último de cada mes)."),
+    "exceso": MetricLabel("", "", 0, "Exceso 12M vs obj. % (nominal)", "Rent. 12M cerrados (nominal) menos el objetivo nominal anual: misma base y mismo plazo de 12 meses."),
+    "fin_ventana_12m": MetricLabel("", "", 0, "Fin ventana 12M", "Último cierre de mes de la ventana de «Rent. 12M cerrados»; la ventana empieza en el cierre del mismo mes un año antes."),
     "historia": MetricLabel("", "", 0, "Historia (años)", "Años entre el primer y el último VL mensual del fondo."),
     "fecha_vl": MetricLabel("", "", 0, "Fecha último VL", "Fecha del último VL del fondo: todas las rentabilidades de la fila son a esa fecha."),
     "vl_obsoleto": MetricLabel("", "", 0, "VL obsoleto", "SI si el último VL es anterior al límite de antigüedad de P3 (`P3_FUND_NAV_MAX_AGE_DAYS`); NO si no lo es."),
@@ -63,6 +65,11 @@ REPORT_ONLY_LABELS = {
     "ocf": MetricLabel("", "", 0, "Gastos corrientes (OCF) %", "Gasto corriente anual del KID. Ya está descontado en el VL: no se resta otra vez de las rentabilidades."),
     "entrada_db": MetricLabel("", "", 0, "Comisión entrada DB %", "Comisión de suscripción que aplica Deutsche Bank según su ficha mensual (una vez, a la compra)."),
     "salida": MetricLabel("", "", 0, "Comisión salida %", "Comisión de reembolso aplicada que declara el KID (una vez, a la venta)."),
+    # FND-0492 G1: the label carries the fee basis; formula in shared/fee_scales.NET_ESTIMATE_FORMULA (H = shared.config.NET_ESTIMATE_FEE_AMORTISATION_MONTHS)
+    "neta_12m": MetricLabel("", "", 0, "Rent. neta est. 12M %",
+                            "Rent. 12M cerrados (el VL ya descuenta el OCF: no se resta otra vez) menos la custodia DB anual (mientras no se conoce cuenta 0: PROVISIONAL) "
+                            "menos (comisión de entrada DB + comisión de salida) / H x 12, con H = 12 meses. N/D (no contratable DB): la clase no se puede comprar en DB; "
+                            "N/D: sin 12 meses cerrados o con una comisión desconocida."),
 }
 
 
@@ -78,13 +85,23 @@ def label_for(metric: str, horizon: str, real_flag: int) -> str:
     return metric_label(metric, horizon, real_flag).label
 
 
+def net_estimate_basis() -> str:
+    """The fee basis of every net figure: PROVISIONAL while the DB custody rate is unknown (shared.config.NET_ESTIMATE_DB_CUSTODY_ANNUAL None, FND-0438 D1),
+    else the rate used. Read at call time, so setting the rate relabels the next report."""
+    from shared import config
+    rate = getattr(config, "NET_ESTIMATE_DB_CUSTODY_ANNUAL", None)
+    return config.NET_ESTIMATE_PROVISIONAL_LABEL if rate is None else f"custodia DB {float(rate) * 100:.2f}% anual"
+
+
 def report_label(key: str) -> str:
-    return REPORT_ONLY_LABELS[key].label
+    """The header of a report-only column; the net estimate carries its fee basis in the header (FND-0492 G1)."""
+    label = REPORT_ONLY_LABELS[key].label
+    return f"{label} ({net_estimate_basis()})" if key == "neta_12m" else label
 
 
 def legend_lines(keys=None) -> list:
     """`header: definition` lines for the legend footer, for the declared metric labels (all, in declaration order) plus the report-only ones named in `keys`."""
     out = [f"{m.label}: {m.definition}" for m in _LABELS]
     for k in (REPORT_ONLY_LABELS if keys is None else keys):
-        out.append(f"{REPORT_ONLY_LABELS[k].label}: {REPORT_ONLY_LABELS[k].definition}")
+        out.append(f"{report_label(k)}: {REPORT_ONLY_LABELS[k].definition}")
     return out

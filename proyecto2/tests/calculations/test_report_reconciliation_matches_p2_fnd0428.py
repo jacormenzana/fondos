@@ -64,3 +64,23 @@ def test_a_launched_this_year_fund_agrees_in_both():
     nav = pd.DataFrame({"date": pd.to_datetime(["2026-02-27", "2026-10-31"]), "nav": [100.0, 107.0]})
     assert ytd_return(nav)["partial"] is True
     assert rr.recompute_headline(nav)["ytd"] == pytest.approx(0.07)
+
+
+# ---- FND-0492 N4: the independent closed-12M window equals P2's closed_month_window ----
+_CLOSED_CASES = dict(CASES, **{
+    "young": _series("2026-01-31", "2026-10-31"),
+    "base_missing": _series("2024-01-31", "2026-10-31", drop=["2025-10-31"]),
+    "last_business_day": pd.DataFrame({"date": pd.to_datetime(["2025-10-31", "2026-04-30", "2026-10-30"]), "nav": [100.0, 104.0, 107.0]}),
+})
+
+
+@pytest.mark.parametrize("case", sorted(_CLOSED_CASES))
+def test_closed_12m_matches_p2(case):
+    from src.calculations.returns import closed_month_window
+    nav = _CLOSED_CASES[case]
+    p2 = closed_month_window(nav, 12)
+    mine = rr.closed_12m(nav)
+    assert (p2 is None) == (mine is None)
+    if p2 is not None:
+        assert mine["value"] == pytest.approx(p2["value"], rel=1e-12, abs=1e-12)
+        assert mine["end"] == p2["end_date"] and mine["base"] == p2["base_date"]

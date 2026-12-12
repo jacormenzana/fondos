@@ -40,3 +40,35 @@ def to_ratio(value, column: str) -> Optional[float]:
     if unit == PERCENT:
         v = v / 100.0
     return v if 0.0 <= v <= FEE_RATIO_MAX else None
+
+
+# ---- FND-0492 G1: the net-of-fees 12-month estimate (report only) ---------------------------------------------------------------------------------
+# NAV returns are already net of the OCF, so the OCF is never subtracted. What the NAV does not carry is subtracted: the DB custody / platform rate (unknown until
+# FND-0438 D1: shared.config.NET_ESTIMATE_DB_CUSTODY_ANNUAL is None, the term is 0 and every figure is PROVISIONAL) and the one-off entry and exit fees,
+# amortised over H months (shared.config.NET_ESTIMATE_FEE_AMORTISATION_MONTHS):
+#     net_12m = gross_12m(NAV) - custody_annual - (entry + exit) / H * 12
+# Turnover cost belongs to the backtest aggregate, never to a row.
+NET_ESTIMATE_FORMULA = "neta est. 12M = rent. 12M cerrados (VL, ya neta de OCF) - custodia DB anual - (entrada DB + salida) / H x 12"
+
+
+def net_estimate_12m(gross_12m, entry_ratio, exit_ratio, custody_annual: Optional[float] = None, amortisation_months: int = 12) -> Optional[float]:
+    """The net 12-month estimate (a fraction) or None when the gross return or either one-off fee is unknown (a NULL never enters the sum). Fees are RATIOS
+    (`to_ratio` first); custody None = unknown, counted as 0 (the caller labels the figure PROVISIONAL)."""
+    if gross_12m is None or entry_ratio is None or exit_ratio is None or amortisation_months <= 0:
+        return None
+    try:
+        g = float(gross_12m)
+    except (TypeError, ValueError):
+        return None
+    if g != g:
+        return None
+    return g - float(custody_annual or 0.0) - (float(entry_ratio) + float(exit_ratio)) / amortisation_months * 12
+
+
+def weighted_with_coverage(rows) -> dict:
+    """{value, coverage}: the weight-renormalised mean of the valid values of `rows` = (weight, value or None), and the share of the total weight it covers.
+    value None when no row is valid (never 0). Pure."""
+    total = sum(float(w) for w, _ in rows if w is not None)
+    valid = [(float(w), float(v)) for w, v in rows if w is not None and v is not None]
+    wv = sum(w for w, _ in valid)
+    return {"value": (sum(w * v for w, v in valid) / wv) if wv > 0 else None, "coverage": (wv / total) if total > 0 else 0.0}

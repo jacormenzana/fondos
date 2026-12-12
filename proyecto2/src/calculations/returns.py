@@ -131,6 +131,38 @@ def ytd_return(nav_df: pd.DataFrame, as_of=None, max_staleness_bdays: "int | Non
     return {"value": end_nav / base_nav - 1.0, "base_date": base_date, "end_date": end_date, "partial": partial}
 
 
+def closed_month_window(nav_df: pd.DataFrame, months: int, tolerance_days: "int | None" = None) -> "dict | None":
+    """FND-0492 A1: the cumulative return between two CLOSED calendar month-ends exactly `months` apart (`trailing_12m_closed` for months=12).
+
+    A row closes its month when it is dated within `tolerance_days` (default `shared.nav_month_end.MONTH_CLOSE_TOLERANCE_DAYS`) of the calendar month-end,
+    the same rule as the month-end labels; an open month's row (an intra-month last NAV) never ends the window. End E = the newest closing row; base = the row
+    that closes the month `months` before E's month. Both are REQUIRED: a fund without a closing row `months` back (a young fund, or a missing base month)
+    gets None, never a shorter window. Not annualised (for months=12 the cumulative return IS the 12-month return). Unlike `trailing_window` the base row is
+    part of the window, so the return spans exactly `months` monthly returns. Pure. Returns {value, base_date, end_date, n_rows} (dates = month-end labels)."""
+    if nav_df is None or nav_df.empty or months <= 0:
+        return None
+    from shared.nav_month_end import MONTH_CLOSE_TOLERANCE_DAYS, month_end_labels
+    from shared.period_key import to_period_key
+    tol = MONTH_CLOSE_TOLERANCE_DAYS if tolerance_days is None else int(tolerance_days)
+    df = nav_df.assign(date=pd.to_datetime(nav_df["date"])).sort_values("date")
+    labels = month_end_labels(df["date"], tol)
+    closes = np.asarray(labels == to_period_key(pd.DatetimeIndex(df["date"])))
+    closed = pd.DataFrame({"label": labels[closes], "nav": df["nav"].to_numpy()[closes]})
+    if closed.empty:
+        return None
+    closed = closed.drop_duplicates("label", keep="last").reset_index(drop=True)
+    ords = month_ordinals(closed["label"])                       # calendar-month ordinals: the base is found by month, never by a date offset
+    base_pos = np.flatnonzero(ords == ords[-1] - months)
+    if base_pos.size == 0:
+        return None
+    b = int(base_pos[0])
+    base_nav, end_nav = float(closed["nav"].iloc[b]), float(closed["nav"].iloc[-1])
+    if not (np.isfinite(base_nav) and np.isfinite(end_nav)) or base_nav <= 0:
+        return None
+    return {"value": end_nav / base_nav - 1.0, "base_date": pd.Timestamp(closed["label"].iloc[b]),
+            "end_date": pd.Timestamp(closed["label"].iloc[-1]), "n_rows": len(closed) - b}
+
+
 def _month_ords(series: pd.Series, dates) -> "np.ndarray | None":
     """Calendar-month ordinals aligned with `series`, or None (= the stored row convention) when ANNUALIZATION_BY_DATES_ENABLED is off,
     no dates were given, or they do not match the series (FND-0253)."""
