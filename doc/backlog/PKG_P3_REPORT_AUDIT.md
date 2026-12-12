@@ -1,6 +1,6 @@
 # Package: P3 report audit (DRAFT b20261130015713), ticket FND-0492
 
-One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S1 part 1. Plan: Revision 4, approved 2026-12-12 (owner).
+One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S1 part 2. Plan: Revision 4, approved 2026-12-12 (owner).
 
 **Exit metric.** (1) The cover shows the backtest net of fees against the matched pool, at real fees (FND-0438 D1) or labelled PROVISIONAL. (2) 0 invariant violations on the regenerated report. (3) PRODUCTION FX <= 30 % (0.8 swap) or an owner-ruled exception (0.7). Time box: 3 sessions (S1 Phase 0, S2 Phase 1a + D5 draft, S3 Phase 2a + exit measurement).
 
@@ -26,10 +26,22 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S
   - The 22:50 workbook (sha256 `4533278a…`) was saved by **LibreOffice Calc 26.8.3.1** at 2026-12-09 00:00:48 after 5 minutes of editing (`docProps/app.xml` `TotalTime=5`).
   - It was opened from Explorer at 23:55:25 (the Recent `.lnk`); `creator=openpyxl` is the original creator, kept by Calc.
   - No pipeline writer, scheduled task or agent session was involved: it was a manual edit (FND-0492 log 3744).
-- **0.6 quarantine: blocked.** The workbook is open in another program (WinError 32). The tool refuses without moving anything.
+- **0.6 quarantine: done.** The 22:50 workbook, its month table and its manifest are in `out/reports/p3/borradores/quarantine/` with their hashes recorded (`.quarantine.json`). The sealed regeneration is the owner's (section 2).
+- **0.10 groups: done** (`11d26e5`).
+  - `shared/manager_groups.py` (29 houses, 14 hosting ManCos) and `report_integrity.py --groups`.
+  - Under the house key, 6 of 26 DRAFTs breach the cap; the raw-string key catches none:
+    - Amundi ×3 (12-08 17:18);
+    - Deutsche Bank / DWS ×3 (11-15 00:25, including the A2 pair);
+    - JPMorgan ×3 (4 October DRAFTs).
+  - PRODUCTION and the 22:50 DRAFT are clean. Drift list: 0.
+  - GLEIF alternative: FND-0493, deferred to 2027-06-01. Numbers on FND-0490 (log 3748).
+- **0.9 partial** (FND-0438 log 3752; artifacts in `out/audit/p3_report_audit/`):
+  - Group-cap replay (real builder, today's candidates): 5 of 30 funds change, one-way turnover 7.5 %, FX 30.0 % in both. Not selection-neutral, so the cap change stays in the post-R6 batch.
+  - US-index share from stored attributes (`Strategy` Indexado/Pasivo + North America): 17:18 DRAFT 9.0 %, 22:50 DRAFT 4.5 %, PRODUCTION 7.0 %.
+  - The audit's 12.5 % includes LU0474966164 (Pictet USA Index), stored as `Activo`: P1 defect **FND-0494** (opened, not worked).
 
 ## 2. Owner actions (cmd.exe, repo root)
-1. Close the 12-08 22:50 workbook (LibreOffice). Then the agent runs `report_integrity.py --quarantine` and the owner regenerates `scripts\launch\P3_generateReport.bat --scenario cartera_shock_energetico_202612_b20261208225059`.
+1. Regenerate the quarantined report, sealed: `scripts\launch\P3_generateReport.bat --scenario cartera_shock_energetico_202612_b20261208225059`.
 2. FX runbook (`out/audit/fnd0325_flip/RUNBOOK.md`):
    - steps 5-6 now;
    - then `scripts\launch\P3_buildPortfolio.bat --no-shadow --dry-run`, which must print the MEASUREMENT BUILD line first;
@@ -39,12 +51,12 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S
 ## 3. Next (agent)
 | # | Item | Depends on |
 |---|---|---|
-| 0.6 | quarantine + verify (ALTERED in quarantine, MATCH for the new file) | owner action 1 |
+| 0.6 | `--verify` after the regeneration: MATCH for the new file | owner action 1 |
 | 0.3 | measurement DRAFT on FND-0438: diff vs the 12-08 DRAFTs and PRODUCTION (FX %, access, twins, groups); `p3_shadow_read.py` December row unchanged | owner action 2 |
 | 0.7 | transitional PRODUCTION exception draft on FND-0325 (2027-01-31 = review milestone) | 0.3 numbers |
 | 0.8 | swap-vs-exception table (DB-accessible, entry = exit = 0, non-duplicate, non-exposed substitutes; full-cycle cost) | 0.3 |
-| 0.9 | measure-first replays (A1 closed-month window; group cap; US-index cap; regime persistence); merge rule Spearman >= 0.99 + identical top-10 | - |
-| 0.10 | `report_integrity.py --groups` + first `shared/manager_groups.py` (overrides only for drift-list names; hosting ManCos never group) | - |
+| 0.9a | **A1 closed-month replay (first task).** A1 reaches the score only via `momentum_rank` (from `momentum_1y` / `momentum_3y` on `trailing_window`) and the rolling_3y slopes. Steps: recompute momentum for the universe from `fund_nav_monthly` with the closed-month window (peers' `rolling_Ny` the same way), re-score in memory (`score_funds_from_df`), rebuild with the replica (`b5_replica_gap.py` pattern). **Merge rule:** Spearman >= 0.99 and identical top-10 in all 3 sub-portfolios, else two steps | - |
+| 0.9b | regime persistence: switch-driven turnover over the 18 switches | - |
 | S2 | Phase 1a: generator invariants, warning block, E-01..E-08, C1, A4, G2; D5 draft by 2026-12-31 | S1 |
 
 ## 4. Deviations from the plan (recorded)
