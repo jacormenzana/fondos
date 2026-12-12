@@ -1,6 +1,6 @@
 # Package: P3 report audit (DRAFT b20261130015713), ticket FND-0492
 
-One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S1 part 3 (0.9 done). Plan: Revision 4, approved 2026-12-12 (owner).
+One page, rewritten in place (never amended). Last rewrite: 2026-12-12, S2 (Phase 1a delivered, D5 drafted). Plan: Revision 4, approved 2026-12-12 (owner).
 
 **Exit metric.** (1) The cover shows the backtest net of fees against the matched pool, at real fees (FND-0438 D1) or labelled PROVISIONAL. (2) 0 invariant violations on the regenerated report. (3) PRODUCTION FX <= 30 % (0.8 swap) or an owner-ruled exception (0.7). Time box: 3 sessions (S1 Phase 0, S2 Phase 1a + D5 draft, S3 Phase 2a + exit measurement).
 
@@ -47,6 +47,14 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S
     - Switch months carry 25.7 % of the turnover cost (23 of 91 bp/yr). A persistence rule is worth at most about 23 bp/yr.
     - Three quarters of the rotation is ranking churn inside stable regimes.
 
+- **S2 = Phase 1a delivered** (no selection change: scorer and builder untouched):
+  - `4f3d8c1` report truth: E-01 CLI label "CLI Alemania (proxy zona euro)"; E-02/E-03 5_Macro on 36 calendar months, a missing month is a SIN DATO row and MM3/MM6 never span it; E-04 2_Regimen marks carried-forward cells `*` and prints the last published month per column; E-05 PLANO trend; E-06 objective at 2 decimals; E-07 uninvested cash vs money-market weight (16.5 % on the 17:18 DRAFT); E-08 3_Backtesting in one unit (fractions, `(pp)` headers, non-overlap note); C1 prints NO; A4 cover SRRI (17:18 DRAFT: KIID 2.7 / realised 3.7, |diff| >= 1: 25, >= 2: 8); G2 OCF / DB entry / exit columns, one scale in `shared/fee_scales.py` (also used by S3's net estimate).
+  - `25914d0` warning block (`proyecto3/src/report_warnings.py`, WARN only) on the cover and in the promotion printout: suspected same-underlying pairs across any manager, houses above the cap (house key), drift names, North America index / equity share. 17:18 DRAFT: Amundi x3 and three tracker pairs; PRODUCTION: the DWS pair.
+  - `f5d3758` generator invariants (`check_invariants`, `[GATE:REPORT_INVARIANT]`, raises before the file is written): unique holding identity, weights + declared cash = 1, a legend line for every metric header, one number format per column and `%` headers hold fractions (Peso, DD corto 6M and Vol ajustada 3M moved from percent units to fractions).
+  - **Exit check of Phase 1a:** the 12-08 17:18 DRAFT regenerated into the scratchpad with the live DB: 0 invariant violations, sealed, warning block with the Amundi trio (110 s).
+  - Found and fixed on the way: the launcher e2e stub tree lacked `report_seal.py` since S1 (`79dc4fd`), 23 e2e tests red; now copied.
+  - **D5 drafted:** `doc/decisiones/DRAFT_D5_STOP_REDESIGN.md` (criteria C1-C6, decision matrix; every value [OWNER]).
+
 ## 2. Owner actions (cmd.exe, repo root)
 1. Done: the quarantined report was regenerated and sealed (MATCH).
 2. FX runbook (`out/audit/fnd0325_flip/RUNBOOK.md`):
@@ -54,6 +62,7 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S
    - then `scripts\launch\P3_buildPortfolio.bat --no-shadow --dry-run`, which must print the MEASUREMENT BUILD line first;
    - then steps 7-8 with `--no-shadow` (measurement DRAFT, NOT FOR PROMOTION; the freeze refuses it anyway).
 3. 0.0 (not blocking): the fees actually paid at DB (custody/platform, entry/exit, retrocessions) on FND-0438.
+4. **D5 by 2026-12-31:** set the [OWNER] values of `doc/decisiones/DRAFT_D5_STOP_REDESIGN.md` (C1 bound, C2b probability, C3 floor and whether binding, C4); the agent then commits it as `D5_STOP_REDESIGN.md`.
 
 ## 3. Next (agent)
 | # | Item | Depends on |
@@ -61,10 +70,13 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12, end of S
 | 0.3 | measurement DRAFT on FND-0438: diff vs the 12-08 DRAFTs and PRODUCTION (FX %, access, twins, groups); `p3_shadow_read.py` December row unchanged | owner action 2 |
 | 0.7 | transitional PRODUCTION exception draft on FND-0325 (2027-01-31 = review milestone) | 0.3 numbers |
 | 0.8 | swap-vs-exception table (DB-accessible, entry = exit = 0, non-duplicate, non-exposed substitutes; full-cycle cost) | 0.3 |
-| S2 | Phase 1a: generator invariants, warning block, E-01..E-08, C1, A4, G2; D5 draft by 2026-12-31 | S1 |
+| C6 | survivorship margin for D5 (830 retired 2022-2026 vs survivors by nature, read-only) | before R6 |
 | S3 | Phase 2a+2b **merged** (0.9a): `trailing_window` becomes the closed-month rule for every `rolling_Ny` and momentum, CALC_VERSION bump, span gate, net estimate; in the background: timeseries recompute, PIT cold run, T3 windows; then re-run `replay_09a_a1*.py` | S2 |
 
 ## 4. Deviations from the plan (recorded)
 - The seal logic is a small module, `proyecto3/src/report_seal.py`, shared by the generator, the gate and the CLI, so the promotion command does not import the report module. The plan's inventory named the gate and the CLI, not the module.
 - The seal gate has a kill switch (`P3_REPORT_SEAL_GATE_ENABLED`, ON; False prints and blocks nothing), like every other P3 gate.
 - The earlier claim that "openpyxl rewrote the file" was wrong: LibreOffice wrote it (section 1).
+- Two invariants move from S2 to S3, with the closed-month window: the per-period span check and the independent closed-month re-derivation of the headline returns. On the current rolling window (A1) they would refuse every report, including the monthly DRAFT task.
+- The warning block reads `fund_master.Strategy` (declared in `SELECTION_EXEMPT`, report only). `Geography` is stored in English ("North America"); the SCHEMA_REFERENCE row still lists Spanish values (doc drift, not fixed here).
+- `scripts/audit/p3/b5_report_vs_gold.py` reads the weight cell both ways (fraction since S2, percent in older reports).
