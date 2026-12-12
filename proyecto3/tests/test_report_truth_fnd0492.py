@@ -127,3 +127,50 @@ def test_an_unreadable_block_is_printed_not_raised():
             raise RuntimeError("boom")
     w = rw.collect(_Bad(), "sid")                                           # no rollback method: still no exception
     assert rw.warning_lines(w) == ["AVISOS NO CALCULABLES: RuntimeError: boom"]
+
+
+# ---------------- generator invariants ----------------
+from openpyxl import Workbook
+
+
+def _wb(isins=("A", "B"), peso_fmt="0.00%", peso_vals=(0.5, 0.5), extra_header=None):
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "1_Cartera"
+    headers = ["Sub-cartera", "ISIN", "Peso %", "Score (v1, régimen del escenario)"] + ([extra_header] if extra_header else [])
+    for c, h in enumerate(headers, 1):
+        ws.cell(2, c, h)
+    for r, (isin, w) in enumerate(zip(isins, peso_vals), 3):
+        ws.cell(r, 1, "Defensiva")
+        ws.cell(r, 2, isin)
+        ws.cell(r, 3, w).number_format = peso_fmt
+        ws.cell(r, 4, 0.7)
+    ws.cell(r + 2, 1, "LEYENDA DE COLUMNAS")
+    return wb
+
+
+def test_invariants_pass_on_a_clean_workbook():
+    mr.check_invariants(_wb(), {"A": 0.5, "B": 0.5}, 0.0)
+
+
+@pytest.mark.parametrize("wb, weights, cash, needle", [
+    (_wb(isins=("A", "A")), {"A": 0.5, "B": 0.5}, 0.0, "ISIN repetido"),
+    (_wb(), {"A": 0.5, "B": 0.4}, 0.0, "cobertura"),
+    (_wb(), {"A": 0.5, "B": 0.5, "C": 0.0}, 0.0, "ISIN en la hoja"),
+    (_wb(peso_fmt="General", peso_vals=(50.0, 50.0)), {"A": 0.5, "B": 0.5}, 0.0, "cabecera %"),
+    (_wb(extra_header="Columna nueva"), {"A": 0.5, "B": 0.5}, 0.0, "sin leyenda"),
+])
+def test_invariants_refuse(wb, weights, cash, needle):
+    with pytest.raises(mr.ReportInvariantError, match=r"\[GATE:REPORT_INVARIANT\].*" + needle):
+        mr.check_invariants(wb, weights, cash)
+
+
+def test_invariants_refuse_two_formats_in_one_backtesting_column():
+    wb = _wb()
+    ws3 = wb.create_sheet("3_Backtesting")
+    for c, h in enumerate(mr._BT_HEADERS, 1):
+        ws3.cell(5, c, h)
+    ws3.cell(6, 1, "GLOBAL"); ws3.cell(6, 4, 0.03).number_format = "0.0%"
+    ws3.cell(7, 1, "Expansion"); ws3.cell(7, 4, 3.0).number_format = "General"
+    with pytest.raises(mr.ReportInvariantError, match="varios formatos"):
+        mr.check_invariants(wb, {"A": 0.5, "B": 0.5}, 0.0)

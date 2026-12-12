@@ -52,4 +52,4 @@ def test_report_column_is_on_and_is_wired_only_behind_the_switch():
     body = ast.get_source_segment(src, fn)
     assert 'headers.append("Calidad P1")' in body and "if _p1q_on:" in body
     assert "p1_quality_notes(conn, [r[1] for r in rows]) if _p1q_on else {}" in body
-    assert mr._PCT_COLS == {8, 9, 10, 11, 16, 17, 18}                                   # the new column is text, not a percentage
+    assert mr._PCT_COLS == {6, 8, 9, 10, 11, 16, 17, 18, 29, 30}                                   # the new column is text, not a percentage

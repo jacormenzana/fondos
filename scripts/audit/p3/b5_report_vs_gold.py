@@ -70,7 +70,10 @@ def main(argv=None) -> int:
         b, i = r[col["Sub-cartera"]], r[col["ISIN"]]
         seen.add((b, i))
         w = gw.get((b, i))
-        if w is None or abs(100 * w - float(r[col["Peso %"]])) > TOL_PCT:
+        # FND-0492 E-08: since 2026-12-12 the weight cell is a fraction (0.0%); older reports stored percent units (a weight is 3-20 %, so < 1 is a fraction)
+        cell_w = float(r[col["Peso %"]])
+        cell_pct = 100 * cell_w if cell_w < 1 else cell_w
+        if w is None or abs(100 * w - cell_pct) > TOL_PCT:
             bad["weight"].append((b, i, r[col["Peso %"]], None if w is None else round(100 * w, 4)))
         s = fs.get((b, i))
         if s is None or abs(s - float(r[col["Score (v1, régimen del escenario)"]])) > TOL_VAL:

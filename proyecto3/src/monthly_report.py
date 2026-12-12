@@ -46,8 +46,10 @@ from shared import config as _shared_config
 from shared.objective import net_band_text, yoy_by_date as _yoy_by_date
 from shared import metric_labels as _metric_labels, report_reconciliation as _report_reconciliation   # FND-0428
 
-# Columns of 1_Cartera whose value is a percentage in percent units (the cell shows value/100 as 0.00%): Retorno real, Max DD, YTD, 1A, Objetivo, Exceso, Divisa.
-_PCT_COLS = {8, 9, 10, 11, 16, 17, 18}
+# Columns of 1_Cartera whose value is a percentage in percent units (the cell shows value/100 as 0.00%): Peso, Retorno real, Max DD, YTD, 1A, Objetivo,
+# Exceso, Divisa, DD corto 6M, Vol ajustada 3M. FND-0492 E-08: Peso (6) and the two short-horizon columns (29, 30) were left in percent units next to the
+# fractions; every '%' header is now a fraction with a % format (the generator invariant checks it).
+_PCT_COLS = {6, 8, 9, 10, 11, 16, 17, 18, 29, 30}
 
 _DEFAULT_REPORTS_DIR = REPORT_DIRS["p3"]          # out/reports/p3 (single source: shared/config.py)
 from proyecto3.src import scenario_lifecycle as _lifecycle
@@ -1247,6 +1249,83 @@ def _build_macro_indicadores(ws, conn):
     _autofit(ws)
 
 
+# ============================================================
+# Generator invariants (FND-0492 Phase 1a): checked on the built workbook BEFORE it is saved; a violation raises and no file is written
+# ============================================================
+class ReportInvariantError(RuntimeError):
+    """[GATE:REPORT_INVARIANT]: the built workbook breaks a structural rule of the report."""
+
+
+# 1_Cartera headers that are identity or plain text (not a metric): no legend line needed
+_PLAIN_HEADERS = {"Sub-cartera", "ISIN", "Nombre", "Naturaleza", "Gestora", "Moneda", "Cobertura", "Geografia", "SRRI KIID", "Calidad P1", "Acceso DB"}
+_CASH_TOLERANCE = 1e-4
+
+
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _table_rows(ws, header_row: int, key_col: int = 1):
+    """The data rows under `header_row`, up to the first row whose `key_col` is empty."""
+    r = header_row + 1
+    while r <= ws.max_row and ws.cell(r, key_col).value not in (None, ""):
+        yield r
+        r += 1
+
+
+def _format_problems(ws, sheet: str, header_row: int, rows: list, percent_headers: bool) -> list:
+    """One number format per column; with `percent_headers`, a header carrying '%' holds fractions shown with a % format and no other column
+    does (a percent-unit number next to a fraction was the E-08 defect)."""
+    out = []
+    for col in range(1, ws.max_column + 1):
+        header = ws.cell(header_row, col).value
+        fmts = {ws.cell(r, col).number_format for r in rows if _is_number(ws.cell(r, col).value)}
+        if len(fmts) > 1:
+            out.append(f"{sheet} '{header}': varios formatos {sorted(fmts)}")
+        if percent_headers and fmts and header:
+            is_pct = "%" in str(header)
+            if is_pct != all("%" in f for f in fmts):
+                out.append(f"{sheet} '{header}': {'cabecera %' if is_pct else 'cabecera sin %'} con formato {sorted(fmts)}")
+    return out
+
+
+def check_invariants(wb, scenario_weights: dict, declared_cash: float) -> None:
+    """Raise ReportInvariantError listing every violation (at most 10 in the message):
+      - unique holding identity: one 1_Cartera row per ISIN, and exactly the scenario's ISINs;
+      - aggregate coverage: the scenario's weights plus its declared cash add up to 1;
+      - label <-> series: every metric header of 1_Cartera has its line in the legend (shared/metric_labels.py);
+      - one unit per sheet: one number format per column in 1_Cartera and in the 3_Backtesting regime table, and '%' headers hold fractions.
+    The per-period span invariant and the independent closed-month re-derivation land with the closed-month window (FND-0492 S3): on the current
+    rolling window (A1) they would refuse every report."""
+    problems = []
+    ws = wb["1_Cartera"]
+    headers = [c.value for c in ws[2]]
+    rows = list(_table_rows(ws, 2, key_col=2))
+    isins = [ws.cell(r, 2).value for r in rows]
+    repeated = sorted({i for i in isins if isins.count(i) > 1})
+    if repeated:
+        problems.append(f"1_Cartera: ISIN repetido {repeated}")
+    if sorted(set(isins)) != sorted(scenario_weights):
+        problems.append(f"1_Cartera: {len(set(isins))} ISIN en la hoja frente a {len(scenario_weights)} en el escenario")
+    total = sum(scenario_weights.values()) + float(declared_cash or 0.0)
+    if abs(total - 1.0) > _CASH_TOLERANCE:
+        problems.append(f"cobertura: pesos + liquidez declarada = {total:.6f}, no 1")
+    legend = {line.split(": ", 1)[0] for line in _metric_labels.legend_lines()}
+    unlabelled = [h for h in headers if h and h not in _PLAIN_HEADERS and h not in legend]
+    if unlabelled:
+        problems.append(f"1_Cartera: cabeceras sin leyenda {unlabelled}")
+    problems += _format_problems(ws, "1_Cartera", 2, rows, percent_headers=True)
+    if "3_Backtesting" in wb.sheetnames:
+        ws3 = wb["3_Backtesting"]
+        hdr = next((r for r in range(1, ws3.max_row + 1) if ws3.cell(r, 1).value == _BT_HEADERS[0]), None)
+        if hdr is None:
+            problems.append("3_Backtesting: falta la tabla por regimen")
+        else:
+            problems += _format_problems(ws3, "3_Backtesting", hdr, list(_table_rows(ws3, hdr)), percent_headers=False)
+    if problems:
+        raise ReportInvariantError(f"[GATE:REPORT_INVARIANT] {len(problems)} violacion(es): " + "; ".join(problems[:10]))
+
+
 DRAFTS_SUBDIR = "borradores"               # informes de escenarios que no estan en PRODUCCION (borradores, --scenario)
 
 
@@ -1314,6 +1393,8 @@ def generate_report(
     _build_macro_indicadores(ws5, conn)
     print("  5_Macro_Indicadores OK")
 
+    # FND-0492: the structural invariants on the built workbook; a violation raises here and nothing is written
+    check_invariants(wb, _scenario_weights(conn, scenario_id), _lifecycle.declared_cash(conn, scenario_id))
     wb.save(output_path)
     if backtest:
         _save_backtest_evidence(output_path, backtest, scenario_id)

@@ -28,6 +28,9 @@ def report(monkeypatch, tmp_path):
     monkeypatch.setattr(mr, "_build_backtesting", lambda ws, conn, scenario_id=None, score_version="v1": None)
     monkeypatch.setattr(mr, "_build_rotacion", lambda ws, conn, sid: calls["rotacion"].append(sid))
     monkeypatch.setattr(mr, "_build_macro_indicadores", lambda ws, conn: None)
+    monkeypatch.setattr(mr, "check_invariants", lambda wb, weights, cash: None)     # FND-0492: the invariants have their own tests
+    monkeypatch.setattr(mr, "_scenario_weights", lambda conn, sid: {})
+    monkeypatch.setattr(mr._lifecycle, "declared_cash", lambda conn, sid: 0.0)
     return calls, tmp_path
 
 

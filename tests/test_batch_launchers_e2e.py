@@ -125,6 +125,7 @@ class Tree:
         (self.root / "proyecto3/__init__.py").touch()
         (self.root / "proyecto3/src/__init__.py").touch()
         shutil.copy(REAL / "proyecto3" / "src" / "scenario_lifecycle.py", self.root / "proyecto3/src")   # pure stdlib: the real one
+        shutil.copy(REAL / "proyecto3" / "src" / "report_seal.py", self.root / "proyecto3/src")          # FND-0492: p3_generate_report imports it; pure stdlib
         (self.root / "proyecto3/src/monthly_report.py").write_text(       # records itself in the trace: a launcher that ran it ran a real report
             "import os\n\ndef generate_report(c, output_dir=None, scenario_id=None):\n"
             "    with open(os.environ['STUB_TRACE'], 'a') as f:\n"

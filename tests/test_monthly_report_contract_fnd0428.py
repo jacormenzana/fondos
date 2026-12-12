@@ -41,7 +41,7 @@ def test_the_excess_is_checked_like_for_like_and_never_uses_the_real_return():
 
 def test_percentage_columns_are_the_ones_the_sheet_labels_as_percentages():
     # 8 real since-inception, 9 max dd, 10 ytd, 11 1y, 16 objective, 17 excess, 18 fx contribution
-    assert mr._PCT_COLS == {8, 9, 10, 11, 16, 17, 18}
+    assert mr._PCT_COLS == {6, 8, 9, 10, 11, 16, 17, 18, 29, 30}
 
 
 def _nav(first="2018-01-31", last="2026-10-31", g=0.004):
