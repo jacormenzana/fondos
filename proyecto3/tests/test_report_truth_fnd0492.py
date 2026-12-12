@@ -252,7 +252,8 @@ def test_net_header_carries_the_provisional_label_until_d1(monkeypatch):
 
 
 def test_the_report_labels_name_the_closed_12m_basis():
-    assert ml.label_for("return_cum", cfg.CLOSED_MONTH_12M_HORIZON, 0) == "Rent. 12M cerrados % (nominal)"
+    assert ml.label_for("return_cum", cfg.CLOSED_MONTH_12M_HORIZON, 0) == "Rent. 12M cerrados % (nominal, EUR)"
+    assert ml.label_for("return_cum", "ytd", 0) == "Rent. YTD % (nominal, EUR)"           # FND-0471: the stored returns are the EUR view
     assert "12M" in ml.report_label("exceso")
     with pytest.raises(KeyError):
         ml.label_for("return_ann", "rolling_1y", 0)                    # "Rent. 1A" left the report

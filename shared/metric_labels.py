@@ -24,12 +24,16 @@ class MetricLabel:
 
 
 _LABELS = (
-    MetricLabel("return_cum", "ytd", 0, "Rent. YTD % (nominal)",
-                "Rentabilidad acumulada del año natural hasta el último VL del fondo; nominal; no anualizada. Un fondo lanzado este año muestra la rentabilidad desde su primer VL."),
+    # FND-0471 (owner ruling 2026-12-12, case IE00B8JDQ960): the stored returns are the EUR view (shared/eur_nav.py), so the header and legend say EUR
+    MetricLabel("return_cum", "ytd", 0, "Rent. YTD % (nominal, EUR)",
+                "Rentabilidad acumulada del año natural hasta el último VL del fondo; nominal; no anualizada; en EUR: el VL de una clase en otra divisa se "
+                "convierte al tipo de referencia del BCE de su fecha, así que incluye el efecto divisa (una clase sin cobertura puede ganar en EUR y perder en "
+                "su divisa). Un fondo lanzado este año muestra la rentabilidad desde su primer VL."),
     # FND-0492 A1/N4: replaces "Rent. 1A" (rolling_1y dropped its base month: 11 monthly returns, often to an intra-month VL)
-    MetricLabel("return_cum", "trailing_12m_closed", 0, "Rent. 12M cerrados % (nominal)",
+    MetricLabel("return_cum", "trailing_12m_closed", 0, "Rent. 12M cerrados % (nominal, EUR)",
                 "Rentabilidad entre dos cierres de mes naturales separados exactamente 12 meses (el último mes cerrado del fondo y el mismo mes un año antes); "
-                "nominal; un VL de un mes aún abierto no cuenta. N/D (<12m): el fondo no tiene 12 meses cerrados."),
+                "nominal; en EUR: el VL de una clase en otra divisa se convierte al tipo de referencia del BCE de su fecha, así que incluye el efecto divisa; "
+                "un VL de un mes aún abierto no cuenta. N/D (<12m): el fondo no tiene 12 meses cerrados."),
     MetricLabel("return_ann", "since_inception", 1, "Rent. desde inicio % anualiz. (real IPC)",
                 "Rentabilidad geométrica ANUALIZADA desde el primer VL del fondo, deflactada por el IPC de España. No es un dato del último año."),
     MetricLabel("return_ann", "since_inception", 0, "Rent. desde inicio % anualiz. (nominal)",
