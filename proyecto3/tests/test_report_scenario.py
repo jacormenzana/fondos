@@ -74,3 +74,19 @@ def test_build_default_id_is_unique_per_build_and_never_the_monthly_collision():
     assert b._default_scenario_id("Shock_Energetico", date(2026, 10, 11)).startswith("cartera_shock_energetico_")
     ids = {lc.build_scenario_id("Shock_Energetico", datetime(2026, 10, 11, 0, 0, s)) for s in range(5)}
     assert len(ids) == 5
+
+
+def test_the_written_report_is_sealed_and_only_a_match_report_is_regenerated(monkeypatch, report):
+    """FND-0492: generate_report seals what it writes; a second run replaces a MATCH report, and an edited one stops the run before any sheet is built."""
+    from proyecto3.src import report_seal as rs
+    calls, out = report
+    monkeypatch.setattr(lc, "resolve_report_scenario", lambda conn, explicit=None: (explicit, False))
+    path = mr.generate_report(object(), output_dir=str(out), scenario_id="cartera_x_b1")
+    assert rs.verify(path)[0] == rs.MATCH
+    path = mr.generate_report(object(), output_dir=str(out), scenario_id="cartera_x_b1")      # MATCH: replaced, sealed again
+    assert rs.verify(path)[0] == rs.MATCH and len(calls["portada"]) == 2
+    rs.set_readonly([path], False)
+    path.write_bytes(b"edited in LibreOffice")
+    with pytest.raises(rs.ReportSealError, match="ALTERED"):
+        mr.generate_report(object(), output_dir=str(out), scenario_id="cartera_x_b1")
+    assert len(calls["portada"]) == 2 and path.read_bytes() == b"edited in LibreOffice"     # nothing built, the evidence untouched

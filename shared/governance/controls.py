@@ -137,6 +137,10 @@ CONTROLS = (
             "at most one share class of one sub-fund: no two holdings share a fund_family_id, or come from one manager with near-identical monthly returns "
             "(EUR or own-currency view, shared.config.DUPLICATE_FUND_*; proyecto3/src/duplicate_holdings.py); an unreadable input refuses (FND-0446)",
             BLOCK, SOURCE_GATE + "DUPLICATE_FUND", STATUS_ENFORCED),
+    Control("T-REPORT-SEAL", PILLAR_TECHNICAL, "The report read is the report generated", _OWNER_PROMOTION,
+            "the scenario's newest report in REPORT_DIRS['p3']/borradores verifies MATCH against the sha256 seal its generator wrote into the manifest and none of its "
+            "reports is ALTERED; no report or an UNSEALED one refuses too (proyecto3/src/report_seal.py, P3_REPORT_SEAL_GATE_ENABLED; FND-0492)",
+            BLOCK, SOURCE_GATE + "REPORT_ALTERED", STATUS_ENFORCED),
     Control("T-CODE", PILLAR_TECHNICAL, "Code integrity", "owner (release)",
             "HEAD == origin/master as of the last fetch and no modified tracked file (untracked files ignored; decision D1; "
             "run_identity.code_integrity, the predicate the gated push of FND-0273 shares); the cycle preflight only warns (D3)",

@@ -77,6 +77,7 @@ def world(db, monkeypatch):
     import shared.config as _cfg
     monkeypatch.setattr(_cfg, "DATA_SUSPECT_ENABLED", False)     # FND-0394: this world has no fund_metrics (D-DATA-SUSPECT would fail closed, correctly); these tests are about the other controls
     monkeypatch.setattr(_cfg, "P3_PROMOTION_FREEZE", {})         # FND-0492: no owner freeze in this world; the freeze has its own case below
+    monkeypatch.setattr(_cfg, "P3_REPORT_SEAL_GATE_ENABLED", False)   # FND-0492: no report files in this world; the seal has its own case below
     import shared.db
     import shared.backlog_client as bc
     import proyecto3.src.data_freshness as df
@@ -227,6 +228,24 @@ def test_an_active_promotion_freeze_refuses_a_clean_draft_and_no_override_covers
     monkeypatch.setattr(cfg, "P3_PROMOTION_FREEZE", {"ap": "FND-0492", "since": "2000-01-01", "until": "2999-12-31", "reason": "R6 reading pending"})
     _assert_refused(conn, cli.main([SCENARIO, "--accept-alarms", "un motivo suficientemente largo", "--ap", "FND-0492"]), capsys, "PROMOTION_FREEZE")
     assert statuses(conn)[SCENARIO] == "DRAFT"
+
+
+def test_report_seal_gate_refuses_an_unsealed_report_and_passes_a_sealed_one(world, capsys, monkeypatch, tmp_path):
+    """FND-0492: with P3_REPORT_SEAL_GATE_ENABLED the scenario's newest report must verify MATCH against its seal."""
+    conn, _ = world
+    import shared.config as cfg
+    from proyecto3.src import report_seal as rs
+    monkeypatch.setattr(cfg, "P3_REPORT_SEAL_GATE_ENABLED", True)
+    monkeypatch.setattr(cfg, "REPORT_DIRS", {**cfg.REPORT_DIRS, "p3": tmp_path})
+    drafts = tmp_path / "borradores"
+    drafts.mkdir()
+    x = drafts / f"informe_cartera_20261208_{SCENARIO}.xlsx"
+    x.write_bytes(b"PK workbook")
+    _assert_refused(conn, cli.main([SCENARIO]), capsys, "REPORT_ALTERED")               # UNSEALED: written before the seal
+    rs.seal(x, SCENARIO)
+    rc = cli.main([SCENARIO, "--dry-run"])
+    out = capsys.readouterr().out
+    assert rc == cli.RC_OK and "Sello del informe del escenario (T-REPORT-SEAL): MATCH" in out, out
 
 
 def test_an_unreadable_duplicate_check_refuses(world, capsys):

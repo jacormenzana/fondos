@@ -51,6 +51,7 @@ _PCT_COLS = {8, 9, 10, 11, 16, 17, 18}
 
 _DEFAULT_REPORTS_DIR = REPORT_DIRS["p3"]          # out/reports/p3 (single source: shared/config.py)
 from proyecto3.src import scenario_lifecycle as _lifecycle
+from proyecto3.src import report_seal as _report_seal   # FND-0492: seal of the written report (MATCH / ALTERED / UNSEALED)
 from shared import fx_exposure as _fx_exposure
 from shared.db import round_sql, int_cast_sql
 
@@ -1140,6 +1141,10 @@ def generate_report(
     con el aviso NO PRODUCCION, un fichero distinto y la subcarpeta `borradores` del directorio de salida (nunca junto al
     informe oficial).
 
+    El informe queda SELLADO (FND-0492, proyecto3/src/report_seal.py): el manifiesto guarda el sha256 del libro y de la tabla mensual y los
+    ficheros quedan de solo lectura. Un informe del mismo nombre solo se sustituye si su sello verifica MATCH; uno ALTERED o UNSEALED
+    hace fallar la generacion antes de construir (cuarentena primero: scripts/audit/p3/report_integrity.py --quarantine).
+
     Devuelve la ruta del fichero generado.
     """
     scenario_id, is_production = _lifecycle.resolve_report_scenario(conn, scenario_id)
@@ -1152,6 +1157,7 @@ def generate_report(
         output_dir = str(Path(output_dir) / DRAFTS_SUBDIR)
     output_path = Path(output_dir) / filename
     Path(output_dir).mkdir(parents=True, exist_ok=True)
+    _report_seal.prepare_overwrite(output_path)   # FND-0492: replaces only a MATCH report; an edited or unsealed one is quarantined first (raises before building)
 
     clf = RegimeClassifier(conn)
 
@@ -1187,5 +1193,6 @@ def generate_report(
     wb.save(output_path)
     if backtest:
         _save_backtest_evidence(output_path, backtest, scenario_id)
-    print(f"\nInforme generado: {output_path}")
+    seal = _report_seal.seal(output_path, scenario_id)   # FND-0492: after the LAST write; the files become read-only
+    print(f"\nInforme generado: {output_path} (sellado, sha256 {seal['xlsx_sha256'][:12]})")
     return output_path

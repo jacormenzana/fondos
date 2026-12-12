@@ -22,6 +22,8 @@ Puertas (todas deben pasar; --dry-run las evalua sin promover). Cada rechazo lle
     (mismo fund_family_id, o misma gestora con rentabilidades mensuales casi identicas); puerta dura sin override; entrada ilegible = rechazo.
   * PROMOTION_FREEZE (FND-0492): mientras shared.config.P3_PROMOTION_FREEZE esta vigente no se promueve nada; puerta dura sin override; una entrada
     mal formada rechaza; avisa desde P3_PROMOTION_FREEZE_WARN_DAYS antes de 'until'; se levanta solo borrando la entrada.
+  * REPORT_ALTERED (FND-0492, con P3_REPORT_SEAL_GATE_ENABLED; siempre se muestra): el informe mas reciente del escenario en borradores verifica
+    MATCH contra su sello sha256 y ninguno esta ALTERED; sin informe o con uno UNSEALED tambien rechaza; puerta dura sin override.
 El unico override (--accept-alarms "motivo" --ap FND-nnnn) cubre DATA_SCENARIO / RESIDUAL_SCENARIO / DATA_COVERAGE / ALARM_WATCH; exige el ticket que
 corrige la causa y queda en ingestion_log como [OVERRIDE:<puerta>] junto con quien promueve. El anterior PRODUCCION pasa a ARCHIVED.
 
@@ -372,6 +374,15 @@ def main(argv=None) -> int:
         for line in freeze_warnings:
             print(f"AVISO: {line}")
         gate_kw.update(promotion_freeze=freeze_blocker)
+        from proyecto3.src import report_seal                       # FND-0492: always printed; it decides only with P3_REPORT_SEAL_GATE_ENABLED
+        try:
+            seal_problem = report_seal.scenario_seal_problem(Path(_cfg_fz.REPORT_DIRS["p3"]) / "borradores", args.scenario_id)
+        except Exception as exc:                                     # noqa: BLE001 -- an unreadable seal refuses (fail closed)
+            seal_problem = f"no se pudo verificar el sello del informe ({type(exc).__name__}: {exc})"
+        print("Sello del informe del escenario (T-REPORT-SEAL" + ("" if _cfg_fz.P3_REPORT_SEAL_GATE_ENABLED else ", sombra: interruptor apagado") + "): "
+              + ("MATCH" if seal_problem is None else seal_problem))
+        if _cfg_fz.P3_REPORT_SEAL_GATE_ENABLED:
+            gate_kw.update(report_seal_problem=seal_problem)
         if PROMOTION_AUDIT_IDENTITY_GATE_ENABLED:                # FND-0306 (ships OFF): ON uses the DRAFT-vs-audit verdict; an unreadable lineage refuses (fail closed)
             unreadable = ("UNKNOWN", f"no se pudo leer el linaje ({lineage_problem})")
             gate_kw.update(lineage=lineage_results["audit"] if lineage_results else unreadable,

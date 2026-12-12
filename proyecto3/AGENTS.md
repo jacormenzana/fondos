@@ -51,6 +51,7 @@ Loaded by Claude Code the first time a file under `proyecto3/` is read (`proyect
 | `portfolio_engine.py` | `proyecto3/src` |
 | `ranking_levers.py` | `proyecto3/src` |
 | `regime_classifier.py` | `proyecto3/src` |
+| `report_seal.py` | `proyecto3/src` |
 | `scenario_lifecycle.py` | `proyecto3/src` |
 | `score_candidates.py` | `proyecto3/src` |
 | `scorer_config.py` | `proyecto3/src` |
@@ -172,6 +173,8 @@ is active. Each entry carries its ticket, `since` / `until` (at most 90 days: it
 next scoring run (a stored `fund_scores` row is not rewritten by the config change).
 
 **Promotion freeze (FND-0492, `shared.config.P3_PROMOTION_FREEZE`):** while the entry is active (`since` <= today <= `until`, 2026-12-12..2027-05-31) `p3_promote_scenario.py` refuses every scenario as `[GATE:PROMOTION_FREEZE]` (control `G-PROMOTION-FREEZE`, hard, no override; a malformed entry refuses; `scenario_lifecycle.promotion_freeze_verdict`). Building DRAFTs is unaffected; the build and the promotion warn from `P3_PROMOTION_FREEZE_WARN_DAYS` before `until`. It never lifts by itself: lifting = deleting the entry (the post-R6 single promotion), extending = moving `until`. Measurement builds that must leave no R6 evidence use `P3_buildPortfolio.bat --no-shadow`.
+
+**Report seal (FND-0492, `proyecto3/src/report_seal.py`):** `generate_report` writes the sha256 of the workbook and its month table into the manifest (`artifacts`) after the last save and makes the files read-only; it replaces a report of the same name only when it verifies MATCH (an ALTERED or UNSEALED one stops the run before any sheet is built; `p3_generate_report.py` exits 4). Promotion refuses as `[GATE:REPORT_ALTERED]` (control `T-REPORT-SEAL`, `P3_REPORT_SEAL_GATE_ENABLED`, hard) unless the scenario's newest report in `borradores` is MATCH and none is ALTERED. `scripts/audit/p3/report_integrity.py --verify` lists every report's state; `--quarantine FILE` moves an edited one and its evidence to `<folder>/quarantine/` with the hashes recorded.
 
 **Verified-genuine exemptions (FND-0394, `shared/data_exemption.py`, `shared.config.DATA_SUSPECT_EXEMPTIONS`):** the data-suspicion predicate (`shared/data_suspect.py`, `DATA_SUSPECT_ENABLED` ON since 2026-11-12 by owner decision, `shared/config.py:701-703`; OFF is the rollback) flags statistical extremes; an exemption records that a human
 verified named QUANTITIES (`metric|horizon`) of one fund and its family as real (ticket with the evidence, `since` / `until` at most 180 days, reason, evidence), so they stop counting for the DEVIATION and INTEGRITY tiers; a NAV-level flag is never exempted. It warns

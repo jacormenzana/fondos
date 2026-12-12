@@ -11,7 +11,10 @@ PRODUCCION el informe lleva el aviso NO PRODUCCION y su propio nombre de fichero
 --draft informa el DRAFT mas reciente (el que acaba de construir el ciclo, antes de promoverlo): mismo aviso y nombre de fichero;
 sin ningun DRAFT -- o sin el ciclo de vida instalado -- termina con EXIT_NO_SCENARIO. Es explicito: nunca se aplica por defecto.
 
-Codigos de salida: 0 OK | 3 sin escenario que informar | 1 error (excepcion; la deja salir por stderr).
+El informe queda sellado (FND-0492, proyecto3/src/report_seal.py); si ya existe uno del mismo nombre que no verifica MATCH (editado o sin
+sello) no se sobrescribe: EXIT_REPORT_SEAL (4), cuarentena primero con scripts/audit/p3/report_integrity.py --quarantine.
+
+Codigos de salida: 0 OK | 3 sin escenario que informar | 4 informe existente ALTERED/UNSEALED | 1 error (excepcion; la deja salir por stderr).
 """
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
+EXIT_REPORT_SEAL = 4
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
@@ -35,6 +39,7 @@ def main(argv=None) -> int:
     from shared.db import get_connection
     from proyecto3.src import scenario_lifecycle as lifecycle
     from proyecto3.src.monthly_report import generate_report
+    from proyecto3.src.report_seal import ReportSealError
 
     conn = get_connection()
     try:
@@ -49,6 +54,9 @@ def main(argv=None) -> int:
     except lifecycle.ScenarioLifecycleError as exc:
         print(f"ERROR: {exc}")
         return lifecycle.EXIT_NO_SCENARIO
+    except ReportSealError as exc:                               # FND-0492: never overwrite an edited or unsealed report
+        print(f"ERROR: {exc}")
+        return EXIT_REPORT_SEAL
     finally:
         conn.close()
     print(path)

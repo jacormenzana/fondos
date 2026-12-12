@@ -195,6 +195,7 @@ GATE_METRICS_LINEAGE = "METRICS_LINEAGE"       # FND-0306: the stored P2 metrics
 GATE_AUDIT_IDENTITY = "AUDIT_IDENTITY"         # FND-0306: the evidence audit ran on other code or configuration than the DRAFT was built under (or either cannot be identified)
 GATE_DUPLICATE_FUND = "DUPLICATE_FUND"         # FND-0446: two holdings are share classes of one sub-fund (proyecto3/src/duplicate_holdings.py); hard, no override
 GATE_PROMOTION_FREEZE = "PROMOTION_FREEZE"     # FND-0492: shared.config.P3_PROMOTION_FREEZE is active (owner freeze until the R6 reading); hard, no override
+GATE_REPORT_ALTERED = "REPORT_ALTERED"         # FND-0492: the scenario's newest report is not MATCH against its seal (proyecto3/src/report_seal.py); hard, no override
 # Sum of weights + declared cash must be 1 within this tolerance. The builder rounds to 4 dp by largest remainder, so the exact contract is
 # 1.0000; decision D2 sets the promotion tolerance to half a unit of the 4th decimal, applied by the orchestrator. The legacy gate keeps 1e-3.
 WEIGHT_TOLERANCE = 5e-5
@@ -261,7 +262,7 @@ def evaluate_promotion(*, status: Optional[str], n_funds: int, weight_sum: float
                        data_suspects: Optional[list] = None, data_suspect_problem: Optional[str] = None,
                        lineage: Optional[tuple] = None, identity: Optional[tuple] = None,
                        duplicate_holdings: Optional[list] = None, duplicate_problem: Optional[str] = None,
-                       promotion_freeze: Optional[str] = None,
+                       promotion_freeze: Optional[str] = None, report_seal_problem: Optional[str] = None,
                        weight_tolerance: float = WEIGHT_TOLERANCE_LEGACY) -> PromotionVerdict:
     """Pure: why a scenario may not be promoted (empty `blockers` = promotable) and which gates a reasoned override covered.
 
@@ -308,7 +309,10 @@ def evaluate_promotion(*, status: Optional[str], n_funds: int, weight_sum: float
     proyecto3.src.duplicate_holdings.check_scenario, the pairs of the scenario's funds that are share classes of one sub-fund. DUPLICATE_FUND is HARD,
     no override (the portfolio is rebuilt); `duplicate_problem` (the inputs could not be read) refuses under the same code (fail closed).
 
-    `promotion_freeze` (FND-0492; None = no active freeze): the blocker text of promotion_freeze_verdict. PROMOTION_FREEZE is HARD, no override."""
+    `promotion_freeze` (FND-0492; None = no active freeze): the blocker text of promotion_freeze_verdict. PROMOTION_FREEZE is HARD, no override.
+
+    `report_seal_problem` (FND-0492, only with shared.config.P3_REPORT_SEAL_GATE_ENABLED; None = the newest report is MATCH or not evaluated): why the
+    scenario's report cannot be trusted (report_seal.scenario_seal_problem: none, ALTERED or UNSEALED). REPORT_ALTERED is HARD, no override."""
     if max_cash is None:
         from shared.config import MAX_PORTFOLIO_CASH_WEIGHT as max_cash
     hard: list = []
@@ -340,6 +344,8 @@ def evaluate_promotion(*, status: Optional[str], n_funds: int, weight_sum: float
         hard.append(g(GATE_DUPLICATE_FUND, f"{a} y {b} son clases del mismo fondo ({why}): puerta dura, sin override; reconstruya la cartera"))
     if promotion_freeze:                                         # FND-0492: owner freeze until the R6 reading; hard, no override
         hard.append(g(GATE_PROMOTION_FREEZE, promotion_freeze))
+    if report_seal_problem:                                      # FND-0492: the report the owner reads must be the one the generator wrote
+        hard.append(g(GATE_REPORT_ALTERED, f"{report_seal_problem} (puerta dura, sin override)"))
 
     # --- data gates --------------------------------------------------------------------------------------------------------------
     if exceptions_problem:

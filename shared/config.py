@@ -605,6 +605,11 @@ P3_DATA_HOLD_WARN_DAYS: int = 14
 P3_PROMOTION_FREEZE: dict = {"ap": "FND-0492", "since": "2026-12-12", "until": "2027-05-31",
                              "reason": "R6 reading pending (~2027-05); the next promotion is the single post-R6 rotation"}
 P3_PROMOTION_FREEZE_WARN_DAYS: int = 14
+# FND-0492 (plan item 0.5): HARD promotion gate GATE:REPORT_ALTERED (control T-REPORT-SEAL). The report generator seals what it writes (sha256 of the workbook and its month table
+# in the manifest, files read-only; proyecto3/src/report_seal.py); promotion refuses unless the scenario's newest report in REPORT_DIRS["p3"]/borradores verifies MATCH and none of
+# its reports is ALTERED (an UNSEALED report, written before the seal, is regenerated). Why: a DRAFT workbook was edited in LibreOffice on 2026-12-09 00:00:48 and nothing told it
+# from the generated file. No override. Rollback = False: the seal state is still printed at promotion and blocks nothing; the generator keeps sealing.
+P3_REPORT_SEAL_GATE_ENABLED: bool = True
 # FND-0402 plan v3.2: the DB factsheet credit breakdown (shared/credit_breakdown.py). An edition is invalid, and abstains, when a row weighs below CQ_EDITION_MIN_WEIGHT_PCT or the printed
 # sum falls outside [CQ_EDITION_SUM_MIN_PCT, CQ_EDITION_SUM_MAX_PCT] (owner-approved review 3: covers the 33 measured anomalies and keeps the top-10 truncated editions, whose cut tail is
 # counted against them in HY_upper). S0b credit watch: the P3 build and the promotion PRINT every selected Defensiva fund whose factsheet HY share of its rated weight is at least
