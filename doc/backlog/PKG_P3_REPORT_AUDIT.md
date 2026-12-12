@@ -1,10 +1,15 @@
 # Package: P3 report audit (DRAFT b20261130015713), ticket FND-0492
 
-One page, rewritten in place (never amended). Last rewrite: 2026-12-12 night, S3 delivered (owner run pending), owner rulings 0.7 / D1 / December row recorded, D5 decided. Plan: Revision 4, approved 2026-12-12 (owner).
+One page, rewritten in place (never amended). Last rewrite: 2026-12-12 22:00, exit metric MEASURED (section 1, "Exit"); package delivery = the full receipt, then FND-0492 closes. Plan: Revision 4, approved 2026-12-12 (owner).
 
 **Exit metric.** (1) The cover shows the backtest net of fees against the matched pool, at real fees (FND-0438 D1) or labelled PROVISIONAL. (2) 0 invariant violations on the regenerated report. (3) PRODUCTION FX <= 30 % (0.8 swap) or an owner-ruled exception (0.7). Time box: 3 sessions (S1 Phase 0, S2 Phase 1a + D5 draft, S3 Phase 2a + exit measurement).
 
 ## 1. State (read first)
+- **Exit, measured 2026-12-12 22:00** on the sealed report of `cartera_shock_energetico_202612_b20261212145027` (regenerated 21:55 after the owner's P2 run, batch `P2-20261212_155322-55d7a6`):
+  1. **Met (PROVISIONAL, owner-accepted):** the cover shows the chained PIT backtest net of the flat 25 bp rotation cost against the costed pool: portfolio 3.77 %/yr, Sharpe 0.66, MaxDD -10.0 %; pool 3.50 %/yr, Sharpe 0.62, MaxDD -12.2 %; Sharpe difference +0.04 (90 % CI -0.13 to +0.18). Also 12M closed gross 7.94 % (100 % of invested weight) and net est. 6.03 % PROVISIONAL (51 % of invested weight; 11 of 30 classes not sold at DB).
+  2. **Met:** the generator raised nothing (invariants, FND-0428 reconciliation and `[GATE:REPORT_WINDOW_SPAN]` all passed; the file was written and sealed, `report_integrity.py --verify` MATCH). Independent re-check: 30/30 held funds have a stored `trailing_12m_closed` row matching the closed-month recomputation, all windows end 2026-11, 0 span problems.
+  3. **Met by the owner-ruled exception** (0.7 Option B, FND-0325 log 3771).
+  - **Zero selection change, verified:** the P2 batch wrote only `trailing_12m_closed` (7,376 rows = 3,688 funds x nominal/real, 0 timeseries rows); data-suspect verdicts identical to the pre-run snapshot (5 ISINs); scorer, builder, PIT, momentum and the golden file unchanged since before S3 (`returns.py` only gained the new function); scorer golden test 9/9.
 - **Delivered S1 (all on `master`, `Refs: FND-0492`):**
   - `d3a5d05`: `--no-shadow` on `p3_build_portfolio.py` (0.1). A measurement build writes no R6 shadow row and prints `MEASUREMENT BUILD: no R6 evidence written` first.
   - `8730344`: `[GATE:PROMOTION_FREEZE]` (0.4). The freeze is `shared.config.P3_PROMOTION_FREEZE`, active 2026-12-12..2027-05-31.
@@ -65,12 +70,8 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 night, S3
 
 ## 2. Owner actions (cmd.exe, repo root)
 1. Done: the quarantined report was regenerated and sealed (MATCH).
-2. **S3 owner run (now):**
-   - `C:\Users\jacor\.conda\envs\des\python.exe -X utf8 -m proyecto2.src.pipeline.run_pipeline --metrics risk --horizon trailing_12m_closed --force` (writes only the new horizon; stamps the risk family under the new flag);
-   - then `scripts\launch\P3_generateReport.bat --scenario cartera_shock_energetico_202612_b20261212145027` (sealed; the span gate runs inside);
-   - then revert `.claude/settings.local.json` (`git checkout -- .claude/settings.local.json`) and tell the agent: it verifies and runs the ONE full receipt (section 3).
+2. Done 12-12: the S3 P2 run (15:53-16:01, 3,708 funds, 0 errors) and the sealed report (21:55, MATCH). Still open: revert `.claude/settings.local.json` (`git checkout -- .claude/settings.local.json`); it does not affect the receipt (a clean clone of the commit) but it blocks a promotion (`GATE:CODE`).
 3. Done 12-12: flip `6995ff6` (full receipt PASS, 9,530), P1 -> P2 -> P3. DRAFT `cartera_shock_energetico_202612_b20261212145027`; promotion refused (freeze, no sealed report, `GATE:CODE` on the owner's modified `.claude/settings.local.json`). The real build ran without `--no-shadow` (only the 12:58 dry run had it): see 0.3.
-   - Optional: `scripts\launch\P3_generateReport.bat --scenario cartera_shock_energetico_202612_b20261212145027` (sealed DRAFT report; also the S3 exit baseline).
 4. 0.0 (not blocking): the fees actually paid at DB (custody/platform, entry/exit, retrocessions) on FND-0438.
 5. Done: 0.7 ruled Option B (exception).
 6. D5: done and confirmed (no open point).
@@ -82,7 +83,7 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 night, S3
 | 0.3 | **done** (FND-0438 log 3769): FX 30.0 % (12-08 DRAFTs 39.0 %, PRODUCTION 33.5 %); access 19/30; overlap 26/30 and 24/30 with the 12-08 DRAFTs, 20/30 with PRODUCTION; 0 group breaches; 1 suspected tracker pair. December's R6 row is now this build (no `--no-shadow`); agent reading: keep it (post-flip universe, normal later build under the reading rule; append-only) | — |
 | 0.7 / 0.8 | **ruled** Option B (log 3771); the swap table stays on log 3770 for reference | — |
 | C6 | survivorship margin for D5 (830 retired 2022-2026 vs survivors by nature, read-only) | before R6 |
-| Close | after the owner run: `report_integrity.py --verify` MATCH for the new report, the span gate passed (the report was written), DB `trailing_12m_closed` spans 12 months for every mature held fund, data-suspect verdicts equal to the snapshot, scorer golden + builder replica unchanged; record rewritten; the ONE full receipt (`delivery_attest.py --scope full`); close FND-0492 | owner action 2 |
+| Close | checks done 12-12 22:00 (section 1, "Exit"); record rewritten; the ONE full receipt (`delivery_attest.py --scope full`) on this commit, then close FND-0492 | receipt PASS |
 | 2b | `trailing_window` unification (rolling_Ny, momentum, PIT), CALC bump, timeseries + PIT re-baseline, T3 windows | post-R6 (owner order 12-12) |
 
 ## 4. Deviations from the plan (recorded)
