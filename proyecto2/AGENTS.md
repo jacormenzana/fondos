@@ -131,6 +131,7 @@ proyecto2/
       test_fault_injection_fnd0392.py
       test_fingerprint.py
       test_fund_dossier_fnd0393.py
+      test_fx_family_p1_flags_fnd0325.py
       test_fx_hedge_audit_fnd0325.py
       test_fx_label_audit_b4.py
       test_logger_structured.py

@@ -1209,7 +1209,11 @@ P2_BUNDLE_FLAGS: tuple = ("MACRO_VIF_ITERATIVE_ENABLED", "MACRO_FACTOR_CLEAN_ENA
                           "SORTINO_MIN_DOWNSIDE_COUNT_ENABLED", "FX_CONTRIBUTION_EUR_VIEW_ENABLED",
                           "EUR_NAV_CONVERSION_ENABLED", "ANNUALIZATION_BY_DATES_ENABLED",
                           "NAV_MONTH_END_ALIGN_ENABLED", "ROLLING_WINDOW_COVERAGE_ENABLED", "YTD_METRIC_ENABLED", "ROLLING_UNCOVERED_PRUNE_ENABLED",
-                          "SHARPE_RF_PERIOD_MEAN_ENABLED")
+                          "SHARPE_RF_PERIOD_MEAN_ENABLED",
+                          # FND-0325 (2026-12-12): P1 Asset_Currency / Hedging_Policy inputs of the fx family (currency_factor reads both). P2's cache key does not
+                          # read fund_master, so without these the stored fx_contribution_ann would keep the old attributes after the owner's flip and P3's
+                          # fx_view_canary would refuse. While they are OFF nothing changes; ON stales the fx family only (utils/family_versions.FLAG_FAMILIES).
+                          "ASSET_CURRENCY_CLASS_TAIL_ENABLED", "ASSET_CURRENCY_FACTSHEET_ENABLED", "HEDGING_CLASS_TOKEN_ENABLED")
 # FND-0240: annualise a NAV window over its INTERVALS (N points span N - 1 periods) instead of its points. OFF = the stored
 # convention (years = N / 12), bit-for-bit. ON changes the stored return_ann / sharpe / sortino of the risk family and the
 # rolling timeseries: about +0.5 pp on rolling_1y, -1.2 pp on the crisis windows, +0.04 pp since inception -- and nothing in the

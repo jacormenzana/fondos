@@ -80,6 +80,10 @@ FLAG_FAMILIES: dict = {
     "YTD_METRIC_ENABLED": "risk",
     # FND-0489 D1: the Sharpe / Sortino rate of the risk family's horizons (_process_horizon) and of the rolling timeseries (compute_rolling_rows).
     "SHARPE_RF_PERIOD_MEAN_ENABLED": ("risk", "rolling"),
+    # FND-0325: P1 attributes the fx family reads (currency_factor: Asset_Currency picks the EUR-view currency, Hedging_Policy the hedge); no other family reads them.
+    "ASSET_CURRENCY_CLASS_TAIL_ENABLED": "fx",
+    "ASSET_CURRENCY_FACTSHEET_ENABLED": "fx",
+    "HEDGING_CLASS_TOKEN_ENABLED": "fx",
 }
 
 
