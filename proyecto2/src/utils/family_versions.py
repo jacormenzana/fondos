@@ -80,6 +80,8 @@ FLAG_FAMILIES: dict = {
     "YTD_METRIC_ENABLED": "risk",
     # FND-0492 A1: the trailing_12m_closed horizon (metric return_cum) is written by the risk family, like ytd.
     "CLOSED_MONTH_12M_ENABLED": "risk",
+    # FND-0438 2b: returns.trailing_window feeds the risk family's rolling horizons (and the T3 closed horizons), the rolling timeseries and the momentum windows.
+    "TRAILING_WINDOW_CLOSED_MONTH_ENABLED": ("risk", "rolling", "momentum"),
     # FND-0489 D1: the Sharpe / Sortino rate of the risk family's horizons (_process_horizon) and of the rolling timeseries (compute_rolling_rows).
     "SHARPE_RF_PERIOD_MEAN_ENABLED": ("risk", "rolling"),
     # FND-0325: P1 attributes the fx family reads (currency_factor: Asset_Currency picks the EUR-view currency, Hedging_Policy the hedge); no other family reads them.

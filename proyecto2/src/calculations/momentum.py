@@ -24,6 +24,7 @@ import pandas as pd
 
 from shared import config as _config                  # FND-0427: ROLLING_WINDOW_COVERAGE_ENABLED, read at call time
 from shared.config import MIN_NAV_ROWS, MIN_PEERS   # minimo de filas de una ventana / de fondos en la categoria para calcular percentil
+from shared.closed_month import closed_windows_enabled
 from .returns import annualized_return, rolling_window_admissible, trailing_window   # FND-0302: la misma ventana y unidades que el rolling_Ny de los pares
 
 
@@ -126,6 +127,9 @@ def compute_momentum(
         window = trailing_window(nav_sorted, months)
         if getattr(_config, "ROLLING_WINDOW_COVERAGE_ENABLED", False):
             if not rolling_window_admissible(nav_sorted, months, MIN_NAV_ROWS):     # FND-0427: the one window rule (span with tolerance + continuity)
+                continue
+        elif closed_windows_enabled():
+            if len(window) < MIN_NAV_ROWS:                                     # the closed window exists only when the history spans it
                 continue
         else:
             covers = nav_sorted["date"].min() <= nav_sorted["date"].max() - pd.DateOffset(months=months)   # the history really spans N years

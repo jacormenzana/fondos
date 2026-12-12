@@ -39,6 +39,7 @@ from shared.nav_continuity import reason_for_months      # FND-0427: the one NAV
 from shared.annualization import (
     by_dates_enabled, dense_equivalent_points, gap_months, kweighted_std, month_ordinals, standardised_shortfalls, years_spanned,
 )
+from shared.closed_month import closed_window_bounds, closed_windows_enabled    # FND-0438 2b: the one closed-month window
 from shared.sortino_reliability import downside_count_reliable
 from shared.config import MIN_PEERS as _MIN_PEERS_DEFAULT
 from shared.ratio_floor import vol_is_degenerate        # FND-0405: no ratio on a near-zero volatility denominator
@@ -250,6 +251,8 @@ def compute_rolling_rows(
                       Ventana = fecha > (fecha_punto - DateOffset(months=meses_trailing)),
                       el mismo criterio calendario que usa run_pipeline.py para las métricas
                       escalares en fund_metrics — no un recuento fijo de filas (ver nota abajo).
+                      Con TRAILING_WINDOW_CLOSED_MONTH_ENABLED (serie mensual): ventana entre dos cierres de mes, ambos incluidos
+                      (shared/closed_month.py); solo las filas que cierran su mes producen punto.
     min_obs         : mínimo de observaciones para calcular (evita valores espurios).
     ipc_df          : opcional — DataFrame con columnas 'date' y 'ipc_index' (IPC, base 100
                       o ratio). Si se proporciona se calculan también las métricas reales.
@@ -299,6 +302,8 @@ def compute_rolling_rows(
     # Monthly series only (the daily short windows keep their own minimum); OFF = the legacy gate (min_obs alone), bit for bit.
     _cov_on = bool(getattr(_config, "ROLLING_WINDOW_COVERAGE_ENABLED", False)) and periods_per_year == _PERIODS_YEAR_MONTHLY
     _cov_months = month_ordinals(nav_df["date"]) if _cov_on else None
+    # FND-0438 2b: the closed-month window, the SAME one `returns.trailing_window` gives the scalar rolling_Ny (monthly series only; OFF = the date cut below).
+    _closed_on = closed_windows_enabled() and periods_per_year == _PERIODS_YEAR_MONTHLY
     _cov_min, _cov_gap = window_continuity_thresholds() if _cov_on else (0.0, 0)
 
     # §4g: build date-aligned RF rate vector (one value per NAV row, forward-filled).
@@ -359,16 +364,26 @@ def compute_rolling_rows(
         # fund_metrics and fund_metric_timeseries. `dates` is sorted ascending, so the
         # cutoff is monotonic non-decreasing in i and `left` only ever moves forward.
         left = 0
+        _lo, _hi = closed_window_bounds(dates, w) if _closed_on else (None, None)
         for i in range(n):
-            cutoff = dates[i] - pd.DateOffset(months=w)
-            while left <= i and dates[left] <= cutoff:
-                left += 1
-            start = left
+            if _closed_on:
+                if _hi[i] != i or i + 1 < min_obs:              # an open month has no point: its window is the one of the last close
+                    continue
+                if _lo[i] < 0:                                  # no month close N months back: no window
+                    if uncovered_windows is not None:
+                        uncovered_windows.add(window_name)      # FND-0443
+                    continue
+                start = int(_lo[i])
+            else:
+                cutoff = dates[i] - pd.DateOffset(months=w)
+                while left <= i and dates[left] <= cutoff:
+                    left += 1
+                start = left
             window_nav = nav_series[start : i + 1]
             n_obs = len(window_nav)
             if n_obs < min_obs:
                 continue
-            if _cov_on and (not window_span_ok(dates[0], dates[i], w)
+            if _cov_on and ((not _closed_on and not window_span_ok(dates[0], dates[i], w))
                             or reason_for_months(_cov_months[start : i + 1], _cov_min, _cov_gap) is not None):
                 if uncovered_windows is not None:
                     uncovered_windows.add(window_name)          # FND-0443

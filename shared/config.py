@@ -941,6 +941,7 @@ HORIZONS: list[str] = [
     "rolling_2y",   # v26: añadido para cerrar el gap 1y–3y
     "rolling_1y",
     "ytd",
+    "trailing_1m_closed", "trailing_3m_closed", "trailing_6m_closed",   # FND-0438 2b (T3): the same closed-month return over 1 / 3 / 6 months (report only)
     "trailing_12m_closed",   # FND-0492 A1: cumulative return between two closed month-ends 12 months apart (report only, never a selection input)
     "crisis_2008",
     "crisis_2011",
@@ -1145,9 +1146,17 @@ YTD_BASE_MAX_STALENESS_BDAYS: int = 5
 # cannot change the selection; `trailing_window`, momentum and the PIT stay byte-identical. OFF = nothing is written (the report then shows N/D and the span gate refuses).
 CLOSED_MONTH_12M_ENABLED: bool = True
 CLOSED_MONTH_12M_HORIZON: str = "trailing_12m_closed"
+# FND-0438 2b (package January model, owner ruling 2026-12-12, log 3789): every trailing window runs between two CLOSED calendar month-ends exactly N months apart,
+# both included (shared/closed_month.py): rolling_Ny of fund_metrics and of fund_metric_timeseries, momentum_1y / _3y, and the trailing metrics of the PIT.
+# Before it a window dropped its base month (N - 1 monthly returns) and could end in an open month. A fund without the base close has no value, never a shorter
+# window. ON also writes `return_cum` over 1 / 3 / 6 closed months and shows them in the report next to the 3Y / 5Y annualised returns (T3). A P2 bundle flag of the
+# risk, rolling and momentum families: flip it ONLY with a CALC_VERSION bump and the full P2 recompute. No live score input reads a rolling window (momentum_rank is a
+# since-inception percentile); the one coupling is the data-suspicion panel. The audit mirrors the switch. OFF = the old windows, bit for bit.
+TRAILING_WINDOW_CLOSED_MONTH_ENABLED: bool = False
+CLOSED_MONTH_SHORT_HORIZONS: dict = {"trailing_1m_closed": 1, "trailing_3m_closed": 3, "trailing_6m_closed": 6}
 # Horizons stored for the report only: never a selection input. The data-suspect panel (shared/data_suspect.load_panel) excludes them, because the closed 12-month
 # return is the same quantity as return_ann|rolling_1y and counting it would add a quantity to a fund's deviation count.
-REPORT_ONLY_HORIZONS: tuple = (CLOSED_MONTH_12M_HORIZON,)
+REPORT_ONLY_HORIZONS: tuple = (CLOSED_MONTH_12M_HORIZON, *CLOSED_MONTH_SHORT_HORIZONS)
 # FND-0492 G1 (owner ruling 2026-12-12): the report's net-of-fees 12-month estimate (shared/fee_scales.net_estimate_12m). The one-off entry and exit fees are
 # amortised over H = 12 months. The DB custody / platform rate is not stored: None = unknown (FND-0438 D1 pending), counted as 0 and every net figure carries
 # NET_ESTIMATE_PROVISIONAL_LABEL. Setting the real annual rate (a ratio) here, once the owner logs it on FND-0438, relabels the figures with one report rerun.
@@ -1254,7 +1263,8 @@ P2_BUNDLE_FLAGS: tuple = ("MACRO_VIF_ITERATIVE_ENABLED", "MACRO_FACTOR_CLEAN_ENA
                           # read fund_master, so without these the stored fx_contribution_ann would keep the old attributes after the owner's flip and P3's
                           # fx_view_canary would refuse. While they are OFF nothing changes; ON stales the fx family only (utils/family_versions.FLAG_FAMILIES).
                           "ASSET_CURRENCY_CLASS_TAIL_ENABLED", "ASSET_CURRENCY_FACTSHEET_ENABLED", "HEDGING_CLASS_TOKEN_ENABLED",
-                          "CLOSED_MONTH_12M_ENABLED")   # FND-0492 A1: the report-only trailing_12m_closed horizon of the risk family
+                          "CLOSED_MONTH_12M_ENABLED",   # FND-0492 A1: the report-only trailing_12m_closed horizon of the risk family
+                          "TRAILING_WINDOW_CLOSED_MONTH_ENABLED")   # FND-0438 2b: the closed-month window of the risk, rolling and momentum families
 # FND-0240: annualise a NAV window over its INTERVALS (N points span N - 1 periods) instead of its points. OFF = the stored
 # convention (years = N / 12), bit-for-bit. ON changes the stored return_ann / sharpe / sortino of the risk family and the
 # rolling timeseries: about +0.5 pp on rolling_1y, -1.2 pp on the crisis windows, +0.04 pp since inception -- and nothing in the

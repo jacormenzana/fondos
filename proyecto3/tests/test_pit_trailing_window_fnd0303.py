@@ -23,7 +23,7 @@ for p in (str(_ROOT), str(_TESTS)):
 
 import test_pit_metrics as tpm   # noqa: E402  (its panel / ipc / rf fixtures and P2 oracle)
 from proyecto3.src import scorer_config   # noqa: E402
-from proyecto3.src.pit_metrics import TRAILING_KEYS, expanding_risk_metrics, trailing_risk_metrics   # noqa: E402
+from proyecto3.src.pit_metrics import TRAILING_KEYS, expanding_risk_metrics, load_p2_calc, trailing_risk_metrics   # noqa: E402
 from shared import config   # noqa: E402
 
 W = 60
@@ -205,6 +205,71 @@ def test_persistence_values_are_shares_of_four_or_five_windows():
     assert len(p) > 0 and set(n.unique()) <= {4.0, 5.0}                     # 36 / 6 / min 4: a 60-month window holds 4 or 5 windows
     assert ((p >= 0) & (p <= 1)).all()
     assert ((p * n).round(9) % 1 == 0).all()                                # a share of whole windows
+
+
+# ------------------------------------------------------------------ FND-0438 2b: the closed-month window (TRAILING_WINDOW_CLOSED_MONTH_ENABLED)
+def _closed_slice(panel, t):
+    """The rows from the close W months before the newest closed month at t to that close, both included (month-end panel; a mid-month last row is open)."""
+    closes = panel.index[(panel.index <= t) & ((panel.index + pd.offsets.MonthEnd(0)) == panel.index)]
+    return panel[(panel.index >= closes[-1] - pd.offsets.MonthEnd(W)) & (panel.index <= closes[-1])]
+
+
+def _with_open_month(panel):
+    return pd.concat([panel, pd.DataFrame([panel.iloc[-1] * 1.4], index=[panel.index[-1] + pd.Timedelta(days=12)])])
+
+
+@pytest.fixture
+def _closed_on(monkeypatch):
+    monkeypatch.setattr(config, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", True)
+
+
+def test_closed_windows_match_p2_and_an_open_month_repeats_the_last_close(_closed_on):
+    panel, ipc, rf = _with_open_month(tpm._panel()), tpm._ipc(), tpm._rf()
+    res = trailing_risk_metrics(panel, ipc, rf, window_months=W)
+    returns = load_p2_calc("returns")
+    checked = 0
+    for t in list(panel.index[W + 5::9]) + [panel.index[-1]]:
+        for fund in ("EQ", "BOND", "MM"):
+            if np.isnan(panel.loc[t, fund]):
+                continue
+            win = _closed_slice(panel[[fund]], t)[fund].dropna()
+            if len(win) < W + 1:
+                assert np.isnan(res["return_ann"].loc[t, fund]) and res["n_obs"].loc[t, fund] < W + 1
+                continue
+            df = panel[fund].dropna().loc[:t].rename_axis("date").reset_index(name="nav")
+            assert returns.trailing_window(df, W)["date"].tolist() == list(win.index)            # the window P2 stores its rolling_5y on
+            exp = tpm._oracle(win, ipc, rf)[win.index[-1]]
+            for metric in TRAILING_KEYS:
+                _same(res[metric].loc[t, fund], np.nan if exp[metric] is None else exp[metric], (metric, fund, t.date()))
+            assert res["n_obs"].loc[t, fund] == W + 1
+            checked += 1
+    assert checked >= 6
+    last, prev = panel.index[-1], panel.index[-2]
+    pd.testing.assert_series_equal(res["return_ann"].loc[last], res["return_ann"].loc[prev], check_names=False)
+
+
+def test_closed_capture_and_persistence_are_the_expanding_ones_of_the_closed_rows(_closed_on):
+    base, nature = _peers_panel()
+    panel = _with_open_month(base)
+    cap, per = trailing_capture_ratios(panel, nature, W), trailing_alpha_persistence(panel, nature, W)
+    seen = {"cap": 0, "per": 0}
+    for t in list(base.index[W + 2::9]) + [panel.index[-1]]:
+        sl = _closed_slice(panel, t)
+        end = sl.index[-1]
+        exp_c, exp_p = capture_ratios(sl, nature), alpha_persistence(sl, nature, min_history=0)
+        for fund in panel.columns:
+            full = sl[fund].notna().sum() == W + 1
+            if t == end:
+                _same(cap["capture_ratio"].loc[t, fund], exp_c["capture_ratio"].loc[end, fund] if full else np.nan, ("capture", fund, t.date()))
+                seen["cap"] += int(full)
+            if full and meets_persistence_floor(int(panel[fund].loc[:t].notna().sum())):
+                _same(per["alpha_persistence"].loc[t, fund], exp_p["alpha_persistence"].loc[end, fund], ("persistence", fund, t.date()))
+                if not np.isnan(exp_p["alpha_persistence"].loc[end, fund]):          # NaN in both: no peer in some window
+                    assert per["alpha_persistence_n"].loc[t, fund] == 5.0            # 61 month-ends hold the five 36-month windows
+                    seen["per"] += 1
+            else:
+                assert np.isnan(per["alpha_persistence"].loc[t, fund])
+    assert min(seen.values()) > 20, seen
 
 
 def test_the_v2_chain_needs_no_guard_flag_any_more():

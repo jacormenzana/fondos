@@ -27,6 +27,7 @@ from proyecto3.src import ranking_levers as RL
 from proyecto3.src.pit_cache import CODE_VERSION, ParquetCache, cached_frames, content_hash
 from proyecto3.src.pit_baselines import flatten_score_detail
 from proyecto3.src.pit_candidates import DEFAULT_MAX_STALE_DAYS, log_universe_summary, pit_scores
+from shared.closed_month import closed_windows_enabled
 from proyecto3.src.pit_metrics import TRAILING_KEYS, assert_series_cover, expanding_risk_metrics, trailing_risk_metrics
 from proyecto3.src.scorer_config import COMMON_WINDOW_MONTHS, SCORER_CONFIG_HASH
 from proyecto3.src.pit_peer_metrics import (alpha_persistence, capture_ratios, momentum_rank, trailing_alpha_persistence,
@@ -130,6 +131,7 @@ def compute_pit_scores(
     lag = REGIME_PUBLICATION_LAG_MONTHS.get("ipc_index", 0) if ipc_lag_months is None else ipc_lag_months
     assert_series_cover(at, inputs.rate, inputs.ipc, lag)                  # FND-0228: bfill cannot reach an evaluation date
     nature = inputs.attrs["Fund_Nature"].reindex(inputs.nav.columns)
+    window_rule = {"trailing_window": "closed_month"} if closed_windows_enabled() else {}       # FND-0438 2b: part of the key of every trailing-window frame
     timings, hits = {}, {}
 
     # ---- d1a: expanding risk metrics ----
@@ -154,7 +156,7 @@ def compute_pit_scores(
     peers_key = content_hash(inputs.nav, nature, CODE_VERSION, *([peer_flags] if peer_flags else []),
                              {"persistence_floor": persistence_floor()})
     if COMMON_WINDOW_MONTHS:      # FND-0303 V2: the same two metrics over the common trailing window (the expanding ones are not needed)
-        peers_key = content_hash(peers_key, {"common_window_months": COMMON_WINDOW_MONTHS})
+        peers_key = content_hash(peers_key, {"common_window_months": COMMON_WINDOW_MONTHS, **window_rule})
         peers, hit, secs = cached_frames(cache, "peers_window", peers_key, lambda: {
             **trailing_alpha_persistence(inputs.nav, nature, COMMON_WINDOW_MONTHS),
             **trailing_capture_ratios(inputs.nav, nature, COMMON_WINDOW_MONTHS)})
@@ -171,13 +173,13 @@ def compute_pit_scores(
     # ---- FND-0303 V2: a common trailing window for the selection metrics (0 = off: the expanding frames above, byte for byte) ----
     risk_scored, risk_key_scored = risk, risk_key
     if COMMON_WINDOW_MONTHS:
-        risk_key_scored = content_hash(risk_key, {"common_window_months": COMMON_WINDOW_MONTHS})
+        risk_key_scored = content_hash(risk_key, {"common_window_months": COMMON_WINDOW_MONTHS, **window_rule})
         win, hit, secs = cached_frames(cache, "risk_window", risk_key_scored, lambda: trailing_risk_metrics(
             inputs.nav, inputs.ipc, inputs.rate, ipc_lag_months=lag, window_months=COMMON_WINDOW_MONTHS))
         timings["risk_window"], hits["risk_window"] = secs, hit
         # momentum (above) keeps the expanding return_ann and srri_nav stays expanding: the PREREG replaces only the listed metrics
         risk_scored = {**risk, **{k: win[k] for k in TRAILING_KEYS}, "n_obs": win["n_obs"]}
-        min_obs = max(min_obs, COMMON_WINDOW_MONTHS)           # a fund without a full window is ineligible (the young filter)
+        min_obs = max(min_obs, COMMON_WINDOW_MONTHS + (1 if window_rule else 0))           # a fund without a full window is ineligible (the young filter)
 
     # ---- Package L step F: the inputs of the ranking levers that are ON (nothing is computed while they are all OFF) ----
     levers = levers if levers is not None else RL.LeverConfig.from_config()
@@ -190,11 +192,11 @@ def compute_pit_scores(
     if levers.uses_inputs:
         dd60 = ret36 = None
         if levers.l1_q is not None:
-            win, hit, secs = cached_frames(cache, "lever_win60", content_hash(risk_key, {"window": 60, "kind": "p35a_v1"}), lambda: trailing_risk_metrics(
+            win, hit, secs = cached_frames(cache, "lever_win60", content_hash(risk_key, {"window": 60, "kind": "p35a_v1", **window_rule}), lambda: trailing_risk_metrics(
                 inputs.nav, inputs.ipc, inputs.rate, ipc_lag_months=lag, window_months=60))
             dd60, timings["lever_win60"], hits["lever_win60"] = win["max_dd"], secs, hit
         if levers.l2_z0 is not None:
-            win, hit, secs = cached_frames(cache, "lever_win36", content_hash(risk_key, {"window": 36, "kind": "p35a_v1"}), lambda: trailing_risk_metrics(
+            win, hit, secs = cached_frames(cache, "lever_win36", content_hash(risk_key, {"window": 36, "kind": "p35a_v1", **window_rule}), lambda: trailing_risk_metrics(
                 inputs.nav, inputs.ipc, inputs.rate, ipc_lag_months=lag, window_months=36))
             ret36, timings["lever_win36"], hits["lever_win36"] = win["return_ann"], secs, hit
         lever_inputs = RL.LeverInputs(dd60=dd60, ret36=ret36, fees=inputs.fees,

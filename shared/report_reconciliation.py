@@ -71,15 +71,21 @@ def _ytd(df: pd.DataFrame, max_staleness_bdays: int) -> "float | None":
     return float(df["nav"].iloc[-1] / base["nav"] - 1.0)
 
 
-def recompute_headline(nav_df: pd.DataFrame, *, by_dates: bool = True, interval: bool = True, ytd_staleness_bdays: int = 5) -> dict:
-    """{'ytd', 'ret_1y', 'ret_si_nominal'} as fractions (None where the NAV does not allow it). `nav_df` has columns date, nav (any order)."""
+def recompute_headline(nav_df: pd.DataFrame, *, by_dates: bool = True, interval: bool = True, ytd_staleness_bdays: int = 5, closed_window: bool = False) -> dict:
+    """{'ytd', 'ret_1y', 'ret_si_nominal'} as fractions (None where the NAV does not allow it). `nav_df` has columns date, nav (any order).
+    `closed_window` = TRAILING_WINDOW_CLOSED_MONTH_ENABLED (FND-0438 2b): the 1-year window runs between two month closes, both included (`closed_12m`)."""
     out = {k: None for k in HEADLINE}
     if nav_df is None or nav_df.empty:
         return out
     df = nav_df.assign(date=pd.to_datetime(nav_df["date"])).sort_values("date").reset_index(drop=True)
     end = df["date"].iloc[-1]
     out["ytd"] = _ytd(df, ytd_staleness_bdays)
-    out["ret_1y"] = _annualized(df[df["date"] > end - pd.DateOffset(months=12)].reset_index(drop=True), by_dates, interval)
+    if closed_window:
+        c = closed_12m(df)
+        me = df["date"].dt.normalize() + pd.offsets.MonthEnd(0)
+        out["ret_1y"] = None if c is None else _annualized(df[(me >= c["base"]) & (me <= c["end"])].reset_index(drop=True), by_dates, interval)
+    else:
+        out["ret_1y"] = _annualized(df[df["date"] > end - pd.DateOffset(months=12)].reset_index(drop=True), by_dates, interval)
     out["ret_si_nominal"] = _annualized(df, by_dates, interval)
     return out
 
@@ -160,6 +166,31 @@ def window_span_problems(rows, tolerance_bp: float = TOLERANCE_BP_DEFAULT) -> li
             out.append(f"{isin}: 12M stored {float(stored):.6f} vs {fresh['value']:.6f} over {fresh['base']:%Y-%m}..{fresh['end']:%Y-%m} "
                        f"({abs(float(stored) - fresh['value']) * 1e4:.1f} bp)")
     return out
+
+
+def closed_window_problems(rows, tolerance_bp: float = TOLERANCE_BP_DEFAULT) -> list:
+    """FND-0438 2b (T3 columns): rows = (isin, label, months, annualised?, stored fraction or None, EUR-view NAV). A stored value must equal (within `tolerance_bp`)
+    the return between the two month closes `months` apart, annualised when the column is; a missing value makes no claim (it is shown as N/D). Pure."""
+    out = []
+    for isin, label, months, annualised, stored, nav in rows:
+        if stored is None or not np.isfinite(float(stored)):
+            continue
+        fresh = closed_12m(nav, months=months)
+        if fresh is None:
+            out.append(f"{isin}: {label} stored but the NAV has no {months} closed months")
+            continue
+        value = (1.0 + fresh["value"]) ** (12.0 / months) - 1.0 if annualised else fresh["value"]
+        diff = abs(float(stored) - value) * 1e4
+        if diff > tolerance_bp:
+            out.append(f"{isin}: {label} stored {float(stored):.6f} vs {value:.6f} over {fresh['base']:%Y-%m}..{fresh['end']:%Y-%m} ({diff:.1f} bp)")
+    return out
+
+
+def check_closed_windows(rows, tolerance_bp: float = TOLERANCE_BP_DEFAULT) -> None:
+    """Raise ReportWindowSpanError when `closed_window_problems` finds any; nothing is written then."""
+    bad = closed_window_problems(rows, tolerance_bp)
+    if bad:
+        raise ReportWindowSpanError(f"[GATE:{GATE_WINDOW_SPAN}] {len(bad)} valor(es) de ventana cerrada no reproducibles desde el VL: " + "; ".join(bad[:10]))
 
 
 def check_window_span(rows, tolerance_bp: float = TOLERANCE_BP_DEFAULT) -> None:

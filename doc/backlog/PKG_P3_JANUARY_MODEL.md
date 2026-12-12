@@ -12,7 +12,8 @@ One page, rewritten in place (never amended). Source of scope: owner ruling FND-
 | Safeguard 2, FND-0402 NULL-exclusion check | PASS: 0 NULL-driven exclusions; 25 of 299 Defensiva-eligible funds turn High Yield (FND-0402 log 3796) |
 | Compact audit (section 2) | Done; replaces the full audit of FND-0490 log 3724 (2) by owner ruling in session, 2026-12-12 |
 | A' FND-0444 + FND-0490, shipped OFF | Built (section 3), `P3_MANAGER_RULE = "legacy"`. Replay on the live database: `legacy` selects the same 30 of 30 funds as DRAFT `b20261212145027`. No full receipt yet: one, at package delivery |
-| A' 2b closed-month window + CALC bump | Next, session 2. To be committed before the 2026-12-25 cycle |
+| A' 2b closed-month window | Built behind `TRAILING_WINDOW_CLOSED_MONTH_ENABLED`, OFF (section 4). Switch ON + `CALC_VERSION` bump = its own commit, after the full receipt of the OFF code |
+| A' 2b full P2 recompute | Owner run, or the 2026-12-25 cycle. Until it has run the monthly report refuses to build (section 4) |
 | PIT ON vs OFF, 4-way FND-0490 sensitivity, owner picks the rule | Session 3 |
 | Flips (one reviewed commit) and January build | After the owner's choice |
 
@@ -38,3 +39,13 @@ Read-only, 2026-12-12, scoring run of that day (942 eligible funds), `DUPLICATE_
 - **Sensitivity arms:** `none`, `count:5`, `count:4`, `house_nature:1`, `house_nature:2`, `weight:0.12`, `weight:0.15`, `count:3`, `count:2`. The owner chooses; the agent does not.
 - **PIT cache:** only scores are cached, and the rule acts after them. The rule is recorded in the manifest with its own selection key; it does not enter the score key, which would recompute identical scores for every arm.
 - **Portfolio invariants (log 3724, constraint 3):** end-to-end tests on the built portfolio: no duplicate sub-fund, and the house limit holds.
+
+## 4. Design of 2b (the closed-month window)
+- **Rule:** a trailing window runs between two closed month-ends exactly N months apart, both included: N months hold N monthly returns. A fund without the base close has no value, never a shorter window. One definition, `shared/closed_month.py`.
+- **Where:** `rolling_Ny` of `fund_metrics` and of the time series, `momentum_1y` / `_3y`, the closed 12 months of FND-0492, the PIT trailing metrics (only read by variants that are OFF; their cache keys carry the rule). The audit and the report recompute it on their own.
+- **T3:** P2 stores the closed 1, 3 and 6 months; `1_Cartera` ends with 1M, 3M, 6M and annualised 3Y and 5Y on the same anchor as the 12 months, each checked against the NAV.
+- **Measured, read-only, 2026-12-13** (`out/audit/january_model/`): OFF reproduces the stored values exactly on the 40-fund sample; ON, `rolling_1y` equals the stored closed 12 months on 38 of 38 funds. Change on the sample, median (10 % to 90 %), in points: 1Y 0.0 (-2.0 to 1.4), 3Y 0.9 (0.1 to 1.9), 5Y 0.1 (-0.1 to 0.8).
+- **Funds that lose a value** (2,909 in the universe with 12 months or more): 1Y 13, 2Y 6, 3Y 2, 5Y 5, 10Y 14. In 39 of the 40 cases the fund is up to one month too young, which the old 35-day tolerance let through.
+- **Selection:** no live score input reads a rolling window. The one coupling is the data-suspicion panel (largest |z| 42.9 against a limit of 50 in the 0.9 replay): re-run `out/audit/p3_report_audit/replay_09a_a1.py` after the recompute.
+- **Between the switch and the recompute** the report gate finds the old stored 3Y / 5Y values and refuses the report. Intended: no report mixes the two windows.
+- **Known limit:** `momentum_1y` / `_3y` subtract the peers' values of the previous run (audit B5, D3), so they mix both windows until the second run after the switch. P3 does not score them.

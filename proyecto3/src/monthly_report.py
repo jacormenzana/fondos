@@ -371,7 +371,11 @@ def _build_cartera(ws, conn, scenario_id):
     # FND-0475 S4 (read-only, always shown): can the owner buy this class at Deutsche Bank? (shared/class_access.access_view: DB's minimum against
     # CLASS_ACCESS_MIN_CAP, the KID tie-break and the sibling rule; an accessible class of the same sub-fund is named). It never changes the selection.
     headers.append(_rep("acceso_db"))                       # FND-0438: the header states CLASS_ACCESS_MIN_CAP (shared/metric_labels.py)
-    _N_COLS = len(headers)                                   # 36 (37 with the FND-0456 column)
+    _ACCESS_COL = len(headers)                               # 36 (37 with the FND-0456 column)
+    # FND-0438 2b (T3): closed 1M / 3M / 6M and annualised 3Y / 5Y on the same anchor as the closed 12 months; only with TRAILING_WINDOW_CLOSED_MONTH_ENABLED
+    _t3 = _metric_labels.CLOSED_WINDOW_COLUMNS if _shared_config.TRAILING_WINDOW_CLOSED_MONTH_ENABLED else ()
+    headers += [_lab(_m, _h, 0) for _m, _h, _months, _ann in _t3]
+    _N_COLS = len(headers)
     _apply_header(ws, headers, row=2)
     ws.merge_cells(f"A1:{get_column_letter(_N_COLS)}1")
 
@@ -520,6 +524,8 @@ def _build_cartera(ws, conn, scenario_id):
     RED_FILL   = _fill("F8D7DA")
     AMBER_FILL = _fill("FFF3CD")
 
+    _t3_vals = _closed_window_values(conn, [r[1] for r in rows]) if _t3 else {}
+    t3_rows = []          # FND-0438 2b: (isin, label, months, annualised, stored fraction, EUR-view NAV) for the closed-window gate below
     gate_rows = []        # (isin, stored headline fractions, EUR-view NAV) for the reconciliation gate below
     span_rows = []        # FND-0492 N4: (isin, stored closed-12M fraction, EUR-view NAV) for the window-span gate below
     for r in rows:
@@ -681,9 +687,18 @@ def _build_cartera(ws, conn, scenario_id):
             _note = _p1q.get(r[1])
             _wc(_NET_COL + 1, _note or "", AMBER_FILL if _note else None)
 
-        # -- Last column (FND-0475 S4): access at DB; red = cannot be bought, amber = unknown, green = accessible
+        # -- FND-0475 S4: access at DB; red = cannot be bought, amber = unknown, green = accessible
         _kind, _anote = _acc.get(r[1], ("na", "N/D"))
-        _wc(_N_COLS, _anote, {"ok": GREEN_FILL, "no": RED_FILL, "unknown": AMBER_FILL}.get(_kind))
+        _wc(_ACCESS_COL, _anote, {"ok": GREEN_FILL, "no": RED_FILL, "unknown": AMBER_FILL}.get(_kind))
+
+        # -- Last columns (FND-0438 2b): the closed windows (stored fractions); no such two closes = N/D
+        for _k, (_m, _h, _months, _ann) in enumerate(_t3, 1):
+            _v = _t3_vals.get((r[1], _m, _h))
+            _wc(_ACCESS_COL + _k, _v)
+            if _v is not None:
+                ws.cell(row_idx, _ACCESS_COL + _k).number_format = "0.00%"
+            if ctx["nav"] is not None:
+                t3_rows.append((r[1], _lab(_m, _h, 0), _months, _ann, _v, ctx["nav"]))
 
     ws.auto_filter.ref = f"A2:{get_column_letter(_N_COLS)}{ws.max_row}"
     ws.freeze_panes = "A3"
@@ -694,12 +709,22 @@ def _build_cartera(ws, conn, scenario_id):
     # FND-0492 N4: every 12-month figure spans exactly 12 closed months; a fund without them shows none ([GATE:REPORT_WINDOW_SPAN], same switch).
     if REPORT_RECONCILIATION_ENABLED:
         _report_reconciliation.check_window_span(span_rows, tolerance_bp=REPORT_RECONCILIATION_TOLERANCE_BP)
+        _report_reconciliation.check_closed_windows(t3_rows, tolerance_bp=REPORT_RECONCILIATION_TOLERANCE_BP)
 
     # Legend under the table: every header with its definition (one source: shared/metric_labels.py).
     legend_row = ws.max_row + 2
     ws.cell(legend_row, 1, "LEYENDA DE COLUMNAS").font = _font(bold=True, size=10)
     for j, line in enumerate(_metric_labels.legend_lines(), 1):
         ws.cell(legend_row + j, 1, line).font = _font(size=9)
+
+
+def _closed_window_values(conn, isins) -> dict:
+    """FND-0438 2b: {(isin, metric, horizon): stored fraction} of the closed-window columns (shared/metric_labels.CLOSED_WINDOW_COLUMNS), nominal."""
+    cols = _metric_labels.CLOSED_WINDOW_COLUMNS
+    got = conn.execute("SELECT isin, metric, horizon, value FROM fund_metrics WHERE isin = ANY(%s) AND metric = ANY(%s) AND horizon = ANY(%s)"
+                       " AND metric_version = 'v1' AND real_flag = 0 AND value IS NOT NULL",
+                       (list(isins), sorted({c[0] for c in cols}), sorted({c[1] for c in cols}))).fetchall()
+    return {(g[0], g[1], g[2]): float(g[3]) for g in got}
 
 
 def _frac(pct):
@@ -757,20 +782,18 @@ def _net_kpi_text(part: dict) -> str:
 
 
 def _nav_context(conn, isin):
-    """What a row's returns rest on: the fund's EUR-view monthly NAV (the one P2 computed on), its last date, history, the real span of the
-    1-year window and whether the last NAV is older than the P3 age limit. All None / False when the fund has no usable NAV."""
-    out = {"nav": None, "last_date": None, "history_years": None, "window_months": None, "stale": False}
+    """What a row's returns rest on: the fund's EUR-view monthly NAV (the one P2 computed on), its last date, history
+    and whether the last NAV is older than the P3 age limit. All None / False when the fund has no usable NAV."""
+    out = {"nav": None, "last_date": None, "history_years": None, "stale": False}
     from proyecto2.src.readers.db_readers import load_nav          # same import discipline as data_freshness.py
     nav = load_nav(conn, isin)
     if nav is None or nav.empty:
         return out
     nav = nav.sort_values("date").reset_index(drop=True)
     last = nav["date"].iloc[-1]
-    win = nav[nav["date"] > last - pd.DateOffset(months=12)]
     out["nav"] = nav
     out["last_date"] = last
     out["history_years"] = round((last - nav["date"].iloc[0]).days / 365.25, 1)
-    out["window_months"] = round((last - win["date"].iloc[0]).days / 30.4375, 1) if len(win) >= 2 else None
     out["stale"] = (pd.Timestamp(date.today()) - last).days > P3_FUND_NAV_MAX_AGE_DAYS
     return out
 
@@ -780,7 +803,8 @@ def _reconcile_or_raise(gate_rows):
     if not REPORT_RECONCILIATION_ENABLED:
         return
     conv = dict(by_dates=bool(getattr(_shared_config, "ANNUALIZATION_BY_DATES_ENABLED", False)),
-                interval=bool(getattr(_shared_config, "ANNUALIZATION_INTERVAL_ENABLED", False)))
+                interval=bool(getattr(_shared_config, "ANNUALIZATION_INTERVAL_ENABLED", False)),
+                closed_window=bool(_shared_config.TRAILING_WINDOW_CLOSED_MONTH_ENABLED))
     bad = []
     for isin, stored, nav in gate_rows:
         bad += _report_reconciliation.reconcile(isin, stored, nav, tolerance_bp=REPORT_RECONCILIATION_TOLERANCE_BP, **conv)

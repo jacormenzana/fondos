@@ -67,7 +67,9 @@ def test_non_positive_base_and_empty():
     assert closed_month_window(_nav([], []), 12) is None
 
 
-def test_trailing_window_is_unchanged():
+def test_trailing_window_is_unchanged(monkeypatch):
+    from shared import config
+    monkeypatch.setattr(config, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", False)          # FND-0438 2b: the OFF path keeps the old window bit for bit
     """The old rolling window still drops the base month (A1 is fixed by the new horizon, never by changing trailing_window)."""
     df = _monthly("2025-11-30", 13)
     assert trailing_window(df, 12)["date"].min() == pd.Timestamp("2025-12-31")

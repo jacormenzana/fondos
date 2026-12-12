@@ -10,6 +10,8 @@ import pandas as pd
 from shared.annualization import (
     by_dates_enabled, dense_equivalent_points, gap_months, kweighted_std, month_ordinals, standardised_shortfalls, years_spanned,
 )
+from shared.closed_month import closed_window_bounds, closed_windows_enabled, closes_month    # FND-0438 2b: the one closed-month window
+from shared.period_key import to_period_key
 from shared.ratio_floor import vol_is_degenerate        # FND-0405: no ratio on a near-zero volatility denominator
 from shared.sortino_reliability import downside_count_reliable
 
@@ -23,9 +25,20 @@ def trailing_window(nav_df: pd.DataFrame, months: int) -> pd.DataFrame:
 
     THE definition of a "rolling_Ny" window (REL-3: date based, because tail(N) can exclude months with a one-off publication delay). The
     risk family's rolling horizons and the momentum family both call it, so a fund's window is the one its peers' stored rolling_Ny
-    return_ann was computed on (FND-0302). Index reset; an empty frame stays empty."""
+    return_ann was computed on (FND-0302). Index reset; an empty frame stays empty.
+
+    With TRAILING_WINDOW_CLOSED_MONTH_ENABLED (package January model, step 2b) the window runs between two CLOSED month-ends exactly `months` apart, both rows
+    included (shared/closed_month.py), so it holds `months` monthly returns; the rule above drops the base month and may end in an open month. A fund
+    without the base close gets an EMPTY frame, never a shorter window."""
     if nav_df.empty:
         return nav_df
+    if closed_windows_enabled():
+        dates = pd.to_datetime(nav_df["date"])
+        if not dates.is_monotonic_increasing:
+            nav_df = nav_df.assign(date=dates).sort_values("date", kind="stable")
+            dates = nav_df["date"]
+        lo, hi = closed_window_bounds(dates, months)
+        return nav_df.iloc[lo[-1]:hi[-1] + 1].reset_index(drop=True) if lo[-1] >= 0 else nav_df.iloc[0:0].reset_index(drop=True)
     cutoff = nav_df["date"].max() - pd.DateOffset(months=months)
     return nav_df[nav_df["date"] > cutoff].reset_index(drop=True)
 
@@ -50,15 +63,20 @@ def window_coverage_ok(nav_df: pd.DataFrame, months: int, tolerance_days: "int |
     (a) span, `window_span_ok`: the fund's first NAV is at most `end - months + ROLLING_WINDOW_COVERAGE_TOLERANCE_DAYS`; a 3-year-old fund has no rolling_10y;
     (b) continuity: the rows INSIDE the window show no hole beyond the existing NAV continuity thresholds (`shared.nav_continuity.reason_for_dates`, over the
         window's own first..last month), so a suspended fund does not publish a long window built from little data.
+    With TRAILING_WINDOW_CLOSED_MONTH_ENABLED (a) is stricter: the window exists only when both month closes do (`tolerance_days` is then not used).
 
     Pure (the thresholds are read at call time, like the other P2 switches). `nav_df` has columns date, nav; an empty frame is not covered."""
     if nav_df is None or nav_df.empty:
         return False
     from shared.nav_continuity import reason_for_dates
-    if not window_span_ok(nav_df["date"].min(), nav_df["date"].max(), months, tolerance_days):
+    window = trailing_window(nav_df, months)
+    if closed_windows_enabled():
+        if window.empty:
+            return False
+    elif not window_span_ok(nav_df["date"].min(), nav_df["date"].max(), months, tolerance_days):
         return False
     min_coverage, max_gap_run = window_continuity_thresholds()
-    return reason_for_dates(trailing_window(nav_df, months)["date"], min_coverage, max_gap_run) is None
+    return reason_for_dates(window["date"], min_coverage, max_gap_run) is None
 
 
 def metric_window(nav_df: pd.DataFrame, horizon: str) -> "dict | None":
@@ -141,26 +159,16 @@ def closed_month_window(nav_df: pd.DataFrame, months: int, tolerance_days: "int 
     part of the window, so the return spans exactly `months` monthly returns. Pure. Returns {value, base_date, end_date, n_rows} (dates = month-end labels)."""
     if nav_df is None or nav_df.empty or months <= 0:
         return None
-    from shared.nav_month_end import MONTH_CLOSE_TOLERANCE_DAYS, month_end_labels
-    from shared.period_key import to_period_key
-    tol = MONTH_CLOSE_TOLERANCE_DAYS if tolerance_days is None else int(tolerance_days)
-    df = nav_df.assign(date=pd.to_datetime(nav_df["date"])).sort_values("date")
-    labels = month_end_labels(df["date"], tol)
-    closes = np.asarray(labels == to_period_key(pd.DatetimeIndex(df["date"])))
-    closed = pd.DataFrame({"label": labels[closes], "nav": df["nav"].to_numpy()[closes]})
-    if closed.empty:
+    df = nav_df.assign(date=pd.to_datetime(nav_df["date"])).sort_values("date", kind="stable")
+    bounds_lo, bounds_hi = closed_window_bounds(df["date"], months, tolerance_days)      # shared/closed_month.py: the one definition
+    lo, hi = int(bounds_lo[-1]), int(bounds_hi[-1])
+    if lo < 0:
         return None
-    closed = closed.drop_duplicates("label", keep="last").reset_index(drop=True)
-    ords = month_ordinals(closed["label"])                       # calendar-month ordinals: the base is found by month, never by a date offset
-    base_pos = np.flatnonzero(ords == ords[-1] - months)
-    if base_pos.size == 0:
-        return None
-    b = int(base_pos[0])
-    base_nav, end_nav = float(closed["nav"].iloc[b]), float(closed["nav"].iloc[-1])
+    base_nav, end_nav = float(df["nav"].iloc[lo]), float(df["nav"].iloc[hi])
     if not (np.isfinite(base_nav) and np.isfinite(end_nav)) or base_nav <= 0:
         return None
-    return {"value": end_nav / base_nav - 1.0, "base_date": pd.Timestamp(closed["label"].iloc[b]),
-            "end_date": pd.Timestamp(closed["label"].iloc[-1]), "n_rows": len(closed) - b}
+    labels = to_period_key(df["date"].iloc[lo:hi + 1])[closes_month(df["date"].iloc[lo:hi + 1], tolerance_days)]
+    return {"value": end_nav / base_nav - 1.0, "base_date": pd.Timestamp(labels[0]), "end_date": pd.Timestamp(labels[-1]), "n_rows": int(labels.nunique())}
 
 
 def _month_ords(series: pd.Series, dates) -> "np.ndarray | None":

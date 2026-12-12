@@ -82,6 +82,7 @@ proyecto2/
       test_sortino_downside_bound.py
       test_sortino_min_downside_count_fnd0242.py
       test_srri.py
+      test_trailing_window_closed_month_2b.py
       test_window_coverage_ytd_fnd0426_0427.py
     discovery/
       test_ecb_fx_series_fnd0243.py
@@ -160,7 +161,7 @@ proyecto2/
 
 ### Metric horizons
 
-`since_inception` (always), `crisis_windows` (per `CRISIS_WINDOWS` in config), rolling windows (per `ROLLING_WINDOWS` in config), `ytd`, and `trailing_12m_closed` (FND-0492: `return_cum` between two closed month-ends 12 months apart, `returns.closed_month_window`, risk family, `CLOSED_MONTH_12M_ENABLED`; report only, never a selection input).  
+`since_inception` (always), `crisis_windows` (per `CRISIS_WINDOWS` in config), rolling windows (per `ROLLING_WINDOWS` in config), `ytd`, and `trailing_12m_closed` (FND-0492: `return_cum` between two closed month-ends 12 months apart, `returns.closed_month_window`, risk family, `CLOSED_MONTH_12M_ENABLED`; report only, never a selection input); with `TRAILING_WINDOW_CLOSED_MONTH_ENABLED` also `trailing_1m_closed` / `_3m_` / `_6m_` (`CLOSED_MONTH_SHORT_HORIZONS`, report only).  
 `real_flag=0` → nominal; `real_flag=1` → deflated by IPC.
 
 ### Annualisation convention (FND-0240, FND-0253)
@@ -174,6 +175,10 @@ the recompute of the `risk`, `rolling`, `regime`, `persistence` families (`utils
 recompute. The build-time continuity guard (`FUND_DATA_ELIGIBILITY_ENABLED`, `P3_FUND_NAV_MIN_COVERAGE`) stays as defence in depth.
 
 ### Momentum and rolling-window conventions (FND-0302, FND-0301)
+
+**Closed-month window (FND-0438 2b, `TRAILING_WINDOW_CLOSED_MONTH_ENABLED`, a bundle flag of risk, rolling and momentum):** ON = every trailing window runs between two CLOSED month-ends exactly N months apart, both included
+(`shared/closed_month.closed_window_bounds`, the one definition for `returns.trailing_window`, `rolling_stats`, `returns.closed_month_window` and the PIT trailing metrics): N months = N monthly returns, `rolling_1y` `return_ann` = `trailing_12m_closed`,
+an open month gives no time-series point, and a fund without the base close has no value (the 35-day tolerance no longer applies). OFF = `date > last - N months` (N - 1 returns). Flip only with a `CALC_VERSION` bump and the full recompute; the audit and the report mirror the switch.
 
 `momentum_1y` / `momentum_3y` = the fund's ANNUALISED return over `returns.trailing_window(nav, N months)` (the one definition of a rolling window,
 shared with the rolling horizons) minus the mean of its peers' stored `rolling_Ny` `return_ann`: same window, same units. A fund's rolling time series

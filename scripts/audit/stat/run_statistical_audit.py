@@ -131,7 +131,7 @@ import pandas as pd
 from shared.cost_rounding import aci_components_band, aci_rounding_explained   # FND-0034 (2026-11-08): one definition with P1
 from shared.config import (
     AUDIT_APPLICABILITY_DROP_MODE, AUDIT_CANARIES_ENABLED, AUDIT_COMPLETENESS_CONTRACT_ENABLED, AUDIT_RESIDUAL_EXPIRY_WARN_DAYS, CRISIS_WINDOWS, MIN_NAV_ROWS, P3_FUND_NAV_MAX_AGE_DAYS,
-    P3_MIN_UNIFORM_METRICS_SHARE, ROLLING_WINDOWS,
+    P3_MIN_UNIFORM_METRICS_SHARE, REPORT_ONLY_HORIZONS, ROLLING_WINDOWS,
 )
 from shared.db import fail_soft_block, get_connection
 from shared.eur_nav import apply_eur_view_frame   # FND-0243: audit the NAV P2 computed on
@@ -750,7 +750,16 @@ def _pivot_by_real_flag(long_df: pd.DataFrame, metric: str) -> pd.DataFrame:
 # (ytd: base..last NAV, P2 _write_ytd). Never a daily short horizon: its source_rows count daily points, not monthly positions.
 # FND-0492: trailing_12m_closed (return_cum only) too; its window ends at the last CLOSED month-end, one row before an open last NAV, which shifts its CPI
 # window by at most one month: immaterial for the only use, the REAL_EQUALS_NOMINAL eligibility of the cumulative real row.
-_OWN_WINDOW_HORIZONS = frozenset({"ytd", "trailing_12m_closed"})
+# FND-0438 2b: with TRAILING_WINDOW_CLOSED_MONTH_ENABLED every closed window (rolling_Ny too) is located from the last closed month-end (_closed_month_horizons).
+_OWN_WINDOW_HORIZONS = frozenset({"ytd", *REPORT_ONLY_HORIZONS})
+
+
+def _closed_month_horizons() -> tuple:
+    """The horizons whose window ends at the fund's newest CLOSED month (FND-0438 2b); empty while the switch is OFF (they then end at the last NAV)."""
+    import shared.config as _cfg
+    return (*ROLLING_WINDOWS, *REPORT_ONLY_HORIZONS) if getattr(_cfg, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", False) else ()
+
+
 # FND-0467: cumulative (never annualised) deflated metrics; REAL_EQUALS_NOMINAL gates them on the expected deflation gap (catalog_pairs._ipc_eligibility).
 _CUMULATIVE_DEFLATED_METRICS = frozenset({"return_cum"})
 
@@ -786,7 +795,7 @@ def _scalar_window_cpi_table(
     rows = rows.drop_duplicates(subset=keys)
     # a horizon not listed here ends at the fund's last NAV (since_inception, rolling_*, ytd)
     window_ends = {name: end for name, (_start, end) in CRISIS_WINDOWS.items()}
-    return scalar_window_cpi(rows, nav_dates, ipc, window_ends)[keys + ["window_cpi_ann", "window_cpi_cum"]]
+    return scalar_window_cpi(rows, nav_dates, ipc, window_ends, closed_month_horizons=_closed_month_horizons())[keys + ["window_cpi_ann", "window_cpi_cum"]]
 
 
 def _fetch_latest_timeseries_by_window(
@@ -954,7 +963,8 @@ def _run_rolling_coverage(run: AuditRun, long_df: pd.DataFrame, nav_dates: pd.Da
         run.skip("ROLLING_COVERAGE", KIND_NOT_APPLICABLE, "ROLLING_COVERAGE: no stored rolling return_ann rows")
         return
     violations = wcov.rolling_coverage_violations(nav_dates, stored, ROLLING_WINDOWS, _cfg.ROLLING_WINDOW_COVERAGE_TOLERANCE_DAYS,
-                                                  _cfg.P3_FUND_NAV_MIN_COVERAGE, _cfg.P3_FUND_NAV_MAX_GAP_RUN_MONTHS)
+                                                  _cfg.P3_FUND_NAV_MIN_COVERAGE, _cfg.P3_FUND_NAV_MAX_GAP_RUN_MONTHS,
+                                                  closed_month=_cfg.TRAILING_WINDOW_CLOSED_MONTH_ENABLED)
     run.record_applicability("ROLLING_COVERAGE", len(stored), 0 if violations is None else len(violations))
     finding = _rolling_coverage_finding(violations, len(stored))
     if finding:
@@ -996,7 +1006,8 @@ def _run_timeseries_coverage(run: "AuditRun", conn: "psycopg.Connection", isins:
     first_nav = {r[0]: r[1] for r in conn.execute(
         "SELECT isin, MIN(date) FROM fund_nav_monthly WHERE (%s::text[] IS NULL OR isin = ANY(%s::text[])) GROUP BY isin", (scope, scope)).fetchall()}
     stored = pd.DataFrame([tuple(r) for r in points], columns=["isin", "window", "first_point"])
-    violations = wcov.timeseries_coverage_violations(first_nav, stored, ROLLING_WINDOWS, _cfg.ROLLING_WINDOW_COVERAGE_TOLERANCE_DAYS)
+    violations = wcov.timeseries_coverage_violations(first_nav, stored, ROLLING_WINDOWS, _cfg.ROLLING_WINDOW_COVERAGE_TOLERANCE_DAYS,
+                                                     closed_month=_cfg.TRAILING_WINDOW_CLOSED_MONTH_ENABLED)
     run.record_applicability("TIMESERIES_WINDOW_COVERAGE", len(stored), 0 if violations is None else len(violations))
     finding = _timeseries_coverage_finding(violations, len(stored))
     if finding:

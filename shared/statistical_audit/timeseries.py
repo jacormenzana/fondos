@@ -18,6 +18,7 @@ import pandas as pd
 
 from shared.annualization import by_dates_enabled, years_spanned
 from shared.deflation_alignment import cpi_lookup_dates
+from shared.period_key import PARTIAL_TAIL_DAYS
 
 
 @dataclass
@@ -114,6 +115,7 @@ def _window_points(n_obs: pd.Series, date_start: pd.Series, date_end: pd.Series)
 def scalar_window_cpi(
     rows: pd.DataFrame, nav_dates: pd.DataFrame, ipc: pd.DataFrame,
     window_ends: "Mapping[str, str | None] | None" = None, periods_per_year: int = 12,
+    closed_month_horizons: Sequence[str] = (),
 ) -> pd.DataFrame:
     """The CPI change over the window each stored scalar metric row was computed on (FND-0234 / DEFLATION_ORDER).
 
@@ -122,6 +124,7 @@ def scalar_window_cpi(
     window_ends: {horizon: 'YYYY-MM-DD' | None} -- the last date a horizon's window can reach (the crisis windows'
                  end dates). A horizon missing from the mapping, or mapped to None, ends at the fund's last NAV
                  (since_inception and the rolling windows).
+    closed_month_horizons: horizons whose window ends at the fund's newest CLOSED month (TRAILING_WINDOW_CLOSED_MONTH_ENABLED, FND-0438 2b), not at its last NAV.
 
     The window is located the way build_window_deflation_frame locates it: its last NAV is the fund's last NAV on or
     before the horizon's end, and its first NAV is n_obs - 1 positions earlier. Returns `rows` plus window_cpi_ann
@@ -141,6 +144,11 @@ def scalar_window_cpi(
         upto = nav[nav["date"] <= pd.Timestamp(end)].groupby("isin")["pos"].max()
         mask = out["horizon"] == horizon
         out.loc[mask, "end_pos"] = out.loc[mask, "isin"].map(upto)
+    if len(closed_month_horizons):
+        month_end = nav["date"] + pd.offsets.MonthEnd(0)
+        closed_pos = nav[(month_end - nav["date"]).dt.days <= PARTIAL_TAIL_DAYS].groupby("isin")["pos"].max()
+        mask = out["horizon"].isin(list(closed_month_horizons))
+        out.loc[mask, "end_pos"] = out.loc[mask, "isin"].map(closed_pos)
     out["end_pos"] = out["end_pos"].astype("Int64")
     out["start_pos"] = (out["end_pos"] - (out["n_obs"].astype("Int64") - 1)).astype("Int64")
 

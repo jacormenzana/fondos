@@ -40,6 +40,7 @@ if str(_ROOT) not in sys.path:
 
 from shared import config as _config
 from shared.annualization import by_dates_enabled as _by_dates_enabled, month_ordinals as _month_ordinals   # FND-0253
+from shared.closed_month import closed_window_bounds, closed_windows_enabled, closes_month   # FND-0438 2b: the same closed-month window as P2
 from shared.nav_month_end import persistence_windows   # FND-0300
 from shared.persistence_floor import meets_persistence_floor   # FND-0472: the live P2 floor (MIN_NAV_PERSIST), one predicate
 from shared.config import (
@@ -372,9 +373,15 @@ def trailing_capture_ratios(nav: pd.DataFrame, nature: pd.Series, common_months:
     The month-end construction of `_capture_ratios_month_end` (FND-0202), with every cumulative sum replaced by a trailing difference over
     the `common_months - 1` returns that lie inside a window of `common_months` monthly bars (date > t - common_months): the oracle is that
     function applied to the NAV rows of the window (tests/test_pit_trailing_window_fnd0303.py). A fund needs a bar in EVERY month of the
-    window, and the same minimum counts as the expanding version, else NaN. PIT-safe: the value at t only uses bars up to t."""
+    window, and the same minimum counts as the expanding version, else NaN. PIT-safe: the value at t only uses bars up to t.
+
+    With TRAILING_WINDOW_CLOSED_MONTH_ENABLED (FND-0438 2b) the base close belongs to the window (`common_months` + 1 bars, `common_months` returns) and an open
+    month has no bar."""
     if not _config.CAPTURE_MONTH_END_ENABLED:
         raise NotImplementedError("the V2 window is defined on the month-end capture convention (CAPTURE_MONTH_END_ENABLED, FND-0202)")
+    n_bars = int(common_months)
+    if closed_windows_enabled():
+        nav, n_bars = nav.loc[closes_month(nav.index)], n_bars + 1
     me = nav.index + pd.offsets.MonthEnd(0)
     bars = nav.groupby(me).last()
     grid = pd.date_range(bars.index.min(), bars.index.max(), freq=pd.offsets.MonthEnd())
@@ -393,7 +400,7 @@ def trailing_capture_ratios(nav: pd.DataFrame, nature: pd.Series, common_months:
             bench[:, idx] = np.where(peers_n > 0, peers_sum / peers_n, np.nan)
     valid = fin & np.isfinite(bench)
     up, down = valid & (bench > 0), valid & (bench < 0)
-    s = int(common_months) - 1                                    # returns inside a window of `common_months` bars
+    s = n_bars - 1                                                # returns inside a window of `n_bars` bars
 
     def win(a, size=s):
         """Trailing sum over the last `size` rows (rows g-size+1..g); the first rows hold partial windows, which `ok` below rejects."""
@@ -403,7 +410,7 @@ def trailing_capture_ratios(nav: pd.DataFrame, nature: pd.Series, common_months:
             prev[size:] = c[:-size]
         return c - prev
 
-    bars_n = win(bars.notna().to_numpy(dtype=float), int(common_months))      # bars present in the window of `common_months` months
+    bars_n = win(bars.notna().to_numpy(dtype=float), n_bars)      # bars present in the window
     n_ret, m = win(fin), win(valid)
     up_n, dn_n = win(up), win(down)
     up_f, up_b = win(np.where(up, ret, 0.0)), win(np.where(up, bench, 0.0))
@@ -412,7 +419,7 @@ def trailing_capture_ratios(nav: pd.DataFrame, nature: pd.Series, common_months:
         upside = (up_f / up_n) / (up_b / up_n)
         downside = (dn_f / dn_n) / (dn_b / dn_n)
         ratio = upside / downside
-    ok = ((bars_n >= common_months) & (n_ret >= min_periods * 2) & (m >= min_periods * 2) & (up_n >= min_periods) & (dn_n >= min_periods)
+    ok = ((bars_n >= n_bars) & (n_ret >= min_periods * 2) & (m >= min_periods * 2) & (up_n >= min_periods) & (dn_n >= min_periods)
           & (np.abs(downside) >= _DOWNSIDE_FLOOR) & bars.notna().to_numpy())
     out = {}
     for name, v in (("upside_capture", upside), ("downside_capture", downside), ("capture_ratio", ratio)):
@@ -440,7 +447,10 @@ def trailing_alpha_persistence(
     `alpha_persistence` scores them (same peer window returns, same exclusion of the fund itself, same minimums). Oracle: `alpha_persistence`
     applied to the NAV rows of the window, read at its last row (tests/test_pit_trailing_window_fnd0303.py). With the production
     parameters (36 / 6 / min 4 windows) a 60-month window holds four or five windows, so at most one may be unscoreable: an expanding
-    history has many more windows, a short common one has few -- a difference to read when comparing V2 with V0."""
+    history has many more windows, a short common one has few -- a difference to read when comparing V2 with V0.
+
+    With TRAILING_WINDOW_CLOSED_MONTH_ENABLED (FND-0438 2b) the trailing window is the closed-month one known at t (both closes included, `common_months` + 1
+    observations), so a 60-month window holds the five 36-month windows its length promises."""
     dates = nav.index.to_numpy()
     values = nav.to_numpy(dtype=float)
     min_obs = window_months - 3
@@ -450,27 +460,32 @@ def trailing_alpha_persistence(
     peers_of = {n: np.flatnonzero((nat == n).to_numpy()) for n in nat.dropna().unique()}
     window_cache: dict = {}
     offset = pd.DateOffset(months=int(common_months))
+    closed = closed_windows_enabled()
+    full = int(common_months) + (1 if closed else 0)
 
     for j, isin in enumerate(nav.columns):
         if pd.isna(nat.iloc[j]):
             continue
         col = values[:, j]
         pos = np.flatnonzero(np.isfinite(col))
-        if len(pos) < common_months or not meets_persistence_floor(len(pos), min_history):
+        if len(pos) < full or not meets_persistence_floor(len(pos), min_history):
             continue
         fdates = nav.index[pos]
         fvals = col[pos]
         fd64 = fdates.to_numpy()
         f_months = _month_ordinals(fdates) if _by_dates_enabled() else None
-        starts = np.searchsorted(fd64, (fdates - offset).to_numpy(), side="right")
+        if closed:
+            starts, ends = closed_window_bounds(fdates, common_months)
+        else:
+            starts, ends = np.searchsorted(fd64, (fdates - offset).to_numpy(), side="right"), np.arange(len(pos))
         group = peers_of[nat.iloc[j]]
         mine = np.where(group == j)[0]
         for i in range(len(pos)):
-            lo_w = int(starts[i])
-            if i - lo_w + 1 < common_months or not meets_persistence_floor(i + 1, min_history):
+            lo_w, hi_w = int(starts[i]), int(ends[i])
+            if lo_w < 0 or hi_w - lo_w + 1 < full or not meets_persistence_floor(i + 1, min_history):
                 continue
             wins = total = 0
-            for ws, we in persistence_windows(fdates[lo_w], fdates[i], window_months, step_months):
+            for ws, we in persistence_windows(fdates[lo_w], fdates[hi_w], window_months, step_months):
                 lo = np.searchsorted(fd64, ws.to_datetime64(), side="left")
                 hi = np.searchsorted(fd64, we.to_datetime64(), side="right")
                 nw = hi - lo

@@ -34,6 +34,16 @@ _LABELS = (
                 "Rentabilidad entre dos cierres de mes naturales separados exactamente 12 meses (el último mes cerrado del fondo y el mismo mes un año antes); "
                 "nominal; en EUR: el VL de una clase en otra divisa se convierte al tipo de referencia del BCE de su fecha, así que incluye el efecto divisa; "
                 "un VL de un mes aún abierto no cuenta. N/D (<12m): el fondo no tiene 12 meses cerrados."),
+    MetricLabel("return_cum", "trailing_1m_closed", 0, "Rent. 1M cerrado % (nominal, EUR)",
+                "Entre dos cierres de mes naturales separados exactamente 1 mes; mismo último cierre que «Rent. 12M cerrados»; nominal; en EUR; no anualizada. N/D: el fondo no tiene esos dos cierres."),
+    MetricLabel("return_cum", "trailing_3m_closed", 0, "Rent. 3M cerrados % (nominal, EUR)",
+                "Entre dos cierres de mes naturales separados exactamente 3 meses; mismo último cierre que «Rent. 12M cerrados»; nominal; en EUR; no anualizada. N/D: el fondo no tiene esos dos cierres."),
+    MetricLabel("return_cum", "trailing_6m_closed", 0, "Rent. 6M cerrados % (nominal, EUR)",
+                "Entre dos cierres de mes naturales separados exactamente 6 meses; mismo último cierre que «Rent. 12M cerrados»; nominal; en EUR; no anualizada. N/D: el fondo no tiene esos dos cierres."),
+    MetricLabel("return_ann", "rolling_3y", 0, "Rent. 3A cerrados % anualiz. (nominal, EUR)",
+                "Entre dos cierres de mes naturales separados exactamente 36 meses; mismo último cierre que «Rent. 12M cerrados»; nominal; en EUR; anualizada. N/D: el fondo no tiene esos dos cierres."),
+    MetricLabel("return_ann", "rolling_5y", 0, "Rent. 5A cerrados % anualiz. (nominal, EUR)",
+                "Entre dos cierres de mes naturales separados exactamente 60 meses; mismo último cierre que «Rent. 12M cerrados»; nominal; en EUR; anualizada. N/D: el fondo no tiene esos dos cierres."),
     MetricLabel("return_ann", "since_inception", 1, "Rent. desde inicio % anualiz. (real IPC)",
                 "Rentabilidad geométrica ANUALIZADA desde el primer VL del fondo, deflactada por el IPC de España. No es un dato del último año."),
     MetricLabel("return_ann", "since_inception", 0, "Rent. desde inicio % anualiz. (nominal)",
@@ -52,6 +62,11 @@ _LABELS = (
     MetricLabel("short_vol_adj", "rolling_3m", 0, "Vol ajustada 3M %", "Volatilidad ajustada por iliquidez de los últimos 3 meses, sobre VL diarios."),
     MetricLabel("short_liquidity_flag", "rolling_6m", 0, "Indicador liquidez 6M", "Indicador de VL poco fiables en los últimos 6 meses (0 a 1)."),
 )
+
+# FND-0438 2b (T3): the closed-month windows shown at the end of 1_Cartera while TRAILING_WINDOW_CLOSED_MONTH_ENABLED is ON: (metric, horizon, months, annualised).
+# Their definitions describe the closed-month rule, so the legend leaves them out while the switch is OFF.
+CLOSED_WINDOW_COLUMNS = (("return_cum", "trailing_1m_closed", 1, False), ("return_cum", "trailing_3m_closed", 3, False), ("return_cum", "trailing_6m_closed", 6, False),
+                         ("return_ann", "rolling_3y", 36, True), ("return_ann", "rolling_5y", 60, True))
 
 _INDEX = {(m.metric, m.horizon, m.real_flag): m for m in _LABELS}
 
@@ -119,8 +134,11 @@ def report_label(key: str) -> str:
 
 
 def legend_lines(keys=None) -> list:
-    """`header: definition` lines for the legend footer, for the declared metric labels (all, in declaration order) plus the report-only ones named in `keys`."""
-    out = [f"{m.label}: {m.definition}" for m in _LABELS]
+    """`header: definition` lines for the legend footer, for the declared metric labels (all, in declaration order; the closed-window columns only while the sheet
+    shows them) plus the report-only ones named in `keys`."""
+    from shared import config
+    hidden = set() if config.TRAILING_WINDOW_CLOSED_MONTH_ENABLED else {c[:2] for c in CLOSED_WINDOW_COLUMNS}
+    out = [f"{m.label}: {m.definition}" for m in _LABELS if (m.metric, m.horizon) not in hidden]
     for k in (REPORT_ONLY_LABELS if keys is None else keys):
         out.append(f"{report_label(k)}: {REPORT_ONLY_LABELS[k].definition}")
     return out

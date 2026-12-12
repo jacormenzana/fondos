@@ -56,6 +56,7 @@ if str(_ROOT) not in sys.path:
 from shared.config import RISK_FREE_RATE_ANN
 from shared.ratio_floor import degenerate_vol_mask   # FND-0405: the same floor as P2 (parity: the backtest evaluates the production model)
 from shared.annualization import by_dates_enabled, month_ordinals, years_spanned   # FND-0240 / FND-0253: the producers' conventions, read at call time
+from shared.closed_month import closed_window_bounds, closed_windows_enabled   # FND-0438 2b: the same closed-month window as P2
 from shared.deflation_alignment import cpi_lookup_dates   # FND-0241: which CPI month a NAV date belongs to
 from shared import risk_free as _risk_free               # FND-0489 D1: the window's mean rate, one definition for P2 and the PIT
 
@@ -290,6 +291,10 @@ def trailing_risk_metrics(
 
     A fund whose window holds fewer than `window_months` observations is not evaluable: its TRAILING_KEYS are NaN (a partial window must never
     be scored beside full ones -- defect D2) and `n_obs` still reports the count, so the candidate filter can exclude it (min_obs).
+
+    With TRAILING_WINDOW_CLOSED_MONTH_ENABLED (FND-0438 2b) the window at a date is the closed-month window known at that date (shared/closed_month.py): from the close
+    `window_months` before the newest closed month to that close, both included, so a full window holds `window_months` + 1 observations. At an open-month
+    date it is the window of the last close.
     Returns {metric: DataFrame shaped like nav_wide} for TRAILING_KEYS + n_obs."""
     dates = pd.DatetimeIndex(nav_wide.index)
     rf_t = aligned_rf(dates, rf, rf_fallback)
@@ -300,6 +305,8 @@ def trailing_risk_metrics(
     month_ords = month_ordinals(dates) if by_dates_enabled() else None
     rf_table, rf_months = _period_mean_inputs(dates, rf, rf_fallback)        # FND-0489 D1 (None, None while the switch is OFF)
     offset = pd.DateOffset(months=int(window_months))
+    closed = closed_windows_enabled()
+    full = int(window_months) + (1 if closed else 0)                         # observations of a complete window
     for j in range(values.shape[1]):
         col_vals = values[:, j]
         mask = np.isfinite(col_vals) & (col_vals > 0)
@@ -307,20 +314,28 @@ def trailing_risk_metrics(
             continue
         pos = np.flatnonzero(mask)
         fd = dates[pos]
-        starts = np.searchsorted(fd.to_numpy(), (fd - offset).to_numpy(), side="right")      # first row with date > t - window
+        if closed:
+            starts, ends = closed_window_bounds(fd, window_months)
+            f_ords = month_ordinals(fd)
+        else:
+            starts = np.searchsorted(fd.to_numpy(), (fd - offset).to_numpy(), side="right")      # first row with date > t - window
+            ends = np.arange(len(pos))
         x, r_t = col_vals[pos], rf_t[pos]
         i_t = None if ipc_t is None else ipc_t[pos]
         m_t = None if month_ords is None else month_ords[pos]
         for i in range(len(pos)):
-            lo = int(starts[i])
-            n = i - lo + 1
+            lo, hi = int(starts[i]), int(ends[i])
+            if lo < 0:                                                        # closed window without its base close: report the partial count, below a full window
+                n = 0 if hi < 0 else min(hi - int(np.searchsorted(f_ords, f_ords[hi] - int(window_months), side="left")) + 1, full - 1)
+            else:
+                n = hi - lo + 1
             arrays["n_obs"][pos[i], j] = n
-            if n < window_months:
+            if n < full:
                 continue
-            w_rf = (r_t[lo:i + 1] if rf_table is None                         # FND-0489 D1: the window's own mean rate, from its first month
-                    else _risk_free.expanding_mean_rates(rf_table, int(rf_months[pos[lo]]), rf_months[pos[lo:i + 1]]))
-            w = _fund_expanding(x[lo:i + 1], w_rf, None if i_t is None else i_t[lo:i + 1],
-                                None if m_t is None else m_t[lo:i + 1])
+            w_rf = (r_t[lo:hi + 1] if rf_table is None                        # FND-0489 D1: the window's own mean rate, from its first month
+                    else _risk_free.expanding_mean_rates(rf_table, int(rf_months[pos[lo]]), rf_months[pos[lo:hi + 1]]))
+            w = _fund_expanding(x[lo:hi + 1], w_rf, None if i_t is None else i_t[lo:hi + 1],
+                                None if m_t is None else m_t[lo:hi + 1])
             for k in TRAILING_KEYS:
                 arrays[k][pos[i], j] = w[k][-1]
     return {k: pd.DataFrame(a, index=nav_wide.index, columns=nav_wide.columns) for k, a in arrays.items()}

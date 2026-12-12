@@ -38,10 +38,22 @@ def test_short_horizon_and_period_labels_carry_their_window():
 
 def test_an_undeclared_column_is_a_loud_error():
     with pytest.raises(KeyError, match="no report label declared"):
-        ml.label_for("return_ann", "rolling_5y", 0)
+        ml.label_for("return_ann", "rolling_2y", 0)
 
 
-def test_the_legend_lists_every_header_with_its_definition():
+def test_the_legend_shows_the_closed_windows_only_while_the_sheet_does(monkeypatch):
+    """FND-0438 2b: the 1M / 3M / 6M / 3Y / 5Y closed windows exist only with the switch ON."""
+    from shared import config
+    heads = [ml.label_for(m, h, 0) for m, h, _n, _a in ml.CLOSED_WINDOW_COLUMNS]
+    for on in (True, False):
+        monkeypatch.setattr(config, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", on)
+        lines = ml.legend_lines()
+        assert all(any(x.startswith(h + ":") for x in lines) is on for h in heads)
+
+
+def test_the_legend_lists_every_header_with_its_definition(monkeypatch):
+    from shared import config
+    monkeypatch.setattr(config, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", True)
     lines = ml.legend_lines()
     for m in ml._LABELS:
         assert any(line.startswith(m.label + ":") for line in lines)

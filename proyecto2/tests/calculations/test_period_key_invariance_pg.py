@@ -43,7 +43,7 @@ for _p in (str(_P2), str(_REPO)):
 from shared import config, eur_nav                                                              # noqa: E402
 from shared.period_key import to_period_key                                                     # noqa: E402
 from src.calculations import (capture_ratios, currency_factor, deflation, macro_sensitivity,    # noqa: E402
-                              momentum, peer_panel, persistence, regime_returns, risk_metrics,
+                              momentum, peer_panel, persistence, regime_returns, returns, risk_metrics,
                               rolling_stats)
 
 NATURE = "Mixtos"
@@ -218,17 +218,19 @@ def test_risk_and_returns_since_inception_are_invariant(both):
     _assert_same(raw, snap, rtol=1e-9, label="risk / returns (since inception)", min_compared=100)
 
 
-def test_rolling_first_order_values_are_invariant(both):
+@pytest.mark.parametrize("closed_month", [False, True])
+def test_rolling_first_order_values_are_invariant(both, monkeypatch, closed_month):
     """What `fund_metrics` stores for a rolling horizon, and what P3's Layer 2 actually reads: the window is cut the way
     run_pipeline cuts it, then the scalar metrics are computed on it. The study measured 0.0% of these moving for
-    weekday funds -- the DateOffset defect lives in the TIME SERIES, not here."""
+    weekday funds -- the DateOffset defect lives in the TIME SERIES, not here. Both window rules (FND-0438 2b)."""
+    monkeypatch.setattr(config, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", closed_month)
+
     def run(conn, isins):
         out = {}
         for isin in isins:
             nav_df = _nav(conn, isin)
             for horizon, months in ROLLING.items():
-                cutoff = nav_df["date"].max() - pd.DateOffset(months=months)
-                window = nav_df[nav_df["date"] > cutoff].reset_index(drop=True)
+                window = returns.trailing_window(nav_df, months)
                 if len(window) < 5:
                     continue
                 df = risk_metrics.compute_risk_metrics(window, _ipc(conn))
@@ -343,7 +345,10 @@ def test_macro_betas_are_invariant(both):
     _assert_same(raw, snap, rtol=1e-9, label="macro betas", min_compared=20)
 
 
-def test_rolling_timeseries_rows_are_invariant(both):
+@pytest.mark.parametrize("closed_month", [False, True])
+def test_rolling_timeseries_rows_are_invariant(both, monkeypatch, closed_month):
+    monkeypatch.setattr(config, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", closed_month)
+
     def run(conn, isins):
         out = {}
         for isin in isins:

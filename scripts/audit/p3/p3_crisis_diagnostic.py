@@ -180,6 +180,7 @@ def stage_counterfactuals(args, scores, inputs, hist, ipc, frames, dates, top):
     nature mix, high-beta share, Monetario share and credit eligibility against the rebuilt baseline, with the 12-month forward return as labelled HINDSIGHT. Returns (lines, {name: DataFrame})."""
     from proyecto3.src.pit_cache import ParquetCache, cached_frames, content_hash
     from proyecto3.src.pit_metrics import trailing_risk_metrics
+    from shared.closed_month import closed_windows_enabled
     from shared.config import REGIME_PUBLICATION_LAG_MONTHS
     last = max(dates)
     nav = inputs.nav.loc[:last]            # ONLY for the rolling-window metrics (a trailing window never looks forward); the half-life and the forward path use the full panel
@@ -187,7 +188,8 @@ def stage_counterfactuals(args, scores, inputs, hist, ipc, frames, dates, top):
     cache = ParquetCache(args.cache_dir)
     trailing = {}
     for window in (36, 60):
-        key = content_hash(nav, ipc, inputs.rate, {"lag": lag, "window": window, "kind": "diag_trailing_v1"})
+        key = content_hash(nav, ipc, inputs.rate, {"lag": lag, "window": window, "kind": "diag_trailing_v1",
+                                                      **({"trailing_window": "closed_month"} if closed_windows_enabled() else {})})
         frames_w, hit, secs = cached_frames(cache, "diag_trailing", key, lambda w=window: trailing_risk_metrics(nav, ipc, inputs.rate, ipc_lag_months=lag, window_months=w))
         trailing[window] = frames_w
         print(f"[CF] trailing {window}m metrics: {'cache' if hit else 'computed'} in {secs:.0f}s")
