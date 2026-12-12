@@ -11,8 +11,8 @@ One page, rewritten in place (never amended). Source of scope: owner ruling FND-
 | Safeguard 1, `Acceso DB` threshold in header and legend | Done, `8acc18d` |
 | Safeguard 2, FND-0402 NULL-exclusion check | PASS: 0 NULL-driven exclusions; 25 of 299 Defensiva-eligible funds turn High Yield (FND-0402 log 3796) |
 | Compact audit (section 2) | Done; replaces the full audit of FND-0490 log 3724 (2) by owner ruling in session, 2026-12-12 |
-| A' FND-0444 + FND-0490, shipped OFF | Next (section 3) |
-| A' 2b closed-month window + CALC bump | Session 2 |
+| A' FND-0444 + FND-0490, shipped OFF | Built (section 3), `P3_MANAGER_RULE = "legacy"`. Replay on the live database: `legacy` selects the same 30 of 30 funds as DRAFT `b20261212145027`. No full receipt yet: one, at package delivery |
+| A' 2b closed-month window + CALC bump | Next, session 2. To be committed before the 2026-12-25 cycle |
 | PIT ON vs OFF, 4-way FND-0490 sensitivity, owner picks the rule | Session 3 |
 | Flips (one reviewed commit) and January build | After the owner's choice |
 
@@ -34,6 +34,7 @@ Read-only, 2026-12-12, scoring run of that day (942 eligible funds), `DUPLICATE_
 - **One switch, `P3_MANAGER_RULE`, so the two tickets can only release together.** `legacy` (shipped) keeps today's selection bit for bit, live and PIT. Any other value turns on, at once: the house key in the twin rule and the gate, the single count, the ISIN tie-break, and the chosen cap.
 - **Values:** `none` · `count:N` (per house, whole portfolio) · `house_nature:N` (per house and `Fund_Nature`, whole portfolio) · `weight:X` (house share of the master portfolio, 0.12 = 12 %).
 - **Weight cap:** select, weigh, and while a house is above the cap drop its lowest-scored fund of the sub-portfolio and select again (the mechanism of the currency budget).
+- **Command (session 3, with the A switches ON):** `p3_pit_backtest.py --manager-rule-grid "legacy,none,count:5,count:4,house_nature:1,house_nature:2,weight:0.12,weight:0.15,count:3,count:2"`; output `manager_rule_experiment.csv`. Still missing for that run: command-line overrides for the three A switches, and the fee columns the fee-aware choice needs in the PIT.
 - **Sensitivity arms:** `none`, `count:5`, `count:4`, `house_nature:1`, `house_nature:2`, `weight:0.12`, `weight:0.15`, `count:3`, `count:2`. The owner chooses; the agent does not.
 - **PIT cache:** only scores are cached, and the rule acts after them. The rule is recorded in the manifest with its own selection key; it does not enter the score key, which would recompute identical scores for every arm.
 - **Portfolio invariants (log 3724, constraint 3):** end-to-end tests on the built portfolio: no duplicate sub-fund, and the house limit holds.

@@ -454,9 +454,16 @@ class Backtester:
         sub_w          = dict(zip(sub_names, regime_weights))
 
         candidates = _load_candidates(self.conn, self.score_version, regime)
-        selection  = select_and_weight(candidates, sub_w, exposure_constrained(DEFAULT_CONSTRAINTS))
+        twins      = self._twins(DEFAULT_CONSTRAINTS.manager_rule, {i for df in candidates.values() if not df.empty for i in df["isin"]})
+        selection  = select_and_weight(candidates, sub_w, exposure_constrained(DEFAULT_CONSTRAINTS), twins=twins)
         self._selection_cache[regime] = selection
         return selection
+
+    def _twins(self, manager_rule: str, isins) -> "dict | None":
+        """The duplicate map of `isins` (FND-0444), or None under the "legacy" manager rule, whose runs dedupe by family only."""
+        from proyecto3.src.duplicate_holdings import twins_of
+        from proyecto3.src.manager_rule import parse
+        return None if parse(manager_rule).legacy else twins_of(self.conn, isins, manager_rule)
 
     def run_pit(
         self,
@@ -477,6 +484,7 @@ class Backtester:
         attribute_overlay: "dict | None" = None,
         macro_legs: "bool | None" = None,
         macro_families: "tuple | None" = None,
+        manager_rule: "str | None" = None,
     ) -> pd.DataFrame:
         """
         Backtest POINT-IN-TIME (FND-0159): en cada fin de mes t el universo se puntua solo con la
@@ -504,6 +512,8 @@ class Backtester:
         macro_legs / macro_families (FND-0479): the within-nature macro legs for this run (None = MACRO_LEGS_CALIBRATED_ENABLED) and their
         families; ON needs macro_variant (the betas). See pit_run.compute_pit_scores and doc/decisiones/PREREG_FND-0479.md.
 
+        manager_rule (FND-0490 + FND-0444): the manager rule of this run (None = shared.config.P3_MANAGER_RULE); see manager_rule.py.
+
         isins: lista para acotar el universo (p.ej. la muestra de 40 ISIN); None = universo completo.
         cache_dir/use_cache: cache parquet de las etapas pesadas (use_cache=False = --no-cache).
         run() conserva el comportamiento anterior CON look-ahead, solo para comparar.
@@ -511,6 +521,7 @@ class Backtester:
         import dataclasses
 
         from proyecto3.src.pit_backtest import last_complete_month_end, run_pit_backtest
+        from proyecto3.src.manager_rule import parse as _parse_manager_rule
         from proyecto3.src.portfolio_engine import DEFAULT_CONSTRAINTS
         from proyecto3.src.pit_cache import ParquetCache
         from proyecto3.src.pit_inputs import (
@@ -518,6 +529,8 @@ class Backtester:
         )
         from proyecto3.src.pit_run import PitInputs, compute_pit_scores
 
+        base_constraints = DEFAULT_CONSTRAINTS if manager_rule is None else dataclasses.replace(DEFAULT_CONSTRAINTS, manager_rule=manager_rule)
+        _parse_manager_rule(base_constraints.manager_rule)      # a typo stops here, not after the scoring
         hist = self._clf.classify_historical()          # el clasificador de este Backtester ya lleva los retrasos
         if hist.empty:
             print("ERROR: No hay clasificacion historica disponible.")
@@ -556,6 +569,7 @@ class Backtester:
             daily_chunks=lambda: iter_daily_chunks(self.conn, daily_isins),
             macro=macro, fund_geo=fund_geo,
             fx_exposed=load_fx_exposed(self.conn, list(attrs.index)),    # same construction constraint as the live builder
+            twins=self._twins(base_constraints.manager_rule, list(nav.columns)),
         )
         cache = ParquetCache(cache_dir if cache_dir is not None else _ROOT / "proyecto3" / "cache" / "pit",
                              enabled=use_cache)
@@ -566,13 +580,13 @@ class Backtester:
                                  macro_legs=macro_legs, macro_families=macro_families)
         self.last_pit_run = run                          # tiempos por etapa, cache hits, cobertura de gates cortos
         self.last_pit_context = dict(inputs=inputs, hist=hist, at=at, max_stale_days=max_stale_days,
-                                     tx_cost_bps=tx_cost_bps, entry_sides=entry_sides)
+                                     tx_cost_bps=tx_cost_bps, entry_sides=entry_sides, constraints=base_constraints)
         print("  etapas (s): " + ", ".join(f"{k}={v:.1f}" for k, v in run.timings.items())
               + f" | cache: {run.cache_hits}")
         target = self._clf.absolute_target_annual() if hasattr(self._clf, "absolute_target_annual") else None
         self.last_pit_context["target"] = target
-        constraints = (dataclasses.replace(DEFAULT_CONSTRAINTS, hysteresis_band=hysteresis_band)
-                       if hysteresis_band else DEFAULT_CONSTRAINTS)
+        constraints = (dataclasses.replace(base_constraints, hysteresis_band=hysteresis_band)
+                       if hysteresis_band else base_constraints)
         return run_pit_backtest(run, inputs, hist, at, max_stale_days=max_stale_days, tx_cost_bps=tx_cost_bps,
                                 entry_sides=entry_sides, target_annual=target, constraints=constraints,
                                 use_incumbents=bool(hysteresis_band))
@@ -588,6 +602,23 @@ class Backtester:
         c = self.last_pit_context
         return hysteresis_experiment(
             self.last_pit_run, c["inputs"], c["hist"], c["at"], bands=bands,
+            tx_cost_bps=c.get("tx_cost_bps", 25.0) if tx_cost_bps is None else tx_cost_bps,
+            entry_sides=c.get("entry_sides", 1) if entry_sides is None else entry_sides,
+            max_stale_days=c["max_stale_days"], target_annual=c.get("target"), constraints=c.get("constraints", DEFAULT_CONSTRAINTS))
+
+    def pit_manager_rule_experiment(self, rules, tx_cost_bps: float | None = None, entry_sides: int | None = None) -> pd.DataFrame:
+        """FND-0490: one row per manager rule on the scores of the LAST run_pit() (pit_backtest.manager_rule_experiment). Read-only."""
+        import dataclasses
+
+        from proyecto3.src.pit_backtest import manager_rule_experiment
+        if not hasattr(self, "last_pit_run"):
+            raise RuntimeError("run_pit() must run before pit_manager_rule_experiment()")
+        c = self.last_pit_context
+        inputs = c["inputs"]
+        if inputs.twins is None:
+            inputs = dataclasses.replace(inputs, twins=self._twins("none", list(inputs.nav.columns)))      # every rule but "legacy" shares one map
+        return manager_rule_experiment(
+            self.last_pit_run, inputs, c["hist"], c["at"], rules,
             tx_cost_bps=c.get("tx_cost_bps", 25.0) if tx_cost_bps is None else tx_cost_bps,
             entry_sides=c.get("entry_sides", 1) if entry_sides is None else entry_sides,
             max_stale_days=c["max_stale_days"], target_annual=c.get("target"))
@@ -612,7 +643,8 @@ class Backtester:
             raise RuntimeError("run_pit() debe ejecutarse antes que pit_cost_sensitivity()")
         c = self.last_pit_context
         return cost_sensitivity(self.last_pit_run, c["inputs"], c["hist"], c["at"], bps=bps, entry_sides=entry_sides,
-                                max_stale_days=c["max_stale_days"], target_annual=c.get("target"))
+                                max_stale_days=c["max_stale_days"], target_annual=c.get("target"),
+                                constraints=c.get("constraints", DEFAULT_CONSTRAINTS))
 
     def run(
         self,

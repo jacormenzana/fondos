@@ -756,6 +756,12 @@ DUPLICATE_FUND_MIN_VOL: float = 0.005
 # acts on every live build and on the forward shadows (they share the builder); the PIT backtest dedupes by family only. Unreadable inputs fail the build.
 # Rollback = False (the selection dedupes by fund_family_id only, as before). Retire when FND-0444 repairs the key.
 P3_BUILDER_DUPLICATE_FUND_ENABLED: bool = True
+# FND-0444 + FND-0490 (owner ruling 2026-12-12, FND-0438 log 3789 and FND-0490 log 3790): the manager rule of the portfolio construction, ONE switch because
+# the two tickets release together. "legacy" = the construction before the batch, bit for bit (raw manager string, 2 funds, the live builder counting each
+# fund twice). "none" | "count:N" | "house_nature:N" | "weight:X" (fraction of the master portfolio) = the house key (shared/manager_groups.py) in the
+# duplicate rule, its promotion gate and the cap, one count per fund, the ISIN tie-break and the duplicate rule in the PIT. Definition:
+# proyecto3/src/manager_rule.py. Ships "legacy": the owner picks the value from the PIT sensitivity before the January 2027 build. Rollback = "legacy".
+P3_MANAGER_RULE: str = "legacy"
 # FND-0444 (owner rulings 2026-11-27): couples of DIFFERENT sub-funds of one manager, proven by their documents, whose returns the duplicate rule cannot tell apart. Used ONLY by the closing check
 # `db_check family_class_collisions` (duplicate_holdings.family_collisions): the builder's twin skip, GATE:DUPLICATE_FUND and the shadows do NOT read it (selection frozen until the R6 verdict, FND-0455).
 # Every fund of side `a` is distinct from every fund of side `b`. At most 180 days; after `until` the pairs count again. Pre-audit of 2026-11-27; the 5 unresolved pairs are deliberately absent.

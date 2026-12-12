@@ -39,6 +39,8 @@ if str(_ROOT) not in sys.path:
 from proyecto3.src.backtest_inference import sharpe_ratio
 from proyecto3.src.backtesting import FORWARD_WINDOWS, _blend_to_master
 from proyecto3.src.pit_candidates import DEFAULT_MAX_STALE_DAYS, asof_snapshot
+from proyecto3.src import manager_rule as _mr
+from shared.manager_groups import group_key
 from proyecto3.src.portfolio_engine import DEFAULT_CONSTRAINTS, cash_weight, select_and_weight
 from proyecto3.src.score_candidates import exposure_constrained
 from shared.nav_month_end import MONTH_CLOSE_TOLERANCE_DAYS   # FND-0300: one "this NAV closes its month" tolerance
@@ -116,7 +118,7 @@ def candidates_by_sub(scores_t: pd.DataFrame, attrs: pd.DataFrame, fx_exposed: "
 def build_weights(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.DataFrame, at: pd.DatetimeIndex,
                   constraints=DEFAULT_CONSTRAINTS, use_incumbents: bool = False, rebalance_every: int = 1,
                   phase: int = 0, regime_trigger=False, fx_exposed: "pd.Series | None" = None,
-                  sub_out: "dict | None" = None) -> "tuple[pd.DataFrame, pd.Series]":
+                  sub_out: "dict | None" = None, twins: "dict | None" = None) -> "tuple[pd.DataFrame, pd.Series]":
     """Master weights per date: (W [dates x isin], cash [dates]). regime_hist has weight_defensive/balanced/dynamic
     (the lagged classifier's classify_historical()); dates without scores or regime row give an empty portfolio.
 
@@ -139,7 +141,14 @@ def build_weights(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.Dat
     MAX_NON_EUR_UNHEDGED_WEIGHT), so the backtest evaluates the model that production runs. None = unconstrained (previous behaviour).
 
     sub_out (FND-0479 gate, criterion 5): a dict that receives {date: {sub-portfolio: {isin: INTERNAL weight}}} (the selection before the blend;
-    {} for an empty month, the held one between rebalances). None = nothing is kept; W and cash are the same either way."""
+    {} for an empty month, the held one between rebalances). None = nothing is kept; W and cash are the same either way.
+
+    twins (FND-0444): {isin: share classes of the same sub-fund}. Used, and required, under every manager rule but "legacy" (which reproduces the published
+    runs, family dedupe only). The same map at every date: that two classes are one sub-fund is an identity, not information about returns to come."""
+    if _mr.parse(constraints.manager_rule).legacy:
+        twins = None
+    elif twins is None:
+        raise ValueError(f"manager rule {constraints.manager_rule!r} needs the duplicate map (duplicate_holdings.twins_of)")
     if fx_exposed is not None:
         constraints = exposure_constrained(constraints)
     rows, cash = {}, {}
@@ -168,7 +177,7 @@ def build_weights(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.Dat
             continue
         sub_w = dict(zip(SUB_NAMES, (h["weight_defensive"], h["weight_balanced"], h["weight_dynamic"])))
         selection = select_and_weight(candidates_by_sub(by_date[t], attrs, fx_exposed), sub_w, constraints,
-                                      incumbents if use_incumbents else None)
+                                      incumbents if use_incumbents else None, twins)
         if use_incumbents:
             incumbents = {sub: frozenset(df["isin"]) for sub, df in selection.items() if not df.empty}
         master = _blend_to_master(selection, sub_w)
@@ -341,7 +350,8 @@ def prepare_pit_backtest(pit_run, inputs, regime_hist: pd.DataFrame, at: pd.Date
     at = pd.DatetimeIndex(at)
     windows = tuple(windows)
     W, cash_w = build_weights(pit_run.scores, inputs.attrs, regime_hist, at, constraints, use_incumbents,
-                              rebalance_every, phase, regime_trigger, fx_exposed=getattr(inputs, "fx_exposed", None))
+                              rebalance_every, phase, regime_trigger, fx_exposed=getattr(inputs, "fx_exposed", None),
+                              twins=getattr(inputs, "twins", None))
     grid = pd.date_range(at.min(), at.max() + pd.offsets.MonthEnd(max(windows)), freq=pd.offsets.MonthEnd())
     cidx = cash_index(inputs.rate, grid)
     hist = regime_hist.sort_index()
@@ -484,7 +494,7 @@ HYSTERESIS_GRID = (0.0, 0.05, 0.10, 0.20, 0.40)
 def hysteresis_experiment(pit_run, inputs, regime_hist: pd.DataFrame, at: pd.DatetimeIndex,
                           bands=HYSTERESIS_GRID, tx_cost_bps: float = 25.0, entry_sides: int = 1,
                           windows=FORWARD_WINDOWS, max_stale_days: int = DEFAULT_MAX_STALE_DAYS,
-                          target_annual: "pd.Series | None" = None) -> pd.DataFrame:
+                          target_annual: "pd.Series | None" = None, constraints=DEFAULT_CONSTRAINTS) -> pd.DataFrame:
     """FND-0205: how much of the turnover is selection churn, and what does stickiness cost or buy?
 
     One row per hysteresis band. band 0 = no incumbents (the baseline: every month is a fresh selection); band b > 0
@@ -493,15 +503,15 @@ def hysteresis_experiment(pit_run, inputs, regime_hist: pd.DataFrame, at: pd.Dat
     monthly turnover (sum |dw|, buys + sells), the annual drag at the given cost, the chained-series statistics net
     of REAL turnover (annual return, vol, Sharpe, max drawdown), the mean number of funds, and the 12-month
     window mean return / excess / hit ratio (entry cost once per window, as approved)."""
-    base = prepare_pit_backtest(pit_run, inputs, regime_hist, at, windows, max_stale_days)
+    base = prepare_pit_backtest(pit_run, inputs, regime_hist, at, windows, max_stale_days, constraints)
     rows = []
     for b in bands:
         if b == 0:
             prep = base
         else:
-            cons = dataclasses.replace(DEFAULT_CONSTRAINTS, hysteresis_band=b)
+            cons = dataclasses.replace(constraints, hysteresis_band=b)
             W, cash_w = build_weights(pit_run.scores, inputs.attrs, regime_hist, base.at, cons, use_incumbents=True,
-                                      fx_exposed=getattr(inputs, "fx_exposed", None))
+                                      fx_exposed=getattr(inputs, "fx_exposed", None), twins=getattr(inputs, "twins", None))
             prep = dataclasses.replace(base, W=W, cash_w=cash_w)
         tab = assemble_table(prep, tx_cost_bps, entry_sides, target_annual)
         st = table_stats(tab)["portfolio"]
@@ -515,6 +525,50 @@ def hysteresis_experiment(pit_run, inputs, regime_hist: pd.DataFrame, at: pd.Dat
             "mean_ret_12m": float(e12["ret_12m"].mean()) if len(e12) else np.nan,
             "mean_excess_12m": float(e12["excess_12m"].mean()) if len(e12) else np.nan,
             "hit_12m": float((e12["excess_12m"] > 0).mean()) if len(e12) else np.nan,
+        })
+    out = pd.DataFrame(rows)
+    out.attrs["tx_cost_bps"] = tx_cost_bps
+    return out
+
+
+def house_concentration(W: pd.DataFrame, managers: pd.Series) -> pd.DataFrame:
+    """Per date: `houses` (number held) and `top_house_weight` (master weight of the largest), by the house key of the cap (manager_groups.group_key).
+    An empty portfolio is NaN."""
+    house = pd.Series({i: group_key(m if isinstance(m, str) else None, i) for i, m in managers.reindex(W.columns).items()})
+    by_house = W.astype(float).T.groupby(house).sum().T
+    held = W.notna().any(axis=1)
+    return pd.DataFrame({"houses": (by_house > 0).sum(axis=1).where(held), "top_house_weight": by_house.max(axis=1).where(held)}, index=W.index)
+
+
+def manager_rule_experiment(pit_run, inputs, regime_hist: pd.DataFrame, at: pd.DatetimeIndex, rules, tx_cost_bps: float = 25.0,
+                            entry_sides: int = 1, windows=FORWARD_WINDOWS, max_stale_days: int = DEFAULT_MAX_STALE_DAYS,
+                            target_annual: "pd.Series | None" = None, constraints=DEFAULT_CONSTRAINTS) -> pd.DataFrame:
+    """FND-0490 sensitivity: one row per manager rule (manager_rule.py), on the same scores, forward returns and pool, so only the construction differs.
+    Return, volatility, Sharpe and drawdown are of the chained 1-month series net of the real turnover at `tx_cost_bps` per side. `same_fund_months` =
+    share of months holding two classes of one sub-fund (0 unless the rule is "legacy"). It reports; the owner chooses."""
+    twins = inputs.twins or {}
+    base = None
+    rows = []
+    for text in rules:
+        _mr.parse(text)
+        cons = dataclasses.replace(constraints, manager_rule=text)
+        if base is None:
+            prep = base = prepare_pit_backtest(pit_run, inputs, regime_hist, at, windows, max_stale_days, cons)
+        else:
+            W, cash_w = build_weights(pit_run.scores, inputs.attrs, regime_hist, base.at, cons, fx_exposed=inputs.fx_exposed, twins=inputs.twins)
+            prep = dataclasses.replace(base, W=W, cash_w=cash_w)
+        tab = assemble_table(prep, tx_cost_bps, entry_sides, target_annual)
+        st = table_stats(tab)["portfolio"]
+        conc = house_concentration(prep.W, inputs.attrs["Management_Company"])
+        held = [set(r.dropna().index) for _, r in prep.W.iterrows()]
+        held = [h for h in held if h]
+        rows.append({
+            "manager_rule": text, "ann_return": st["ann_return"], "ann_vol": st["ann_vol"], "sharpe": st["sharpe"], "max_drawdown": st["max_drawdown"],
+            "mean_turnover": float(tab["turnover"].mean()), "annual_cost_drag": float(tab["turnover"].mean() * 12 * tx_cost_bps / 1e4),
+            "mean_funds": float(tab["n_funds"].mean()), "mean_cash": float(tab["cash_weight"].mean()),
+            "mean_houses": float(conc["houses"].mean()), "mean_top_house_weight": float(conc["top_house_weight"].mean()),
+            "max_top_house_weight": float(conc["top_house_weight"].max()),
+            "same_fund_months": float(np.mean([any(not h.isdisjoint(twins.get(i, ())) for i in h) for h in held])) if held else np.nan,
         })
     out = pd.DataFrame(rows)
     out.attrs["tx_cost_bps"] = tx_cost_bps

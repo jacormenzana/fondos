@@ -19,6 +19,7 @@ from proyecto3.src import duplicate_holdings as _dup
 US_GEOGRAPHY = "North America"      # fund_master.Geography is stored in English (the SCHEMA_REFERENCE row still lists Spanish values)
 EQUITY_NATURE = "Renta Variable"
 INDEX_STRATEGIES = ("Indexado", "Pasivo")
+WEIGHT_ROUNDING = 0.001      # stored master weights are rounded to 4 decimals: up to 10 funds of one house add at most this
 TITLE = "AVISOS (no bloquean ni cambian la seleccion; FND-0492)"
 
 
@@ -49,8 +50,9 @@ def warning_lines(w: dict) -> list:
     lines = []
     for a, b, why in w["suspects"]:
         lines.append(f"Posible mismo subyacente: {a} / {b} ({why})")
-    for house, isins in sorted(w["breaches"].items()):
-        lines.append(f"Casa gestora por encima del tope de {w['cap']} fondos: {house} x{len(isins)} ({', '.join(isins)})")
+    for house, isins in sorted(w["breaches"].items(), key=lambda kv: str(kv[0])):
+        name = " / ".join(map(str, house)) if isinstance(house, tuple) else house
+        lines.append(f"Casa gestora por encima del {w['cap']}: {name} x{len(isins)} ({', '.join(isins)})")
     for name in w["unmapped"]:
         lines.append(f"Gestora sin casa declarada (shared/manager_groups.py): {name}")
     us = w["us"]
@@ -64,7 +66,9 @@ def warning_lines(w: dict) -> list:
 def collect(conn, scenario_id: str) -> dict:
     """The block of `scenario_id`. A read failure returns {'error': ...} (printed), never raises: these are warnings."""
     from shared import config as cfg
+    from proyecto3.src import manager_rule as _rule
     from proyecto3.src.portfolio_builder import MAX_FUNDS_PER_MGR
+    rule = _rule.parse(cfg.P3_MANAGER_RULE)
     try:
         rows = conn.execute(
             "SELECT pw.isin, pw.weight, fm.Fund_Nature, fm.Geography, fm.Strategy, fm.Management_Company FROM portfolio_weights pw"
@@ -84,8 +88,10 @@ def collect(conn, scenario_id: str) -> dict:
     return {
         "suspects": same_underlying_suspects(holdings, returns, min_corr=cfg.DUPLICATE_FUND_MIN_CORR, max_mad=cfg.DUPLICATE_FUND_MAX_MAD,
                                              min_months=cfg.DUPLICATE_FUND_MIN_MONTHS, min_vol=cfg.DUPLICATE_FUND_MIN_VOL),
-        "breaches": _mg.breaches([(r[0], r[5]) for r in rows], MAX_FUNDS_PER_MGR),
-        "cap": MAX_FUNDS_PER_MGR,
+        # "legacy": the houses above the old count, which the builder does not see; otherwise the houses above the rule the builder applies (expected: none)
+        "breaches": (_mg.breaches([(r[0], r[5]) for r in rows], MAX_FUNDS_PER_MGR) if rule.legacy
+                     else _rule.breaches(rule, [(r[0], r[5], r[2], float(r[1])) for r in rows], tolerance=WEIGHT_ROUNDING)),
+        "cap": f"tope de {MAX_FUNDS_PER_MGR} fondos" if rule.legacy else rule.describe(),
         "unmapped": sorted({r[5] for r in rows if r[5] in drift}),
         "us": us_shares([(r[1], r[2], r[3], r[4]) for r in rows]),
         "error": None,

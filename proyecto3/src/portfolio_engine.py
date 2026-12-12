@@ -34,7 +34,8 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from shared.config import PORTFOLIO_WEIGHT_METHOD   # FND-0193 SIMPLIFY: one weight method for the live builder and the backtesters
+from proyecto3.src import manager_rule as _mr
+from shared.config import P3_MANAGER_RULE, PORTFOLIO_WEIGHT_METHOD   # one source for the live builder and the backtesters (FND-0193, FND-0490)
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,8 @@ class PortfolioConstraints:
     # construyan lo que produccion construye (test_backtest_parity). El estudio FND-0193 nombra explicitamente el metodo de su modelo
     # pre-registrado ("score_proportional", pit_value.MODEL_WEIGHT_METHOD) para que las ejecuciones guardadas se reproduzcan.
     weight_method:       str = PORTFOLIO_WEIGHT_METHOD
+    # FND-0444 + FND-0490: the manager rule (manager_rule.parse). "legacy" reads max_funds_per_mgr; any other value carries its own limit.
+    manager_rule:        str = P3_MANAGER_RULE
 
 
 DEFAULT_CONSTRAINTS = PortfolioConstraints()
@@ -251,7 +254,10 @@ def select_candidates(
     comportamiento de PortfolioBuilder.build() previo a la Fase 4.
 
     `twins` (FND-0444 fallback, proyecto3/src/duplicate_holdings.py): {isin: frozenset of share classes of the same sub-fund that the family key split};
-    a candidate whose twin is already chosen (in any sub-portfolio: `exclude_isins`) is skipped. None or {} = the selection as before (the PIT passes none).
+    a candidate whose twin is already chosen (in any sub-portfolio: `exclude_isins`) is skipped. None or {} = the selection as before.
+
+    `constraints.manager_rule` (FND-0490, manager_rule.py): `mgr_global` holds the count per key of the rule. A weight cap is not applied here (it needs the
+    weights): select_within_exposure does it.
 
     Fase 4: extraido de portfolio_builder.py::_select_funds_for_subportfolio,
     que ahora es un adaptador fino que carga los candidatos desde fund_scores
@@ -279,7 +285,12 @@ def select_candidates(
     else:
         df["effective_score"] = df["score_total"]
 
-    df = df.sort_values("effective_score", ascending=False).reset_index(drop=True)
+    rule = _mr.parse(constraints.manager_rule)
+    if rule.legacy:
+        df = df.sort_values("effective_score", ascending=False).reset_index(drop=True)
+    else:                                                        # FND-0490: equal scores have a defined order
+        df = df.sort_values(["effective_score", "isin"], ascending=[False, True]).reset_index(drop=True)
+    mgr_limit = constraints.max_funds_per_mgr if rule.legacy else rule.limit
 
     selected     = []
     nature_count: dict[str, int] = {}
@@ -294,7 +305,7 @@ def select_candidates(
             continue
 
         nature = row["fund_nature"]
-        mgr    = row["management_company"] or "Desconocida"
+        mgr    = None if rule.caps_weight else rule.key(row["management_company"], row["isin"], nature)
 
         fam_id = row.get("fund_family_id")
         dedup_key = fam_id if (fam_id and str(fam_id).strip()) \
@@ -304,12 +315,13 @@ def select_candidates(
             continue
         if nature_count.get(nature, 0) >= constraints.max_same_nature:
             continue
-        if mgr_global.get(mgr, 0) >= constraints.max_funds_per_mgr:
+        if mgr is not None and mgr_global.get(mgr, 0) >= mgr_limit:
             continue
 
         selected.append(row)
         nature_count[nature] = nature_count.get(nature, 0) + 1
-        mgr_global[mgr]      = mgr_global.get(mgr, 0) + 1
+        if mgr is not None:
+            mgr_global[mgr]  = mgr_global.get(mgr, 0) + 1
         if dedup_key:
             exclude_families.add(dedup_key)
         exclude_isins.add(row["isin"])
@@ -329,6 +341,7 @@ def select_within_exposure(
     mgr_global: dict | None = None,
     incumbent_isins: frozenset | None = None,
     twins: dict | None = None,
+    sub_weight: float | None = None,
 ) -> pd.DataFrame:
     """select_candidates + el limite de exposicion (constraints.max_exposed_weight sobre la columna booleana `fx_exposed`).
 
@@ -340,9 +353,16 @@ def select_within_exposure(
     no expuestos suficientes el residuo queda como liquidez (cash_weight) en vez de romper el presupuesto.
 
     Sin limite o sin la columna `fx_exposed` equivale exactamente a select_candidates (paridad con el Backtester). El estado compartido
-    (exclude_*, mgr_global) solo se muta con la seleccion FINAL, no con las pruebas descartadas."""
+    (exclude_*, mgr_global) solo se muta con la seleccion FINAL, no con las pruebas descartadas.
+
+    Weight cap per house (manager_rule weight:X, FND-0490): the same loop. `sub_weight` is this sub-portfolio's share of the master portfolio and
+    `mgr_global` the master weight each house already holds; while a house is above X its lowest-scored fund here is dropped. The currency budget goes first."""
     budget = constraints.max_exposed_weight
-    if budget is None or candidates.empty or "fx_exposed" not in candidates.columns:
+    rule = _mr.parse(constraints.manager_rule)
+    fx_limited = budget is not None and "fx_exposed" in candidates.columns
+    if rule.caps_weight and sub_weight is None:
+        raise ValueError("manager rule weight:X needs sub_weight, the sub-portfolio's share of the master portfolio")
+    if candidates.empty or not (fx_limited or rule.caps_weight):
         return select_candidates(candidates, constraints, exclude_isins=exclude_isins, exclude_families=exclude_families,
                                  mgr_global=mgr_global, incumbent_isins=incumbent_isins, twins=twins)
 
@@ -357,18 +377,48 @@ def select_within_exposure(
             mgr_global=dict(mgr_global), incumbent_isins=incumbent_isins, twins=twins)
         if trial.empty:
             break
-        exposed = trial["fx_exposed"].astype(bool)
         weights = assign_weights(trial, constraints)["weight"]
-        if float(weights[exposed].sum()) <= budget + 1e-9:
+        victim = None
+        if fx_limited:
+            exposed = trial["fx_exposed"].astype(bool)
+            if float(weights[exposed].sum()) > budget + 1e-9:
+                victim = _lowest_scored(trial.loc[exposed])
+                logger.info("[FX-BUDGET] exposed weight %.1f%% > %.0f%%: dropping %s (lowest-scored exposed fund)",
+                            100.0 * float(weights[exposed].sum()), 100.0 * budget, victim)
+        if victim is None and rule.caps_weight:
+            victim = _house_weight_victim(trial, weights, rule, mgr_global, sub_weight)
+        if victim is None:
             break
-        victim = trial.loc[exposed].sort_values(["score_total", "isin"], ascending=[True, True]).iloc[0]["isin"]
-        logger.info("[FX-BUDGET] exposed weight %.1f%% > %.0f%%: dropping %s (lowest-scored exposed fund)",
-                    100.0 * float(weights[exposed].sum()), 100.0 * budget, victim)
         pool = pool[pool["isin"] != victim]
 
     # Commit: the same deterministic selection, now over the final pool, on the real shared state.
-    return select_candidates(pool, constraints, exclude_isins=exclude_isins, exclude_families=exclude_families,
-                             mgr_global=mgr_global, incumbent_isins=incumbent_isins, twins=twins)
+    selected = select_candidates(pool, constraints, exclude_isins=exclude_isins, exclude_families=exclude_families,
+                                 mgr_global=mgr_global, incumbent_isins=incumbent_isins, twins=twins)
+    if rule.caps_weight and not selected.empty:
+        weights = assign_weights(selected, constraints)["weight"]
+        for house, held in weights.groupby(_houses(selected, rule)).sum().items():
+            mgr_global[house] = mgr_global.get(house, 0.0) + sub_weight * float(held)
+    return selected
+
+
+def _lowest_scored(rows: pd.DataFrame) -> str:
+    return rows.sort_values(["score_total", "isin"], ascending=[True, True]).iloc[0]["isin"]
+
+
+def _houses(rows: pd.DataFrame, rule: "_mr.ManagerRule") -> pd.Series:
+    return pd.Series([rule.key(m, i, n) for m, i, n in zip(rows["management_company"], rows["isin"], rows["fund_nature"])], index=rows.index)
+
+
+def _house_weight_victim(trial: pd.DataFrame, weights: pd.Series, rule: "_mr.ManagerRule", held: dict, sub_weight: float) -> "str | None":
+    """The fund to drop so that no house exceeds the weight cap, or None: the lowest-scored fund of the house furthest above it (ties: house name)."""
+    houses = _houses(trial, rule)
+    total = {h: held.get(h, 0.0) + sub_weight * float(w) for h, w in weights.groupby(houses).sum().items()}
+    over = sorted(((-t, h) for h, t in total.items() if t > rule.limit + _mr.WEIGHT_TOLERANCE))
+    if not over:
+        return None
+    victim = _lowest_scored(trial.loc[houses == over[0][1]])
+    logger.info("[HOUSE-WEIGHT] %s %.1f%% > %.0f%%: dropping %s (its lowest-scored fund)", over[0][1], -100.0 * over[0][0], 100.0 * rule.limit, victim)
+    return victim
 
 
 def assign_weights(
@@ -411,6 +461,7 @@ def select_and_weight(
     sub_weights: dict[str, float],
     constraints: PortfolioConstraints = DEFAULT_CONSTRAINTS,
     incumbents: dict[str, frozenset] | None = None,
+    twins: dict | None = None,
 ) -> dict[str, pd.DataFrame]:
     """
     Orquesta la seleccion + ponderacion de TODAS las sub-carteras dadas,
@@ -425,6 +476,7 @@ def select_and_weight(
                             con peso 0 se omite.
         incumbents:         {sub_name: frozenset(isins titulares)},
                             opcional -- para el bonus de histeresis.
+        twins:              see select_candidates (None = no duplicate rule).
 
     Devuelve {sub_name: DataFrame} con columna "weight" (peso INTERNO
     dentro de la sub-cartera, no el peso master); el caller combina con
@@ -455,6 +507,8 @@ def select_and_weight(
             exclude_families=families_used,
             mgr_global=mgr_used,
             incumbent_isins=incumbents.get(sub_name),
+            twins=twins,
+            sub_weight=float(regime_weight),
         )
         if selected.empty:
             result[sub_name] = selected

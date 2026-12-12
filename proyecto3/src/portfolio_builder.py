@@ -57,6 +57,8 @@ from proyecto3.src.portfolio_engine import (
     round_master_weights,
     cash_weight,
 )
+from proyecto3.src import manager_rule as _manager_rule
+from shared import config as _config   # P3_MANAGER_RULE is read at call time, like duplicate_holdings does: one patch point
 from shared.config import (MAX_NON_EUR_UNHEDGED_WEIGHT, PORTFOLIO_HYSTERESIS_BAND, PORTFOLIO_HYSTERESIS_ENABLED, PORTFOLIO_WEIGHT_METHOD,
                            ROTATION_COST_GATE_ENABLED)
 
@@ -171,6 +173,7 @@ def _select_funds_for_subportfolio(
     incumbent_isins: frozenset | None = None,
     candidates: "pd.DataFrame | None" = None,
     twins: "dict | None" = None,
+    sub_weight: "float | None" = None,
 ) -> pd.DataFrame:
     """
     Selecciona los mejores fondos para una sub-cartera aplicando
@@ -182,6 +185,7 @@ def _select_funds_for_subportfolio(
     exclude_isins:   ISINs ya usados globalmente.
     exclude_names:   nombres base ya usados globalmente.
     mgr_global:      conteo global de fondos por gestora.
+    sub_weight:      share of the sub-portfolio in the master portfolio (needed only by manager rule weight:X).
     incumbent_isins: ISINs que estaban en esta sub-cartera en el periodo
                      anterior. Reciben un bonus de HYSTERESIS_BAND sobre
                      su score para evitar rotaciones innecesarias.
@@ -228,6 +232,7 @@ def _select_funds_for_subportfolio(
         min_weight_per_fund=MIN_WEIGHT_PER_FUND,
         max_same_nature=MAX_SAME_NATURE,
         max_funds_per_mgr=MAX_FUNDS_PER_MGR,
+        manager_rule=_config.P3_MANAGER_RULE,
         hysteresis_band=HYSTERESIS_BAND,
         weight_method=WEIGHT_METHOD,      # FND-0193: the exposure loop weighs the candidates the way the final weights will
     ))
@@ -242,6 +247,7 @@ def _select_funds_for_subportfolio(
         mgr_global=mgr_global,
         incumbent_isins=incumbent_isins,
         twins=twins,
+        sub_weight=sub_weight,
     )
     selected.attrs["pool"] = pool         # for the build-time cash diagnostic (build())
     return selected
@@ -555,7 +561,7 @@ def _duplicate_twins(conn, score_version: str, regime: str, weights: dict, candi
 def _reinstatement_blocker(tentative: "Portfolio", sp: "SubPortfolioAllocation", slot: dict, inc_isin: str,
                            inc: dict, fx_flags: "dict | None", twins: "dict | None" = None) -> "str | None":
     """Why the incumbent cannot take the entrant's slot, or None when it can (E-11, FND-0431). The same rules the selection enforces: the ISIN
-    and the family appear once in the whole portfolio, at most MAX_FUNDS_PER_MGR per manager (global across sub-portfolios), at most
+    and the family appear once in the whole portfolio, the manager rule holds (P3_MANAGER_RULE, global across sub-portfolios), at most
     MAX_SAME_NATURE per nature inside the sub-portfolio, and the non-EUR exposed weight of the sub-portfolio stays within
     MAX_NON_EUR_UNHEDGED_WEIGHT (a swap that does not increase the exposed weight is always allowed)."""
     others = [f for s in tentative.sub_portfolios for f in s.funds if f is not slot]
@@ -566,9 +572,17 @@ def _reinstatement_blocker(tentative: "Portfolio", sp: "SubPortfolioAllocation",
         return "la familia ya esta en la cartera"
     if twins and any(f["isin"] in twins.get(inc_isin, ()) for f in others):
         return "otra clase del mismo fondo ya esta en la cartera"
-    mgr = inc.get("gestora") or "Desconocida"
-    if sum(1 for f in others if (f.get("gestora") or "Desconocida") == mgr) + 1 > MAX_FUNDS_PER_MGR:
-        return f"tope de {MAX_FUNDS_PER_MGR} fondos por gestora"
+    rule = _manager_rule.parse(_config.P3_MANAGER_RULE)
+    if rule.legacy:
+        mgr = inc.get("gestora") or "Desconocida"
+        if sum(1 for f in others if (f.get("gestora") or "Desconocida") == mgr) + 1 > MAX_FUNDS_PER_MGR:
+            return f"tope de {MAX_FUNDS_PER_MGR} fondos por gestora"
+    else:
+        held = [(f["isin"], f.get("gestora"), f.get("fund_nature"), s.regime_weight * f["weight"])
+                for s in tentative.sub_portfolios for f in s.funds if f is not slot]
+        why = _manager_rule.refusal(rule, held, (inc_isin, inc.get("gestora"), inc.get("fund_nature"), sp.regime_weight * slot["weight"]))
+        if why:
+            return why
     nature = inc.get("fund_nature")
     if sum(1 for f in sp.funds if f is not slot and f.get("fund_nature") == nature) + 1 > MAX_SAME_NATURE:
         return f"tope de {MAX_SAME_NATURE} fondos por naturaleza"
@@ -770,6 +784,7 @@ class PortfolioBuilder:
         isins_used    = set()
         families_used = set()   # antes: names_used (3-token) -- ahora: fund_family_id o fallback
         mgr_used      = {}
+        _legacy_rule  = _manager_rule.parse(_config.P3_MANAGER_RULE).legacy
 
         for sub_name, regime_weight in weights.items():
             if regime_weight == 0:
@@ -791,7 +806,8 @@ class PortfolioBuilder:
                 mgr_global=mgr_used,
                 incumbent_isins=incumbent_isins,
                 candidates=candidates,
-                twins=twins)
+                twins=twins,
+                sub_weight=float(regime_weight))
 
             if selected.empty:
                 print(f"  AVISO: Sin fondos elegibles para {sub_name}")
@@ -834,8 +850,9 @@ class PortfolioBuilder:
                 dedup_key = _family_key(f.get("fund_family_id"), f["fund_name"])
                 if dedup_key:
                     families_used.add(dedup_key)
-                mgr = f["gestora"] or "Desconocida"
-                mgr_used[mgr] = mgr_used.get(mgr, 0) + 1
+                if _legacy_rule:                 # FND-0490: the engine already counted this fund; the second count is kept only under "legacy"
+                    mgr = f["gestora"] or "Desconocida"
+                    mgr_used[mgr] = mgr_used.get(mgr, 0) + 1
 
             sub_portfolios.append(SubPortfolioAllocation(
                 name=sub_name,

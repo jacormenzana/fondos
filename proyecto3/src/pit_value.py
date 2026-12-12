@@ -112,7 +112,8 @@ def table_for(study: Study, W: pd.DataFrame, cash: pd.Series, bps: float = 25.0)
 def model_weights(study: Study, scores: "pd.DataFrame | None" = None, band: float = BAND, hist: "pd.DataFrame | None" = None,
                   weight_method: str = MODEL_WEIGHT_METHOD) -> "tuple[pd.DataFrame, pd.Series]":
     # the weight method is ALWAYS explicit: the engine default follows production (FND-0193 SIMPLIFY made it "equal"), M does not
-    cons = dataclasses.replace(DEFAULT_CONSTRAINTS, weight_method=weight_method)
+    # and so is the manager rule: the pre-registered study was run on "legacy" (FND-0490)
+    cons = dataclasses.replace(DEFAULT_CONSTRAINTS, weight_method=weight_method, manager_rule="legacy")
     if band:
         cons = dataclasses.replace(cons, hysteresis_band=band)
     return build_weights(study.pit_run.scores if scores is None else scores, study.inputs.attrs, study.hist if hist is None else hist,

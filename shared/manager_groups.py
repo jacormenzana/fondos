@@ -19,6 +19,7 @@ Pure; no DB. Matching is on normalise(): upper case, every character but A-Z, 0-
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Iterable, Optional
 
 # house -> normalised name prefixes (a prefix matches a whole word sequence at the start of the normalised name)
@@ -90,6 +91,7 @@ def mapped_group(name: Optional[str]) -> Optional[str]:
     return best
 
 
+@lru_cache(maxsize=None)                                         # pure; the PIT asks for the same funds on every date
 def group_key(name: Optional[str], isin: Optional[str] = None) -> str:
     n = normalise(name)
     if not n:
@@ -102,6 +104,13 @@ def group_key(name: Optional[str], isin: Optional[str] = None) -> str:
                 return mapped_group(named) or named
         return f"{HOSTED} {isin or n}"
     return mapped_group(name) or n
+
+
+@lru_cache(maxsize=None)
+def twin_key(name: Optional[str]) -> Optional[str]:
+    """The manager key of the duplicate-fund rule (FND-0444): the mapped house, else the normalised string; None without a name. Unlike group_key, a
+    hosting ManCo keeps one key for all its funds: two classes of one hosted sub-fund must still be compared, and the returns test does the rest."""
+    return mapped_group(name) or normalise(name) or None
 
 
 def drift(names: Iterable[Optional[str]]) -> list:

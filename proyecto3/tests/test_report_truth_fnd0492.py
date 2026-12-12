@@ -113,7 +113,7 @@ def test_us_shares_and_lines():
     us = rw.us_shares([(0.1, "Renta Variable", "North America", "Indexado"), (0.05, "Renta Variable", "North America", "Activo"),
                        (0.2, "Mixtos", "Global", "Activo")])
     assert us["us_index"] == pytest.approx(0.1) and us["us_equity"] == pytest.approx(0.15)
-    lines = rw.warning_lines({"suspects": [("A", "B", "x")], "breaches": {"AMUNDI": ["I1", "I2", "I3"]}, "cap": 2,
+    lines = rw.warning_lines({"suspects": [("A", "B", "x")], "breaches": {"AMUNDI": ["I1", "I2", "I3"]}, "cap": "tope de 2 fondos",
                               "unmapped": ["DWS INVESTMENT S.A."], "us": us, "error": None})
     assert any("A / B" in l for l in lines) and any("AMUNDI x3" in l for l in lines)
     assert any("DWS INVESTMENT" in l for l in lines) and lines[-1].startswith("Peso Norteamerica")

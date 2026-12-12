@@ -47,7 +47,9 @@ sys.path.insert(0, str(_ROOT))
 from proyecto3.src.backtesting import Backtester
 from proyecto3.src.backtest_report import PIT_REPORT_TX_COST_BPS   # the report charges the same (FND-0469)
 from proyecto3.src.pit_backtest import COST_GRID_BPS, table_stats
+from proyecto3.src.manager_rule import parse as parse_manager_rule
 from proyecto3.src.pit_cache import CODE_VERSION
+from proyecto3.src.portfolio_engine import DEFAULT_CONSTRAINTS
 from proyecto3.src.pit_inputs import save_inputs_snapshot
 from shared.config import (FUND_DATA_ELIGIBILITY_ENABLED, P3_FUND_NAV_MAX_AGE_DAYS, P3_FUND_NAV_MAX_GAP_RUN_MONTHS,
                            P3_FUND_NAV_MIN_COVERAGE, P3_WRONG_DOC_EXCLUSION_ENABLED, REGIME_PUBLICATION_LAG_MONTHS)
@@ -55,6 +57,8 @@ from shared.db import get_connection
 from shared.eur_nav import assert_release_coupling   # FND-0243 D4
 
 DEFAULT_OUT_ROOT = _ROOT / "out" / "reports" / "pit_backtest"      # inside the project (git-ignored out/), no longer c:\data
+# FND-0490 log 3790: the four variants the owner asked to compare, after today's rule
+MANAGER_RULE_GRID = "legacy,none,count:5,count:4,house_nature:1,house_nature:2,weight:0.12,weight:0.15,count:3,count:2"
 DEFAULT_CACHE_DIR = _ROOT / "proyecto3" / "cache" / "pit"
 LOG_DIR = _ROOT / "proyecto3" / "log"
 EXIT_NOTHING_TO_EVALUATE = 2
@@ -79,6 +83,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="score bonus for last month's holdings in the MAIN table (0 = every month a fresh selection; 0.05 = +5%%)")
     p.add_argument("--hysteresis-grid", default="0,0.05,0.10,0.20,0.40",
                    help='bands compared in hysteresis_experiment.csv (default "0,0.05,0.10,0.20,0.40"; "" = skip)')
+    p.add_argument("--manager-rule", default=None, metavar="RULE",
+                   help="manager rule of the run (proyecto3/src/manager_rule.py): legacy | none | count:N | house_nature:N | weight:X; default = "
+                        "shared.config.P3_MANAGER_RULE. It acts after the scores, so it is in no score cache key; the manifest records it")
+    p.add_argument("--manager-rule-grid", default="", metavar="RULE,RULE",
+                   help=f'rules compared in manager_rule_experiment.csv (FND-0490; default none; the owner-ordered set: "{MANAGER_RULE_GRID}")')
     p.add_argument("--max-stale-days", type=int, default=P3_FUND_NAV_MAX_AGE_DAYS,
                    help=f"max age of a NAV observation (default {P3_FUND_NAV_MAX_AGE_DAYS} = the live build-time stale-NAV bound, "
                         f"P3_FUND_NAV_MAX_AGE_DAYS; FND-0254: it was a PIT-only 45)")
@@ -231,7 +240,7 @@ def _scorer_cfg() -> "str | None":
 
 def write_artifacts(out_dir: Path, table: pd.DataFrame, grid: pd.DataFrame, bt, summary: str, manifest: dict,
                     save_scores: bool = True, hysteresis: "pd.DataFrame | None" = None,
-                    crisis_variants: "pd.DataFrame | None" = None) -> dict:
+                    crisis_variants: "pd.DataFrame | None" = None, manager_rules: "pd.DataFrame | None" = None) -> dict:
     """Write every artifact; returns {name: path}. Missing optional pieces (short coverage) are skipped."""
     out_dir.mkdir(parents=True, exist_ok=True)
     run = bt.last_pit_run
@@ -248,6 +257,8 @@ def write_artifacts(out_dir: Path, table: pd.DataFrame, grid: pd.DataFrame, bt, 
     _put("cost_sensitivity.csv", lambda p: grid.to_csv(p, index=False, float_format="%.8g"))
     if hysteresis is not None:
         _put("hysteresis_experiment.csv", lambda p: hysteresis.to_csv(p, index=False, float_format="%.8g"))
+    if manager_rules is not None:
+        _put("manager_rule_experiment.csv", lambda p: manager_rules.to_csv(p, index=False, float_format="%.8g"))
     if crisis_variants is not None:
         _put("crisis_variants.csv", lambda p: crisis_variants.to_csv(p, index=False, float_format="%.6g"))
     if run.macro is not None:
@@ -306,6 +317,9 @@ def main(argv=None, conn=None) -> int:
     flag_state = apply_flag_overrides(args.flag)
     legs = resolve_macro_legs(args)                 # FND-0479: checked before any connection
     assert_release_coupling()   # FND-0243 D4: checked AFTER --flag overrides, before any connection
+    rule_grid = tuple(x.strip() for x in args.manager_rule_grid.split(",") if x.strip())
+    for text in (*rule_grid, *([args.manager_rule] if args.manager_rule else [])):
+        parse_manager_rule(text)                    # FND-0490: a typo stops here, before any connection
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_path = _setup_logging(stamp)
     logger.info("P2 bundle flags in effect: %s", flag_state)
@@ -346,12 +360,14 @@ def main(argv=None, conn=None) -> int:
                        macro_variant=None if args.macro_variant == "none" else args.macro_variant,
                        macro_workers=args.macro_workers, keep_detail=args.keep_detail,
                        snap_nav_month_end=args.snap_nav_month_end, attribute_overlay=overlay,
-                       macro_legs=legs["enabled"], macro_families=tuple(legs["families"]) if legs["enabled"] else None)
+                       macro_legs=legs["enabled"], macro_families=tuple(legs["families"]) if legs["enabled"] else None,
+                       manager_rule=args.manager_rule)
     if table is None or table.empty:
         logger.error("nothing to evaluate (no regime history or empty date range)")
         return EXIT_NOTHING_TO_EVALUATE
     grid = bt.pit_cost_sensitivity(bps=grid_bps, entry_sides=args.entry_sides)
     hysteresis = bt.pit_hysteresis_experiment(bands=hyst_bands) if hyst_bands else None
+    manager_rules = bt.pit_manager_rule_experiment(rule_grid) if rule_grid else None
     crisis_variants = bt.pit_crisis_variants() if args.macro_variant != "none" else None
     summary = bt.summary(table)
     elapsed = time.perf_counter() - t0
@@ -361,6 +377,7 @@ def main(argv=None, conn=None) -> int:
         "macro_legs": legs, "code_hash": code_hash(), "clean_tree": clean_tree_record(), "scorer_cfg": _scorer_cfg(),   # FND-0479
         "cache_keys": dict(getattr(bt.last_pit_run, "cache_keys", None) or {}),     # FND-0479: which cached risk / macro panels this run used
         "n_isins_requested": None if isins is None else len(isins), "n_funds_with_nav": int(n_universe),
+        "manager_rule": args.manager_rule or DEFAULT_CONSTRAINTS.manager_rule, "manager_rule_grid": list(rule_grid),      # FND-0490
         "args": vars(args), "p2_bundle_flags": flag_state, "cache_code_version": CODE_VERSION,
         "regime_publication_lags_months": REGIME_PUBLICATION_LAG_MONTHS,
         "dates": [str(table.index.min().date()), str(table.index.max().date()), int(len(table))],
@@ -375,7 +392,10 @@ def main(argv=None, conn=None) -> int:
                                                 if FUND_DATA_ELIGIBILITY_ENABLED else None)},
     }
     written = write_artifacts(out_dir, table, grid, bt, summary, manifest, save_scores=not args.no_scores,
-                              hysteresis=hysteresis, crisis_variants=crisis_variants)
+                              hysteresis=hysteresis, crisis_variants=crisis_variants, manager_rules=manager_rules)
+    if manager_rules is not None:
+        logger.info("manager rule sensitivity (FND-0490, net at %.0f bp per side; the owner chooses):\n%s", args.bps_main,
+                    manager_rules.round(4).to_string(index=False))
     if crisis_variants is not None:
         logger.info("crisis multiplier variants (FND-0225):\n%s", crisis_variants.round(4).to_string(index=False))
     if hysteresis is not None:

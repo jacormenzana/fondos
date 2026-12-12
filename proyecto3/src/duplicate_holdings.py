@@ -70,15 +70,26 @@ def annual_vol(values: list) -> float:
     return math.sqrt(sum((v - mean) ** 2 for v in values) / (n - 1)) * math.sqrt(12)
 
 
+def manager_key_rule(manager_rule: "str | None" = None):
+    """The manager key of the duplicate rule under a manager rule (None = shared.config.P3_MANAGER_RULE): the raw string under "legacy", the house
+    otherwise (FND-0444: the legal ManCo names of one house split share classes of one sub-fund)."""
+    from proyecto3.src.manager_rule import parse
+    from shared import config as cfg
+    from shared.manager_groups import twin_key
+    return _manager_key if parse(cfg.P3_MANAGER_RULE if manager_rule is None else manager_rule).legacy else twin_key
+
+
 def _manager_key(name) -> "str | None":
     key = " ".join(str(name).split()).upper() if name is not None else ""
     return key or None
 
 
-def duplicate_pairs(holdings: list, returns: dict, *, min_corr: float, max_mad: float, min_months: int, min_vol: float = 0.0) -> list:
+def duplicate_pairs(holdings: list, returns: dict, *, min_corr: float, max_mad: float, min_months: int, min_vol: float = 0.0,
+                    manager_key=None) -> list:
     """[(isin_a, isin_b, reason)] of the pairs of `holdings` that are one fund, isin_a < isin_b, sorted. `holdings` = [{isin, family, manager}];
     `returns` = {view: {isin: {month: return}}} for the views in VIEWS (a missing view or fund is simply not compared)."""
     by_isin = {h["isin"]: h for h in holdings}
+    mgr_of = {i: (manager_key or _manager_key)(h.get("manager")) for i, h in by_isin.items()}
     isins = sorted(by_isin)
     out = []
     for i, a in enumerate(isins):
@@ -87,7 +98,7 @@ def duplicate_pairs(holdings: list, returns: dict, *, min_corr: float, max_mad: 
             if fa and fa == fb:
                 out.append((a, b, f"same fund_family_id {fa}"))
                 continue
-            ma, mb = _manager_key(by_isin[a].get("manager")), _manager_key(by_isin[b].get("manager"))
+            ma, mb = mgr_of[a], mgr_of[b]
             if ma is None or ma != mb:
                 continue
             for view in VIEWS:
@@ -113,11 +124,11 @@ def twins_from_pairs(pairs: list) -> dict:
     return {k: frozenset(v) for k, v in out.items()}
 
 
-def _pairs(holdings: list, returns: dict) -> list:
-    """duplicate_pairs with the parameters of shared/config.py (one definition for the gate and the builder)."""
+def _pairs(holdings: list, returns: dict, manager_rule: "str | None" = None) -> list:
+    """duplicate_pairs with the parameters of shared/config.py (one definition for the gate, the builder and the PIT)."""
     from shared import config as cfg
     return duplicate_pairs(holdings, returns, min_corr=cfg.DUPLICATE_FUND_MIN_CORR, max_mad=cfg.DUPLICATE_FUND_MAX_MAD,
-                           min_months=cfg.DUPLICATE_FUND_MIN_MONTHS, min_vol=cfg.DUPLICATE_FUND_MIN_VOL)
+                           min_months=cfg.DUPLICATE_FUND_MIN_MONTHS, min_vol=cfg.DUPLICATE_FUND_MIN_VOL, manager_key=manager_key_rule(manager_rule))
 
 
 def monthly_returns(rows) -> dict:
@@ -206,8 +217,9 @@ def family_collisions(conn, on: date) -> "dict | None":
     if not cfg.EUR_NAV_CONVERSION_ENABLED:
         return None
     groups: dict = {}
+    key_of = manager_key_rule()
     for isin, family, manager in conn.execute(Q_UNIVERSE_HOLDINGS).fetchall():
-        groups.setdefault(_manager_key(manager), []).append({"isin": isin, "family": family, "manager": manager})
+        groups.setdefault(key_of(manager), []).append({"isin": isin, "family": family, "manager": manager})
     groups = {k: v for k, v in groups.items() if len(v) > 1 and (len({h["family"] for h in v}) > 1 or any(not h["family"] for h in v))}
     isins = sorted(h["isin"] for v in groups.values() for h in v)
     returns = load_returns(conn, isins, cfg.DUPLICATE_FUND_WINDOW_MONTHS) if isins else {}
@@ -242,19 +254,20 @@ def check_scenario(conn, isins) -> "tuple[list | None, str | None]":
         return None, f"{type(exc).__name__}: {str(exc).splitlines()[0][:160]}"
 
 
-def twins_of(conn, isins) -> dict:
-    """{isin: frozenset(twins)} among `isins`, for the builder. Returns are read only for managers with two or more of them (rule 2 needs one manager).
+def twins_of(conn, isins, manager_rule: "str | None" = None) -> dict:
+    """{isin: frozenset(twins)} among `isins`, for the builder and the PIT (`manager_rule` None = the configured one). Returns are read only for managers with two or more of them (rule 2 needs one manager).
     RAISES when an input cannot be read: a build must not silently select without the rule."""
     isins = sorted(set(isins))
     if len(isins) < 2:
         return {}
     from shared import config as cfg
     holdings = load_holdings(conn, isins)
+    key_of = manager_key_rule(manager_rule)
     count: dict = {}
     for h in holdings:
-        key = _manager_key(h["manager"])
+        key = key_of(h["manager"])
         if key is not None:
             count[key] = count.get(key, 0) + 1
-    shared_mgr = sorted(h["isin"] for h in holdings if count.get(_manager_key(h["manager"]), 0) > 1)
+    shared_mgr = sorted(h["isin"] for h in holdings if count.get(key_of(h["manager"]), 0) > 1)
     returns = load_returns(conn, shared_mgr, cfg.DUPLICATE_FUND_WINDOW_MONTHS) if shared_mgr else {}
-    return twins_from_pairs(_pairs(holdings, returns))
+    return twins_from_pairs(_pairs(holdings, returns, manager_rule))

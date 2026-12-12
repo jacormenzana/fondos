@@ -225,10 +225,11 @@ def survivorship(nav: pd.DataFrame, data_end: pd.Timestamp, max_stale_days: int)
     return {"funds": int(last.notna().sum()), "ended": int((last.dropna() < limit).sum())}
 
 
-def selection_overlap(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.DataFrame, fx_exposed, scenario_weights: dict) -> dict:
+def selection_overlap(scores: pd.DataFrame, attrs: pd.DataFrame, regime_hist: pd.DataFrame, fx_exposed, scenario_weights: dict,
+                      twins: "dict | None" = None) -> dict:
     """How much of the reported scenario the point-in-time engine would select at its latest date: the check that the backtest speaks about the live model."""
     last = scores["as_of"].max()
-    W, _ = build_weights(scores[scores["as_of"] == last], attrs, regime_hist, pd.DatetimeIndex([last]), fx_exposed=fx_exposed)
+    W, _ = build_weights(scores[scores["as_of"] == last], attrs, regime_hist, pd.DatetimeIndex([last]), fx_exposed=fx_exposed, twins=twins)
     pit = W.iloc[0].dropna().to_dict()
     common = set(pit) & set(scenario_weights)
     return {"as_of": pd.Timestamp(last), "pit_funds": len(pit), "scenario_funds": len(scenario_weights), "common": len(common),

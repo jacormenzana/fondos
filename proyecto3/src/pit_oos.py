@@ -88,7 +88,7 @@ def band_grid_tables(pit_run, inputs, regime_hist: pd.DataFrame, at: pd.Datetime
         else:
             cons = dataclasses.replace(DEFAULT_CONSTRAINTS, hysteresis_band=b)
             Wb, _ = build_weights(pit_run.scores, inputs.attrs, regime_hist, base.at, cons, use_incumbents=True,
-                                  fx_exposed=getattr(inputs, "fx_exposed", None))
+                                  fx_exposed=getattr(inputs, "fx_exposed", None), twins=getattr(inputs, "twins", None))
         for d in deltas:
             W = apply_weight_no_trade_band(Wb, d)
             held = W.notna().any(axis=1)
@@ -181,7 +181,8 @@ def cadence_tables(pit_run, inputs, regime_hist: pd.DataFrame, at: pd.DatetimeIn
         for phase in range(k):
             W, cash_w = build_weights(pit_run.scores, inputs.attrs, regime_hist, base.at, cons,
                                       use_incumbents=bool(hysteresis_band), rebalance_every=k, phase=phase,
-                                      regime_trigger=regime_trigger, fx_exposed=getattr(inputs, "fx_exposed", None))
+                                      regime_trigger=regime_trigger, fx_exposed=getattr(inputs, "fx_exposed", None),
+                                      twins=getattr(inputs, "twins", None))
             prep = dataclasses.replace(base, W=W, cash_w=cash_w)
             tables[(k, phase)] = assemble_table(prep, tx_cost_bps, entry_sides, target_annual)
     return tables

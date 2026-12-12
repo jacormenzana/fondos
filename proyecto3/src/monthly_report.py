@@ -976,7 +976,7 @@ def _run_backtest(conn, scenario_id, score_version: str = "v1") -> dict:
     summary = _btr.build_summary(table, pool["ret_12m"], realised, data_end, realised_end)
     chain = _btr.chain_statistics(table, pool["net_1m"], _shared_config.PORTFOLIO_NET_BAND_DD_CAP)
     weights = _scenario_weights(conn, scenario_id)
-    overlap = _btr.selection_overlap(run.scores, inputs.attrs, ctx["hist"], inputs.fx_exposed, weights) if weights else None
+    overlap = _btr.selection_overlap(run.scores, inputs.attrs, ctx["hist"], inputs.fx_exposed, weights, twins=inputs.twins) if weights else None
     return {"summary": summary, "chain": chain, "overlap": overlap, "verdict": _btr.verdict(summary, chain),
             "table": table.assign(pool_costed_12m=pool["ret_12m"], pool_net_1m=pool["net_1m"], realised_12m=realised),
             "survivors": _btr.survivorship(inputs.nav, data_end, ctx["max_stale_days"]),

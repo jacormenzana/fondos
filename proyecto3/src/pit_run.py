@@ -49,6 +49,7 @@ class PitInputs:
     macro: "pd.DataFrame | None" = None      # macro_sensitivity.load_macro_factors(); None = no group B (PIT v1)
     fund_geo: "pd.DataFrame | None" = None   # index isin; geography / development_status (pit_macro.load_macro_fund_attrs)
     fx_exposed: "pd.Series | None" = None    # index isin, bool: counts against the non-EUR budget (pit_inputs.load_fx_exposed); None = no limit
+    twins: "dict | None" = None              # FND-0444: {isin: share classes of the same sub-fund} (duplicate_holdings.twins_of); not a score input, so in no cache key
     fees: "pd.DataFrame | None" = None       # Package L lever L4: index isin, columns Entry_Fee_Pct / Exit_Fee_Pct (fund_master, ratios; today's values, a documented look-ahead). Deliberately NOT a
                                              # column of `attrs`, which feeds every score cache key: it enters a key only when L4 is ON (lever_key_parts)
 
