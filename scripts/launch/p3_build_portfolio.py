@@ -16,6 +16,9 @@ paso reproducible.
 Invocado por scripts/launch/P3_buildPortfolio.bat. Tambien ejecutable
 directamente para debug:
     C:\\Users\\jacor\\.conda\\envs\\des\\python.exe scripts\\launch\\p3_build_portfolio.py [scenario_id]
+
+Opciones: --dry-run, --allow-stale, --replace-draft, --no-shadow (construccion de MEDICION: no escribe ninguna fila de las sombras
+hacia delante, la evidencia de R6; el lector de R6 toma la ULTIMA fila de cada mes y una medicion la sustituiria).
 """
 
 import sys
@@ -41,11 +44,17 @@ def _default_scenario_id(regime: str, date=None) -> str:
     return lifecycle.build_scenario_id(regime)
 
 
+MEASUREMENT_LINE = "MEASUREMENT BUILD: no R6 evidence written (--no-shadow): no hysteresis, fee-penalty or baseline shadow row."
+
+
 def main(scenario_id: str | None = None, dry_run: bool = False, allow_stale: bool = False,
-         replace_draft: bool = False) -> int:
+         replace_draft: bool = False, no_shadow: bool = False) -> int:
     assert_release_coupling()   # FND-0243 D4: EUR view and FND-0235 switches move together
     from proyecto3.src.scorer_config import assert_no_overlay
     assert_no_overlay("p3_build_portfolio")   # FND-0303: a PIT experiment's parameter overlay never builds a live portfolio
+    if no_shadow:
+        print(MEASUREMENT_LINE)          # printed first, so a dry run proves the launcher forwarded the flag
+        print()
     conn = get_connection()
     clf  = RegimeClassifier(conn)
 
@@ -130,11 +139,31 @@ def main(scenario_id: str | None = None, dry_run: bool = False, allow_stale: boo
     _hold_and_credit_watch(conn, portfolio)
     if not dry_run:
         print(f"Escenario '{scenario_id}' creado como DRAFT. No se promueve solo: p3_promote_scenario.py {scenario_id}")
-        _hysteresis_shadow(conn, builder, reg, scenario_id, portfolio)
-        _fee_penalty_shadow(conn, builder, reg, scenario_id, portfolio)
-        _baseline_shadow(conn, builder, reg, scenario_id, portfolio)
+        _run_shadows(conn, builder, reg, scenario_id, portfolio, no_shadow=no_shadow)
 
     return 0
+
+
+def _run_shadows(conn, builder, reg, scenario_id, portfolio, no_shadow: bool = False) -> int:
+    """The three forward shadows of a persisted DRAFT, in order; returns how many ran. With `no_shadow` (a measurement build, plan of
+    2026-12-12, item 0.1) none runs: the R6 reader (scripts/audit/p3/p3_shadow_read.py) takes the LAST shadow row of each calendar month,
+    so a measurement build would replace the month's R6 evidence."""
+    if no_shadow:
+        print(MEASUREMENT_LINE)
+        return 0
+    for shadow in (_hysteresis_shadow, _fee_penalty_shadow, _baseline_shadow):
+        shadow(conn, builder, reg, scenario_id, portfolio)
+    return 3
+
+
+_FLAGS = ("--dry-run", "--allow-stale", "--replace-draft", "--no-shadow")
+
+
+def parse_args(argv: list) -> dict:
+    """The launcher's argv (P3_buildPortfolio.bat forwards everything but its own audit options) as main()'s keyword arguments."""
+    positional = [a for a in argv if a not in _FLAGS]
+    return dict(scenario_id=positional[0] if positional else None, dry_run="--dry-run" in argv, allow_stale="--allow-stale" in argv,
+                replace_draft="--replace-draft" in argv, no_shadow="--no-shadow" in argv)
 
 
 def _selection_health(conn, scores, portfolio, reg) -> None:
@@ -271,14 +300,9 @@ def _baseline_shadow(conn, builder, reg, scenario_id, portfolio) -> None:
 
 
 if __name__ == "__main__":
-    _args = sys.argv[1:]
-    _dry_run = "--dry-run" in _args
-    _allow_stale = "--allow-stale" in _args
-    _replace_draft = "--replace-draft" in _args
-    _positional = [a for a in _args if a not in ("--dry-run", "--allow-stale", "--replace-draft")]
-    scenario_arg = _positional[0] if _positional else None
+    _kw = parse_args(sys.argv[1:])
 
     from shared.backlog_client import capture_exceptions
     with capture_exceptions(object_name="p3_build_portfolio.py", object_type="JOB"):
-        _rc = main(scenario_arg, dry_run=_dry_run, allow_stale=_allow_stale, replace_draft=_replace_draft)
+        _rc = main(**_kw)
     sys.exit(_rc)
