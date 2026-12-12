@@ -34,15 +34,17 @@ CASES = {
 
 
 @pytest.mark.parametrize("by_dates,interval", [(True, True), (True, False), (False, True), (False, False)])
+@pytest.mark.parametrize("closed", [False, True])
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_annualized_headlines_match_p2_under_every_convention(monkeypatch, case, by_dates, interval):
+def test_annualized_headlines_match_p2_under_every_convention(monkeypatch, case, by_dates, interval, closed):
+    monkeypatch.setattr(config, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", closed)                       # FND-0438 2b: both window rules
     monkeypatch.setattr(config, "ANNUALIZATION_BY_DATES_ENABLED", by_dates, raising=False)
     monkeypatch.setattr(config, "ANNUALIZATION_INTERVAL_ENABLED", interval, raising=False)
     nav = CASES[case]
     win = trailing_window(nav, 12)
     p2_1y = annualized_return(win["nav"], 12, dates=win["date"])
     p2_si = annualized_return(nav["nav"], 12, dates=nav["date"])
-    mine = rr.recompute_headline(nav, by_dates=by_dates, interval=interval)
+    mine = rr.recompute_headline(nav, by_dates=by_dates, interval=interval, closed_window=closed)
     assert mine["ret_1y"] == pytest.approx(p2_1y, rel=1e-12, abs=1e-12)
     assert mine["ret_si_nominal"] == pytest.approx(p2_si, rel=1e-12, abs=1e-12)
 

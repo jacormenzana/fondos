@@ -19,6 +19,16 @@ from src.calculations.returns import (
 )
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _old_trailing_window():
+    """These cases describe the window of the OFF path (`date > last - N months`), which is the rollback of FND-0438 2b; the closed-month window is tested in
+    proyecto2/tests/calculations/test_trailing_window_closed_month_2b.py and in the closed cases of proyecto3/tests/test_pit_trailing_window_fnd0303.py."""
+    from shared import config as _cfg
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_cfg, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", False)
+        yield
+
+
 def _monthly(first: str, last: str, drop=()) -> pd.DataFrame:
     """Month-end NAV rows from `first` to `last` (inclusive), nav growing 0.5% a month; `drop` = month-end dates to remove."""
     dates = pd.date_range(first, last, freq="ME")

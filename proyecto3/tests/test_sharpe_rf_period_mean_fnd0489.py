@@ -42,6 +42,16 @@ RF_STEP = _rate_frame(np.r_[np.full(30, 0.001), np.linspace(0.001, 0.04, 36), np
 RF_FLAT = _rate_frame(np.full(N, 0.025))
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _old_trailing_window():
+    """These cases describe the window of the OFF path (`date > last - N months`), which is the rollback of FND-0438 2b; the closed-month window is tested in
+    proyecto2/tests/calculations/test_trailing_window_closed_month_2b.py and in the closed cases of proyecto3/tests/test_pit_trailing_window_fnd0303.py."""
+    from shared import config as _cfg
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_cfg, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", False)
+        yield
+
+
 def _nav(seed, n=N, drift=0.003, vol=0.01):
     rng = np.random.default_rng(seed)
     return 100.0 * np.cumprod(1.0 + drift + vol * rng.standard_normal(n))

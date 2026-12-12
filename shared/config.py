@@ -1152,7 +1152,7 @@ CLOSED_MONTH_12M_HORIZON: str = "trailing_12m_closed"
 # window. ON also writes `return_cum` over 1 / 3 / 6 closed months and shows them in the report next to the 3Y / 5Y annualised returns (T3). A P2 bundle flag of the
 # risk, rolling and momentum families: flip it ONLY with a CALC_VERSION bump and the full P2 recompute. No live score input reads a rolling window (momentum_rank is a
 # since-inception percentile); the one coupling is the data-suspicion panel. The audit mirrors the switch. OFF = the old windows, bit for bit.
-TRAILING_WINDOW_CLOSED_MONTH_ENABLED: bool = False
+TRAILING_WINDOW_CLOSED_MONTH_ENABLED: bool = True      # ON with CALC_VERSION 20261213 (owner ruling 2026-12-12, FND-0438 log 3789)
 CLOSED_MONTH_SHORT_HORIZONS: dict = {"trailing_1m_closed": 1, "trailing_3m_closed": 3, "trailing_6m_closed": 6}
 # Horizons stored for the report only: never a selection input. The data-suspect panel (shared/data_suspect.load_panel) excludes them, because the closed 12-month
 # return is the same quantity as return_ann|rolling_1y and counting it would add a quantity to a fund's deviation count.

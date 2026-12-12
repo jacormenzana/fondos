@@ -30,6 +30,16 @@ from proyecto3.src.pit_peer_metrics import alpha_persistence, trailing_alpha_per
 N = 120
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _old_trailing_window():
+    """These cases describe the window of the OFF path (`date > last - N months`), which is the rollback of FND-0438 2b; the closed-month window is tested in
+    proyecto2/tests/calculations/test_trailing_window_closed_month_2b.py and in the closed cases of proyecto3/tests/test_pit_trailing_window_fnd0303.py."""
+    from shared import config as _cfg
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(_cfg, "TRAILING_WINDOW_CLOSED_MONTH_ENABLED", False)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _pin(monkeypatch):
     monkeypatch.setattr(config, "MIN_NAV_PERSIST", 84)
