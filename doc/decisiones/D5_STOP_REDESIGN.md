@@ -1,9 +1,8 @@
 # D5 — stop / redesign criteria of the P3 selection model
 
 **Status: DECIDED, 2026-12-12 (owner ruling, final; FND-0492, logged on FND-0438).** Committed strictly before any R6 result is read (owner decision 5,
-`HANDOFF_FUND_RELIABILITY.md` §4; deadline 2026-12-31). The values in section 3 are the owner's. Three points the ruling did not spell out are marked
-**[reading]**: they are the agent's reading of the ruling, stated here so they are fixed before R6; the owner may correct them by a reviewed commit
-**before 2026-12-31**, never after an R6 figure has been seen.
+`HANDOFF_FUND_RELIABILITY.md` §4; deadline 2026-12-31). The values in section 3 are the owner's. The three points first written as the agent's readings
+were **confirmed by the owner on 2026-12-12** (final), with one precision: the inflationary regimes are evaluated POOLED. Nothing here changes after an R6 figure has been seen.
 
 ## 1. What D5 decides, and what it does not
 - **It decides**, at the R6 review (about 2027-05), whether the selection model **continues**, is **simplified** (the matched pool or the simplest
@@ -29,10 +28,10 @@
 | C5 | Currency | Net non-EUR exposure | <= 30 % | yes (mandate; already a hard gate) |
 | C6 | Survivorship haircut | Return and drawdown gap between the funds retired 2022-2026 (their last 36 months, by nature) and the survivors of the same nature over the same months | measured before R6 (agent, read-only) | input |
 
-**[reading] C3 pass rule:** the model's net annualised return over the months of the regimes below, after C6, is **>= 3.2 %** (the lower edge of the band).
+**C3 pass rule (owner-confirmed 2026-12-12):** the model's net ANNUALISED return over the inflationary months below, after C6, is **>= 3.2 %** (the lower edge of the band).
 A return above 4.0 % passes; the band's upper edge is the mandate's reference, not a ceiling.
-**[reading] C3 regimes:** `Shock_Energetico` and the regimes whose trigger includes inflation: `Estanflacion`, `Recalentamiento_Tardio`, `Recalentamiento`
-(`proyecto3/AGENTS.md`, regime table).
+**C3 regimes (owner-confirmed 2026-12-12):** `Shock_Energetico`, `Estanflacion`, `Recalentamiento_Tardio`, `Recalentamiento` (`proyecto3/AGENTS.md`, regime table),
+**evaluated POOLED**: one figure over the union of the months in any of the four regimes, never per sub-regime (a short isolated sub-regime sample would give false negatives).
 
 **Known limitation (stated now):** the panel has no fund deaths before 2022 (FND-0436, owner decision D6 still open). C6 therefore does not cover 2000-2021.
 
@@ -45,7 +44,7 @@ A return above 4.0 % passes; the band's upper edge is the mandate's reference, n
 | CONTINUE | C1-C5 pass | The single post-R6 promotion proceeds (Phase 3 sequence, which also lifts the FND-0492 freeze); AC adoption follows its own route |
 | NOT INFORMATIVE | Fee coverage or the R6 sample insufficient (PREREG_P3_7 §14 item 3) | Carried to the next review, never a PASS |
 
-**[reading] C3 in the matrix:** the ruling made the band binding but did not name the outcome of a failure. Read here as a mandate failure, like C2: STOP for redesign.
+**C3 in the matrix (owner-confirmed 2026-12-12):** a C3 failure is a mandate failure, like C2: STOP for redesign.
 
 ## 5. Reference values today (in-sample, PROVISIONAL, for orientation only, NOT a reading of R6)
 - **12-08 17:18 DRAFT report:**

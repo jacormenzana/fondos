@@ -53,7 +53,7 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 night, S3
   - `f5d3758` generator invariants (`check_invariants`, `[GATE:REPORT_INVARIANT]`, raises before the file is written): unique holding identity, weights + declared cash = 1, a legend line for every metric header, one number format per column and `%` headers hold fractions (Peso, DD corto 6M and Vol ajustada 3M moved from percent units to fractions).
   - **Exit check of Phase 1a:** the 12-08 17:18 DRAFT regenerated into the scratchpad with the live DB: 0 invariant violations, sealed, warning block with the Amundi trio (110 s).
   - Found and fixed on the way: the launcher e2e stub tree lacked `report_seal.py` since S1 (`79dc4fd`), 23 e2e tests red; now copied.
-  - **D5:** drafted in S2, decided by the owner 2026-12-12 and committed as `doc/decisiones/D5_STOP_REDESIGN.md` (`8a0c8b7`, FND-0438 log 3774; three [reading] points to confirm by 12-31).
+  - **D5:** drafted in S2, decided by the owner 2026-12-12 and committed as `doc/decisiones/D5_STOP_REDESIGN.md` (`8a0c8b7`, FND-0438 log 3774); the three readings confirmed by the owner 12-12 with the pooled precision for C3.
 
 - **Owner rulings 2026-12-12 (final):** 0.7 Option B, PRODUCTION held at 33.5 % FX under a transitional exception, no forced trade until the single post-R6 promotion, 2027-01-31 review only (FND-0325 log 3771); December R6 row = `b20261212145027`, post-flip (FND-0438 log 3772); D1 not blocking, net figures PROVISIONAL until the real DB terms are logged (log 3773). Exit metric (3) is met by the exception.
 
@@ -73,7 +73,8 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 night, S3
    - Optional: `scripts\launch\P3_generateReport.bat --scenario cartera_shock_energetico_202612_b20261212145027` (sealed DRAFT report; also the S3 exit baseline).
 4. 0.0 (not blocking): the fees actually paid at DB (custody/platform, entry/exit, retrocessions) on FND-0438.
 5. Done: 0.7 ruled Option B (exception).
-6. D5: done (owner values 2026-12-12). Confirm or correct the three [reading] points of `doc/decisiones/D5_STOP_REDESIGN.md` before 2026-12-31 (C3 pass rule >= 3.2 %, C3 regimes, C3 failure = STOP).
+6. D5: done and confirmed (no open point).
+7. **After closure:** rotate the `backlog_writer` password in PostgreSQL (it was printed in a test trace on 12-12); masking credentials in error traces is FND-0480's scope.
 
 ## 3. Next (agent)
 | # | Item | Depends on |
@@ -93,5 +94,5 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 night, S3
 - `scripts/audit/p3/b5_report_vs_gold.py` reads the weight cell both ways (fraction since S2, percent in older reports).
 - S3: 2a and 2b do not merge (owner order 12-12 overrides the 0.9 merge rule): only the new horizon, `trailing_window` untouched.
 - S3: the PROVISIONAL label sits in the net column's header and on the cover lines, not in each cell (a cell holds a number); setting `NET_ESTIMATE_DB_CUSTODY_ANNUAL` relabels both.
-- S3: the cover's backtest line uses the PIT engine's flat 25 bp per side on the realised rotation, not per-fund fees; the per-fund fee imputation in the backtest aggregate (plan 2a (b)) is not built.
+- S3: the cover's backtest line uses the PIT engine's flat 25 bp per side on the realised rotation, labelled PROVISIONAL; owner ruling 12-12: accepted for exit metric (1). The per-fund fee imputation (plan 2a (b)) is deferred to the FND-0438 cost study once the real DB fees (D1) are logged.
 - S3: the span gate shares the `REPORT_RECONCILIATION_ENABLED` switch with the FND-0428 reconciliation gate (no new switch).
