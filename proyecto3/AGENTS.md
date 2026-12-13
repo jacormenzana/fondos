@@ -238,3 +238,6 @@ C:\Users\jacor\.conda\envs\des\python.exe -X utf8 scripts\launch\p3_pit_backtest
 Artifacts per run in `out\reports\pit_backtest\<STAMP>\` (inside the project; `--out-dir` overrides) (manifest, timings, summary, monthly table,
 cost sensitivity 0/25/50 bp, hysteresis/turnover experiment, series stats, universe/short-gate coverage, all PIT scores); log in
 `proyecto3/log/log_P3_pitBacktest_<STAMP>.log`; parquet cache in `proyecto3/cache/pit/` (git-ignored, `--no-cache` to bypass).
+Model comparison without touching the configuration (FND-0438): `--switch NAME=0|1` (repeatable; `P3_CLASS_ACCESS_ENABLED`, `P3_FEE_AWARE_CLASS_ENABLED`, `P3_EXIT_TERMS_ENABLED`)
+sets a switch for that run only and the manifest records it; the factsheet credit tier is compared with `--attribute-overlay`. `--manager-rule-grid` also writes each rule's monthly
+series and weights (`manager_rule_series.parquet`, `manager_rule_weights.parquet`), its foreign-currency weight, and its result at the stated entry and exit fees.

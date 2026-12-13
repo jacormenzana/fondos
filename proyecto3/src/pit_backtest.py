@@ -542,12 +542,21 @@ def house_concentration(W: pd.DataFrame, managers: pd.Series) -> pd.DataFrame:
 
 def manager_rule_experiment(pit_run, inputs, regime_hist: pd.DataFrame, at: pd.DatetimeIndex, rules, tx_cost_bps: float = 25.0,
                             entry_sides: int = 1, windows=FORWARD_WINDOWS, max_stale_days: int = DEFAULT_MAX_STALE_DAYS,
-                            target_annual: "pd.Series | None" = None, constraints=DEFAULT_CONSTRAINTS) -> pd.DataFrame:
+                            target_annual: "pd.Series | None" = None, constraints=DEFAULT_CONSTRAINTS, detail: "dict | None" = None) -> pd.DataFrame:
     """FND-0490 sensitivity: one row per manager rule (manager_rule.py), on the same scores, forward returns and pool, so only the construction differs.
     Return, volatility, Sharpe and drawdown are of the chained 1-month series net of the real turnover at `tx_cost_bps` per side. `same_fund_months` =
-    share of months holding two classes of one sub-fund (0 unless the rule is "legacy"). It reports; the owner chooses."""
+    share of months holding two classes of one sub-fund (0 unless the rule is "legacy"). It reports; the owner chooses.
+    `*_stated_fees` = the same series charged each fund's stated entry and exit fee instead (pit_cost_check.fee_cost_series; an unknown fee takes the median of
+    the ever-eligible funds and is counted); NaN without `inputs.fees`. `*_fx_weight` = master weight exposed to a foreign currency; NaN without `fx_exposed`.
+    `detail` (a dict, filled here): "series" = one row per rule and month (returns, costs, currency, houses), "weights" = the target weights, long."""
+    from proyecto3.src.pit_cost_check import fee_cost_series      # it imports this module
     twins = inputs.twins or {}
-    base = None
+    fees = getattr(inputs, "fees", None)
+    if fees is not None:
+        ever = pd.Index(pit_run.scores.loc[pit_run.scores["eligible"].astype(bool), "isin"].unique())
+        fee_default = {c: float(fees[c].reindex(ever).dropna().median()) for c in ("Entry_Fee_Pct", "Exit_Fee_Pct")}
+    fx = getattr(inputs, "fx_exposed", None)
+    base, series, weights = None, [], []
     rows = []
     for text in rules:
         _mr.parse(text)
@@ -562,6 +571,21 @@ def manager_rule_experiment(pit_run, inputs, regime_hist: pd.DataFrame, at: pd.D
         conc = house_concentration(prep.W, inputs.attrs["Management_Company"])
         held = [set(r.dropna().index) for _, r in prep.W.iterrows()]
         held = [h for h in held if h]
+        fx_w = (prep.W.loc[:, fx.reindex(prep.W.columns).eq(True).to_numpy()].sum(axis=1).where(prep.W.notna().any(axis=1)) if fx is not None
+                else pd.Series(np.nan, index=prep.W.index))
+        if fees is not None:
+            fee_cost, miss = fee_cost_series(prep.W, fees["Entry_Fee_Pct"], fees["Exit_Fee_Pct"], fee_default["Entry_Fee_Pct"], fee_default["Exit_Fee_Pct"])
+        else:
+            fee_cost, miss = pd.Series(np.nan, index=prep.W.index), {"missing_entry": np.nan, "missing_exit": np.nan}
+        net_fees = tab["gross_1m"] - fee_cost
+        st_fees = series_stats(net_fees, tab["cash_ret_1m"])
+        if detail is not None:
+            series.append(pd.DataFrame({"manager_rule": text, "regime": tab["regime"], "gross_1m": tab["gross_1m"], "turnover": tab["turnover"], "net_1m": tab["net_turnover_1m"],
+                                        "stated_fee_cost_1m": fee_cost, "net_stated_fees_1m": net_fees, "cash_ret_1m": tab["cash_ret_1m"],
+                                        "bench_1m": tab["bench_1m"], "n_funds": tab["n_funds"], "cash_weight": tab["cash_weight"], "fx_weight": fx_w,
+                                        "houses": conc["houses"], "top_house_weight": conc["top_house_weight"]}).rename_axis("date").reset_index())
+            long = prep.W.rename_axis(index="date", columns="isin").reset_index().melt(id_vars="date", var_name="isin", value_name="weight")
+            weights.append(long.dropna(subset=["weight"]).assign(manager_rule=text))
         rows.append({
             "manager_rule": text, "ann_return": st["ann_return"], "ann_vol": st["ann_vol"], "sharpe": st["sharpe"], "max_drawdown": st["max_drawdown"],
             "mean_turnover": float(tab["turnover"].mean()), "annual_cost_drag": float(tab["turnover"].mean() * 12 * tx_cost_bps / 1e4),
@@ -569,7 +593,12 @@ def manager_rule_experiment(pit_run, inputs, regime_hist: pd.DataFrame, at: pd.D
             "mean_houses": float(conc["houses"].mean()), "mean_top_house_weight": float(conc["top_house_weight"].mean()),
             "max_top_house_weight": float(conc["top_house_weight"].max()),
             "same_fund_months": float(np.mean([any(not h.isdisjoint(twins.get(i, ())) for i in h) for h in held])) if held else np.nan,
+            "mean_fx_weight": float(fx_w.mean()), "max_fx_weight": float(fx_w.max()),
+            "ann_return_stated_fees": st_fees["ann_return"], "sharpe_stated_fees": st_fees["sharpe"], "max_drawdown_stated_fees": st_fees["max_drawdown"],
+            "annual_stated_fee_drag": float(fee_cost.mean() * 12), "funds_unknown_entry_fee": miss["missing_entry"], "funds_unknown_exit_fee": miss["missing_exit"],
         })
+    if detail is not None:
+        detail["series"], detail["weights"] = pd.concat(series, ignore_index=True), pd.concat(weights, ignore_index=True)
     out = pd.DataFrame(rows)
     out.attrs["tx_cost_bps"] = tx_cost_bps
     return out

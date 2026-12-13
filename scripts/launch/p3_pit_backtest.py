@@ -19,6 +19,8 @@ Artifacts (one directory per run, default C:\\data\\fondos\\reports\\pit_backtes
     cost_sensitivity.csv     0/25/50 bps per side x 1/3/12 months (mean return, cost, excess, hit ratios)
     hysteresis_experiment.csv  one row per hysteresis band (0 = no incumbents): turnover, cost drag, chained-series
                              return/vol/Sharpe/drawdown, 12m excess (FND-0205); skipped with --hysteresis-grid ""
+    manager_rule_experiment.csv  with --manager-rule-grid: one row per manager rule (FND-0490), at the flat cost and at the stated fees;
+                             manager_rule_series.parquet and manager_rule_weights.parquet hold its monthly series and target weights
     series_stats.json        annual return / vol / Sharpe / max drawdown of the chained monthly series
     universe_by_date.csv     funds entering / stale / too young / scored / eligible at every date
     short_gate_coverage.csv  where the short-horizon gates were evaluable (fail-open view)
@@ -59,6 +61,9 @@ from shared.eur_nav import assert_release_coupling   # FND-0243 D4
 DEFAULT_OUT_ROOT = _ROOT / "out" / "reports" / "pit_backtest"      # inside the project (git-ignored out/), no longer c:\data
 # FND-0490 log 3790: the four variants the owner asked to compare, after today's rule
 MANAGER_RULE_GRID = "legacy,none,count:5,count:4,house_nature:1,house_nature:2,weight:0.12,weight:0.15,count:3,count:2"
+# The P3 model switches a run may override with --switch (FND-0438). Each one is read from shared.config when the inputs load or the scorer runs, and each one
+# enters the score cache key by itself (a column of the attribute frame, or pit_run.fee_aware_key_parts), so an overridden run never reuses other scores.
+RUN_SWITCHES = ("P3_CLASS_ACCESS_ENABLED", "P3_FEE_AWARE_CLASS_ENABLED", "P3_EXIT_TERMS_ENABLED")
 DEFAULT_CACHE_DIR = _ROOT / "proyecto3" / "cache" / "pit"
 LOG_DIR = _ROOT / "proyecto3" / "log"
 EXIT_NOTHING_TO_EVALUATE = 2
@@ -107,6 +112,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="override one P2 bundle flag for THIS run only (e.g. CAPTURE_MONTH_END_ENABLED=0): lets you attribute an effect "
                         "to one fix without editing shared/config.py. Repeatable; allowed names: shared.config.P2_BUNDLE_FLAGS. The "
                         "effective flag state is recorded in manifest.json")
+    p.add_argument("--switch", action="append", default=[], metavar="NAME=0|1",
+                   help="override one P3 model switch for THIS run only, without editing shared/config.py (the January 2027 comparison, FND-0438). "
+                        f"Repeatable; allowed names: {', '.join(RUN_SWITCHES)}. The effective state is recorded in manifest.json")
     p.add_argument("--attribute-overlay", metavar="JSON",
                    help="SENSITIVITY study only: replace today's fund_master attributes IN MEMORY with {isin: {column: value}} from this file "
                         "(e.g. out/audit/fnd0402_credit/s5/pit_overlay.json, the Credit_Quality of an OFF switch). Never a baseline; the file, "
@@ -230,6 +238,11 @@ WRONG_DOC_NOTICE = ("P3_WRONG_DOC_EXCLUSION_ENABLED is ON: funds whose KIID_Stat
                     "(the status has no history; same documented look-ahead as every static attribute of the PIT universe, FND-0323)")
 
 
+# FND-0438: the buying terms, the fees and the KID exit terms have no history either.
+TODAY_TERMS_NOTICE = ("ON in this run: {}. They apply TODAY's distributor terms, fees and KID exit terms at every date (no history: a documented "
+                      "look-ahead). A retired fund has no distributor or exit terms and is never excluded by them, so the pool tilts towards retired funds")
+
+
 def _scorer_cfg() -> "str | None":
     try:
         from proyecto3.src.scorer_config import SCORER_CONFIG_HASH
@@ -240,7 +253,8 @@ def _scorer_cfg() -> "str | None":
 
 def write_artifacts(out_dir: Path, table: pd.DataFrame, grid: pd.DataFrame, bt, summary: str, manifest: dict,
                     save_scores: bool = True, hysteresis: "pd.DataFrame | None" = None,
-                    crisis_variants: "pd.DataFrame | None" = None, manager_rules: "pd.DataFrame | None" = None) -> dict:
+                    crisis_variants: "pd.DataFrame | None" = None, manager_rules: "pd.DataFrame | None" = None,
+                    manager_detail: "dict | None" = None) -> dict:
     """Write every artifact; returns {name: path}. Missing optional pieces (short coverage) are skipped."""
     out_dir.mkdir(parents=True, exist_ok=True)
     run = bt.last_pit_run
@@ -259,6 +273,8 @@ def write_artifacts(out_dir: Path, table: pd.DataFrame, grid: pd.DataFrame, bt, 
         _put("hysteresis_experiment.csv", lambda p: hysteresis.to_csv(p, index=False, float_format="%.8g"))
     if manager_rules is not None:
         _put("manager_rule_experiment.csv", lambda p: manager_rules.to_csv(p, index=False, float_format="%.8g"))
+    for name, frame in (manager_detail or {}).items():
+        _put(f"manager_rule_{name}.parquet", lambda p, frame=frame: frame.to_parquet(p))
     if crisis_variants is not None:
         _put("crisis_variants.csv", lambda p: crisis_variants.to_csv(p, index=False, float_format="%.6g"))
     if run.macro is not None:
@@ -296,25 +312,37 @@ def _setup_logging(stamp: str) -> Path:
     return path
 
 
-def apply_flag_overrides(specs, cfg=None) -> dict:
-    """Apply "NAME=0|1" overrides to the P2 bundle flags of shared.config for this process; returns the EFFECTIVE state of
-    every bundle flag. Unknown names or values are rejected (a typo must not silently run the wrong experiment)."""
+def _apply_overrides(specs, allowed, option: str, what: str, cfg) -> dict:
+    """Apply "NAME=0|1" overrides to the `allowed` booleans of shared.config for this process; returns the EFFECTIVE state of all of them. Unknown names or
+    values are rejected (a typo must not silently run the wrong experiment)."""
     if cfg is None:
         import shared.config as cfg
     for spec in specs or []:
         name, sep, raw = spec.partition("=")
         name = name.strip()
-        if name not in cfg.P2_BUNDLE_FLAGS:
-            raise SystemExit(f"--flag {spec!r}: {name!r} is not a P2 bundle flag; choose one of {list(cfg.P2_BUNDLE_FLAGS)}")
+        if name not in allowed:
+            raise SystemExit(f"{option} {spec!r}: {name!r} is not {what}; choose one of {list(allowed)}")
         if raw.strip().lower() not in ("0", "1", "true", "false"):
-            raise SystemExit(f"--flag {spec!r}: the value must be 0/1 (or true/false)")
+            raise SystemExit(f"{option} {spec!r}: the value must be 0/1 (or true/false)")
         setattr(cfg, name, raw.strip().lower() in ("1", "true"))
-    return {n: bool(getattr(cfg, n)) for n in cfg.P2_BUNDLE_FLAGS}
+    return {n: bool(getattr(cfg, n)) for n in allowed}
+
+
+def apply_flag_overrides(specs, cfg=None) -> dict:
+    """--flag: the P2 bundle flags of shared.config."""
+    import shared.config as _cfg
+    return _apply_overrides(specs, (cfg or _cfg).P2_BUNDLE_FLAGS, "--flag", "a P2 bundle flag", cfg)
+
+
+def apply_switch_overrides(specs, cfg=None) -> dict:
+    """--switch: the P3 model switches of RUN_SWITCHES."""
+    return _apply_overrides(specs, RUN_SWITCHES, "--switch", "a P3 switch this run may override", cfg)
 
 
 def main(argv=None, conn=None) -> int:
     args = build_parser().parse_args(argv)
     flag_state = apply_flag_overrides(args.flag)
+    switch_state = apply_switch_overrides(args.switch)
     legs = resolve_macro_legs(args)                 # FND-0479: checked before any connection
     assert_release_coupling()   # FND-0243 D4: checked AFTER --flag overrides, before any connection
     rule_grid = tuple(x.strip() for x in args.manager_rule_grid.split(",") if x.strip())
@@ -323,6 +351,7 @@ def main(argv=None, conn=None) -> int:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_path = _setup_logging(stamp)
     logger.info("P2 bundle flags in effect: %s", flag_state)
+    logger.info("P3 model switches in effect: %s%s", switch_state, f" (overridden for this run: {args.switch})" if args.switch else "")
     out_dir = Path(args.out_dir) if args.out_dir else DEFAULT_OUT_ROOT / stamp
     grid_bps = tuple(float(x) for x in args.grid_bps.split(",") if x.strip())
     hyst_bands = tuple(float(x) for x in args.hysteresis_grid.split(",") if x.strip())
@@ -367,7 +396,8 @@ def main(argv=None, conn=None) -> int:
         return EXIT_NOTHING_TO_EVALUATE
     grid = bt.pit_cost_sensitivity(bps=grid_bps, entry_sides=args.entry_sides)
     hysteresis = bt.pit_hysteresis_experiment(bands=hyst_bands) if hyst_bands else None
-    manager_rules = bt.pit_manager_rule_experiment(rule_grid) if rule_grid else None
+    manager_detail: dict = {}
+    manager_rules = bt.pit_manager_rule_experiment(rule_grid, detail=manager_detail) if rule_grid else None
     crisis_variants = bt.pit_crisis_variants() if args.macro_variant != "none" else None
     summary = bt.summary(table)
     elapsed = time.perf_counter() - t0
@@ -378,11 +408,13 @@ def main(argv=None, conn=None) -> int:
         "cache_keys": dict(getattr(bt.last_pit_run, "cache_keys", None) or {}),     # FND-0479: which cached risk / macro panels this run used
         "n_isins_requested": None if isins is None else len(isins), "n_funds_with_nav": int(n_universe),
         "manager_rule": args.manager_rule or DEFAULT_CONSTRAINTS.manager_rule, "manager_rule_grid": list(rule_grid),      # FND-0490
+        "p3_switches": {"effective": switch_state, "overridden": list(args.switch)},                                       # FND-0438
         "args": vars(args), "p2_bundle_flags": flag_state, "cache_code_version": CODE_VERSION,
         "regime_publication_lags_months": REGIME_PUBLICATION_LAG_MONTHS,
         "dates": [str(table.index.min().date()), str(table.index.max().date()), int(len(table))],
         "python": sys.version.split()[0], "pandas": pd.__version__, "log": str(log_path),
-        "not_modelled": [NOT_MODELLED_NOTICE] + ([WRONG_DOC_NOTICE] if P3_WRONG_DOC_EXCLUSION_ENABLED else []),
+        "not_modelled": [NOT_MODELLED_NOTICE] + ([WRONG_DOC_NOTICE] if P3_WRONG_DOC_EXCLUSION_ENABLED else [])
+                        + ([TODAY_TERMS_NOTICE.format(", ".join(n for n, on in switch_state.items() if on))] if any(switch_state.values()) else []),
         "wrong_doc_exclusion": {"enabled": bool(P3_WRONG_DOC_EXCLUSION_ENABLED)},
         "attribute_overlay": (None if overlay_meta is None else {**overlay_meta, **getattr(bt, "last_attribute_overlay", {})}),   # FND-0402 S5      # FND-0323 D1: the rule this run applied
         # FND-0254: the build-time eligibility settings this run applied (the live rule when the switch is ON), auditable from the artifact
@@ -392,7 +424,7 @@ def main(argv=None, conn=None) -> int:
                                                 if FUND_DATA_ELIGIBILITY_ENABLED else None)},
     }
     written = write_artifacts(out_dir, table, grid, bt, summary, manifest, save_scores=not args.no_scores,
-                              hysteresis=hysteresis, crisis_variants=crisis_variants, manager_rules=manager_rules)
+                              hysteresis=hysteresis, crisis_variants=crisis_variants, manager_rules=manager_rules, manager_detail=manager_detail)
     if manager_rules is not None:
         logger.info("manager rule sensitivity (FND-0490, net at %.0f bp per side; the owner chooses):\n%s", args.bps_main,
                     manager_rules.round(4).to_string(index=False))

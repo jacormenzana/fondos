@@ -210,6 +210,31 @@ def test_the_sensitivity_table_has_one_row_per_rule_and_measures_the_concentrati
     assert tab.loc["none", "mean_top_house_weight"] >= tab.loc["count:2", "mean_top_house_weight"]
 
 
+def test_the_sensitivity_detail_holds_the_series_currency_and_stated_fees_of_every_rule(monkeypatch):
+    from proyecto3.src.pit_run import PitInputs
+    scores, attrs, hist, at, twins, nav = _pit()
+    monkeypatch.setattr(pb, "pool_benchmark", lambda *a, **k: pd.Series(0.0, index=at))
+    fees = pd.DataFrame({"Entry_Fee_Pct": 0.02, "Exit_Fee_Pct": 0.0}, index=attrs.index)
+    fees.iloc[0] = np.nan                                                              # an unknown fee takes the median and is counted
+    plain = PitInputs(nav=nav, attrs=attrs, ipc=None, rate=None, twins=twins)
+    run, rules = type("R", (), {"scores": scores})(), ("none", "count:2")
+    full = dataclasses.replace(plain, fees=fees, fx_exposed=pd.Series(True, index=attrs.index))
+    detail = {}
+    tab = pb.manager_rule_experiment(run, full, hist, at, rules, windows=(1,), detail=detail).set_index("manager_rule")
+    s, w = detail["series"], detail["weights"]
+    assert list(s["manager_rule"].unique()) == list(rules) and len(s) == len(rules) * len(at) and set(w["manager_rule"]) == set(rules)
+    one, held = s[s["manager_rule"] == "none"].set_index("date"), w[w["manager_rule"] == "none"].groupby("date")["weight"].sum()
+    assert one["fx_weight"].to_numpy() == pytest.approx(held.to_numpy())               # every fund is foreign here, so the exposure is the invested weight
+    assert one["stated_fee_cost_1m"].iloc[0] == pytest.approx(0.02 * held.iloc[0])     # the first month buys everything: entry fee x invested weight
+    assert one["net_stated_fees_1m"].to_numpy() == pytest.approx((one["gross_1m"] - one["stated_fee_cost_1m"]).to_numpy())
+    assert tab.loc["none", "mean_fx_weight"] == pytest.approx(one["fx_weight"].mean()) and tab.loc["none", "annual_stated_fee_drag"] > 0
+    bare = pb.manager_rule_experiment(run, plain, hist, at, rules, windows=(1,)).set_index("manager_rule")
+    assert bare[["mean_fx_weight", "annual_stated_fee_drag", "ann_return_stated_fees"]].isna().all().all()      # not measured, never 0
+    same = ["ann_return", "sharpe", "max_drawdown", "mean_turnover", "mean_houses"]
+    no_fees = pb.manager_rule_experiment(run, dataclasses.replace(full, fees=None), hist, at, rules, windows=(1,)).set_index("manager_rule")
+    pd.testing.assert_frame_equal(no_fees[same], tab[same])                            # the extra outputs change no existing figure (the currency cap does: same fx here)
+
+
 def test_house_concentration_groups_legal_names():
     W = pd.DataFrame({"A": [0.1, np.nan], "B": [0.2, np.nan], "C": [0.3, np.nan]}, index=pd.date_range("2024-01-31", periods=2, freq="ME"))
     c = pb.house_concentration(W, pd.Series({"A": DWS_A, "B": DWS_B, "C": None}))

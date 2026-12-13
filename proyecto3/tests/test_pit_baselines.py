@@ -194,3 +194,7 @@ def test_input_snapshot_round_trip(tmp_path):
     pd.testing.assert_frame_equal(hist2, hist, check_freq=False)
     assert inputs.fx_exposed.to_dict() == {"AAA": True, "BBB": False}
     assert target2.tolist() == [0.06, 0.061] and inputs.rate["rate"].tolist() == [0.01]
+    assert inputs.fees is None                                                         # a run saved before the fee frame existed still loads
+    fees = pd.DataFrame({"Entry_Fee_Pct": [0.02, np.nan], "Exit_Fee_Pct": [0.0, 0.01]}, index=attrs.index)
+    save_inputs_snapshot(tmp_path, PitInputs(nav=nav, attrs=attrs, ipc=None, rate=rate, fees=fees), hist)
+    pd.testing.assert_frame_equal(load_inputs_snapshot(tmp_path)[0].fees, fees)

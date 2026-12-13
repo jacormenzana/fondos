@@ -22,7 +22,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from proyecto3.src.pit_inputs import (
-    ATTRIBUTE_FRAME_COLUMNS, iter_daily_chunks, load_attributes, load_ipc, load_nav_panel, load_rate_deposit,
+    ATTRIBUTE_FRAME_COLUMNS, iter_daily_chunks, load_attributes, load_fees, load_ipc, load_nav_panel, load_rate_deposit,
 )
 import pytest  # noqa: E402
 
@@ -113,6 +113,16 @@ def test_attributes_include_retired_funds_and_use_the_scorer_column_names(pg_ses
     assert attrs.loc["A1", "Ongoing_Charge"] == 0.012 and attrs.loc["A1", "srri_kiid"] == 4
     assert attrs.loc["A1", "Management_Company"] == "MgrA"
     assert list(load_attributes(conn, ["C1"]).index) == ["C1"]
+
+
+def test_fees_are_ratios_by_isin_and_an_unknown_fee_stays_unknown(pg_session_conn, pg_conn_module_schema):
+    conn = pg_session_conn
+    _schema(conn, pg_conn_module_schema)
+    conn.execute("ALTER TABLE fund_master ADD COLUMN entry_fee_pct numeric, ADD COLUMN exit_fee_pct numeric")
+    conn.execute("UPDATE fund_master SET entry_fee_pct = 0.05, exit_fee_pct = 0 WHERE isin = 'A1'")
+    fees = load_fees(conn)
+    assert list(fees.columns) == ["Entry_Fee_Pct", "Exit_Fee_Pct"] and fees.index.name == "isin" and len(fees) == 3       # retired funds included
+    assert fees.loc["A1"].tolist() == [0.05, 0.0] and fees.loc["B1"].isna().all() and (fees.dtypes == float).all()
 
 
 def test_ipc_is_month_end_dated_and_geography_filtered(pg_session_conn, pg_conn_module_schema):

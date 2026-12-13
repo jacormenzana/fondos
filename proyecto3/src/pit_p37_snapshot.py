@@ -22,9 +22,10 @@ from pathlib import Path
 
 import pandas as pd
 
+from proyecto3.src.pit_inputs import FEE_COLUMNS
+
 IPC_FILE, FEES_FILE, GEO_FILE = "ipc.parquet", "fees.parquet", "geography.parquet"
 MANIFEST = "manifest.json"
-FEE_COLUMNS = ["Entry_Fee_Pct", "Exit_Fee_Pct"]
 
 
 class SnapshotMismatch(RuntimeError):
@@ -98,11 +99,9 @@ def load_snapshot(folder) -> "tuple[pd.DataFrame, pd.DataFrame, pd.Series]":
 
 def read_live_inputs(conn) -> "tuple[pd.DataFrame, pd.DataFrame, pd.Series]":
     """The three inputs as the live database holds them now, read-only (the same loaders the P3-5A runner used): the IPC index, the stated entry / exit fees of every fund, the geography."""
-    from proyecto3.src.pit_inputs import load_ipc
+    from proyecto3.src.pit_inputs import load_fees, load_ipc
     from proyecto3.src.pit_p35a_prep import load_d6_attributes
     ipc = load_ipc(conn)
-    rows = conn.execute("SELECT ISIN, Entry_Fee_Pct, Exit_Fee_Pct FROM fund_master").fetchall()      # a literal: the EXPLAIN sweep must resolve it
-    df = pd.DataFrame([tuple(r) for r in rows], columns=["isin", *FEE_COLUMNS]).set_index("isin")
-    fees = df.apply(pd.to_numeric, errors="coerce")
+    fees = load_fees(conn)
     geo = load_d6_attributes(conn)["Geography"]
     return ipc, fees, geo

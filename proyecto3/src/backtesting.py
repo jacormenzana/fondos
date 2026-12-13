@@ -525,7 +525,7 @@ class Backtester:
         from proyecto3.src.portfolio_engine import DEFAULT_CONSTRAINTS
         from proyecto3.src.pit_cache import ParquetCache
         from proyecto3.src.pit_inputs import (
-            iter_daily_chunks, load_attributes, load_fx_exposed, load_ipc, load_nav_panel, load_rate_deposit,
+            iter_daily_chunks, load_attributes, load_fees, load_fx_exposed, load_ipc, load_nav_panel, load_rate_deposit,
         )
         from proyecto3.src.pit_run import PitInputs, compute_pit_scores
 
@@ -570,6 +570,7 @@ class Backtester:
             macro=macro, fund_geo=fund_geo,
             fx_exposed=load_fx_exposed(self.conn, list(attrs.index)),    # same construction constraint as the live builder
             twins=self._twins(base_constraints.manager_rule, list(nav.columns)),
+            fees=load_fees(self.conn),      # in no score cache key while the fee-aware class choice and L4 are off (pit_run.fee_aware_key_parts)
         )
         cache = ParquetCache(cache_dir if cache_dir is not None else _ROOT / "proyecto3" / "cache" / "pit",
                              enabled=use_cache)
@@ -606,8 +607,9 @@ class Backtester:
             entry_sides=c.get("entry_sides", 1) if entry_sides is None else entry_sides,
             max_stale_days=c["max_stale_days"], target_annual=c.get("target"), constraints=c.get("constraints", DEFAULT_CONSTRAINTS))
 
-    def pit_manager_rule_experiment(self, rules, tx_cost_bps: float | None = None, entry_sides: int | None = None) -> pd.DataFrame:
-        """FND-0490: one row per manager rule on the scores of the LAST run_pit() (pit_backtest.manager_rule_experiment). Read-only."""
+    def pit_manager_rule_experiment(self, rules, tx_cost_bps: float | None = None, entry_sides: int | None = None,
+                                    detail: "dict | None" = None) -> pd.DataFrame:
+        """FND-0490: one row per manager rule on the scores of the LAST run_pit() (pit_backtest.manager_rule_experiment, which also defines `detail`). Read-only."""
         import dataclasses
 
         from proyecto3.src.pit_backtest import manager_rule_experiment
@@ -621,7 +623,7 @@ class Backtester:
             self.last_pit_run, inputs, c["hist"], c["at"], rules,
             tx_cost_bps=c.get("tx_cost_bps", 25.0) if tx_cost_bps is None else tx_cost_bps,
             entry_sides=c.get("entry_sides", 1) if entry_sides is None else entry_sides,
-            max_stale_days=c["max_stale_days"], target_annual=c.get("target"))
+            max_stale_days=c["max_stale_days"], target_annual=c.get("target"), detail=detail)
 
     def pit_crisis_variants(self, **kw) -> pd.DataFrame:
         """FND-0224 fase B: evalua variantes de signo/escala de los multiplicadores de crisis sobre la ULTIMA ejecucion

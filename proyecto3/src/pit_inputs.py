@@ -117,6 +117,17 @@ def apply_attribute_overlay(attrs: pd.DataFrame, overlay: "dict | None") -> "tup
     return out, {"applied": applied, "unknown_isins": unknown, "unchanged": unchanged}
 
 
+FEE_COLUMNS = ["Entry_Fee_Pct", "Exit_Fee_Pct"]
+
+
+def load_fees(conn: "psycopg.Connection") -> pd.DataFrame:
+    """The stated one-off fees of every fund (index isin, FEE_COLUMNS as ratios, NaN = unknown): the frame the fee-aware class choice and L4 read and the
+    stated-fee costing prices trades with. Today's values at every date (documented look-ahead). Kept OUT of `load_attributes` (see `PitInputs.fees`)."""
+    rows = conn.execute("SELECT ISIN, Entry_Fee_Pct, Exit_Fee_Pct FROM fund_master").fetchall()      # a literal: the EXPLAIN sweep must resolve it
+    df = pd.DataFrame([tuple(r) for r in rows], columns=["isin", *FEE_COLUMNS]).set_index("isin")
+    return df.apply(pd.to_numeric, errors="coerce")
+
+
 def load_fx_exposed(conn: "psycopg.Connection", isins) -> "pd.Series | None":
     """Boolean Series (index isin): does the fund count against the non-EUR budget (today's class currency / hedging, like every static
     attribute of the PIT universe -- documented look-ahead). None when the construction constraint is switched off.
@@ -186,6 +197,8 @@ def save_inputs_snapshot(run_dir, inputs, regime_hist: pd.DataFrame, target: "pd
               "regime_hist": regime_hist}
     if getattr(inputs, "fx_exposed", None) is not None:
         frames["fx_exposed"] = inputs.fx_exposed.rename("fx_exposed").to_frame()
+    if getattr(inputs, "fees", None) is not None:
+        frames["fees"] = inputs.fees
     if target is not None:
         frames["target"] = target.rename("target").to_frame()
     written = []
@@ -209,8 +222,9 @@ def load_inputs_snapshot(run_dir) -> "tuple[object, pd.DataFrame, pd.Series | No
     d = Path(run_dir) / SNAPSHOT_DIR
     rate = pd.read_parquet(d / "rate.parquet")
     fx = pd.read_parquet(d / "fx_exposed.parquet")["fx_exposed"].astype(bool) if (d / "fx_exposed.parquet").exists() else None
+    fees = pd.read_parquet(d / "fees.parquet") if (d / "fees.parquet").exists() else None
     inputs = PitInputs(nav=pd.read_parquet(d / "nav.parquet"), attrs=pd.read_parquet(d / "attrs.parquet"), ipc=None,
-                       rate=rate if len(rate) else None, fx_exposed=fx)
+                       rate=rate if len(rate) else None, fx_exposed=fx, fees=fees)
     target = pd.read_parquet(d / "target.parquet")["target"] if (d / "target.parquet").exists() else None
     return inputs, pd.read_parquet(d / "regime_hist.parquet").sort_index(), target
 

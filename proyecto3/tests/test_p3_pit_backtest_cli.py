@@ -313,3 +313,47 @@ def test_apply_attribute_overlay_replaces_only_named_cells_and_counts():
     assert apply_attribute_overlay(attrs, None) == (attrs, {"applied": 0, "unknown_isins": 0, "unchanged": 0})
     with pytest.raises(ValueError, match="not attribute-frame columns"):
         apply_attribute_overlay(attrs, {"A": {"Credit_Qualty": "High Yield"}})
+
+
+# ---------------- --switch overrides (FND-0438: the January comparison, per run, never in the configuration) ----------------
+
+def test_the_model_switches_ship_off_and_a_run_without_overrides_says_so(env):
+    from shared import config
+    out = env / "out"
+    assert cli.main(["--isins", "A", "--out-dir", str(out)], conn=_Conn()) == 0
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["p3_switches"] == {"effective": {n: bool(getattr(config, n)) for n in cli.RUN_SWITCHES}, "overridden": []}
+
+
+def test_a_switch_override_is_in_effect_during_the_run_and_recorded(env, monkeypatch):
+    from shared import config
+    for name in cli.RUN_SWITCHES:
+        monkeypatch.setattr(config, name, False)                                     # also restores the process state after the run
+    seen = {}
+    monkeypatch.setattr(_StubBacktester, "run_pit", lambda self, **kw: seen.update({n: getattr(config, n) for n in cli.RUN_SWITCHES}) or self._table)
+    out = env / "out"
+    assert cli.main(["--isins", "A", "--out-dir", str(out), "--switch", "P3_CLASS_ACCESS_ENABLED=1", "--switch", "P3_EXIT_TERMS_ENABLED=true"], conn=_Conn()) == 0
+    expected = {"P3_CLASS_ACCESS_ENABLED": True, "P3_FEE_AWARE_CLASS_ENABLED": False, "P3_EXIT_TERMS_ENABLED": True}
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert seen == expected == manifest["p3_switches"]["effective"]
+    assert manifest["p3_switches"]["overridden"] == ["P3_CLASS_ACCESS_ENABLED=1", "P3_EXIT_TERMS_ENABLED=true"]
+    assert any("TODAY's distributor terms" in n and "P3_CLASS_ACCESS_ENABLED, P3_EXIT_TERMS_ENABLED" in n for n in manifest["not_modelled"])
+
+
+@pytest.mark.parametrize("spec", ["P3_L4_FEE_PENALTY_ENABLED=1", "PORTFOLIO_HYSTERESIS_ENABLED=1", "P3_CLASS_ACCESS_ENABLED=2", "P3_CLASS_ACCESS_ENABLED"])
+def test_a_switch_override_rejects_other_switches_and_bad_values(spec):
+    with pytest.raises(SystemExit):
+        cli.apply_switch_overrides([spec])
+
+
+def test_the_rule_grid_writes_its_series_and_weights(env, monkeypatch):
+    def _grid(self, rules, detail=None):
+        detail["series"] = pd.DataFrame({"manager_rule": list(rules), "net_1m": 0.01})
+        detail["weights"] = pd.DataFrame({"manager_rule": list(rules), "isin": "A", "weight": 1.0})
+        return pd.DataFrame({"manager_rule": list(rules), "sharpe": 0.5})
+    monkeypatch.setattr(_StubBacktester, "pit_manager_rule_experiment", _grid, raising=False)
+    out = env / "out"
+    assert cli.main(["--isins", "A", "--out-dir", str(out), "--manager-rule-grid", "none,count:2"], conn=_Conn()) == 0
+    assert list(pd.read_parquet(out / "manager_rule_series.parquet")["manager_rule"]) == ["none", "count:2"]
+    assert list(pd.read_parquet(out / "manager_rule_weights.parquet")["weight"]) == [1.0, 1.0]
+    assert {"manager_rule_series.parquet", "manager_rule_weights.parquet"} <= set(json.loads((out / "manifest.json").read_text(encoding="utf-8"))["artifacts"])
