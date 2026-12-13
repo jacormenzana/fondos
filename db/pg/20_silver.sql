@@ -121,6 +121,17 @@ ALTER TABLE silver.fund_master
         CHECK (kid_min_ccy IS NULL OR kid_min_ccy = 'Not_Stated' OR kid_min_ccy ~ '^[A-Z]{3}$');
 -- END fund_master_kid_access_terms
 
+-- FND-0495: the exit terms a KID states (proyecto1/core/kid_exit_terms.py), one unit written together; intervals and notice in business days.
+-- BEGIN fund_master_kid_exit_terms
+ALTER TABLE silver.fund_master
+    ADD COLUMN IF NOT EXISTS kid_exit_basis text
+        CHECK (kid_exit_basis IS NULL OR kid_exit_basis IN ('ELTIF','No_Redemption','Stated','Not_Stated')),
+    ADD COLUMN IF NOT EXISTS kid_dealing_interval_bd integer
+        CHECK (kid_dealing_interval_bd IS NULL OR kid_dealing_interval_bd >= 1),
+    ADD COLUMN IF NOT EXISTS kid_redemption_notice_bd integer
+        CHECK (kid_redemption_notice_bd IS NULL OR kid_redemption_notice_bd >= 0);
+-- END fund_master_kid_exit_terms
+
 -- -----------------------------------------------------------------------------
 -- silver.fund_families — 3,193 rows
 -- -----------------------------------------------------------------------------

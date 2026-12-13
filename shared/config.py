@@ -714,6 +714,13 @@ P3_CLASS_ACCESS_ENABLED: bool = False
 # The KID investor restriction (Institutional / Professional Only) is recorded and reported, never filtered on (owner ruling 2026-12-01: LU2471066774 states a clean-class
 # condition and still reads Institutional Only). True would make a restricted class inaccessible in the same predicate; it acts only with P3_CLASS_ACCESS_ENABLED.
 CLASS_ACCESS_RESTRICTION_FILTER_ENABLED: bool = False
+# Exit terms (FND-0495, owner directive 2026-12-13; shared/exit_terms.py: one predicate for the live scorer and the PIT inputs). ON = a fund whose KID says it is an ELTIF or cannot be
+# redeemed, or whose longest dealing interval + redemption notice reaches P3_EXIT_WINDOW_MAX_BD business days, is ineligible in every sub-portfolio (exclusion_reason `exit_terms: ...`).
+# A KID that states no dealing frequency, or that is older than P3_EXIT_KID_MAX_AGE_YEARS (owner approval 2026-12-13), keeps its fund eligible with an explicit warning. short_liquidity_flag plays no part in it. Ships OFF (shadow): turned on only by the owner's order
+# before the January 2027 build, once the P0 gate passes QA; otherwise it stays OFF until 2027-07-01 (never inside the R6 window). OFF = no extra query, no extra column.
+P3_EXIT_TERMS_ENABLED: bool = False
+P3_EXIT_WINDOW_MAX_BD: int = 10
+P3_EXIT_KID_MAX_AGE_YEARS: int = 3
 # Unattended cost recompute (owner directive 2026-11-04, Directive D-0): scripts/launch/p1_cost_recompute.py --if-changed OLD NEW, the call the owner's deploy watcher makes for
 # every origin/master move, runs run_block --recompute-costs, the costs audit (--persist) and certifies the OPEN cost incidents by itself when OLD..NEW touched the cost
 # extraction code and NEW was not processed yet. It is a 12-minute WRITE job on the live store, so it ships OFF: the owner flips it once after reading one dry run

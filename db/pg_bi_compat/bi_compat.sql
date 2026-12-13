@@ -76,7 +76,10 @@ SELECT
        "kid_min_initial" AS "KID_Min_Initial",
        "kid_min_ccy" AS "KID_Min_Ccy",
        "credit_quality_source" AS "Credit_Quality_Source",
-       "asset_currency_source" AS "Asset_Currency_Source"
+       "asset_currency_source" AS "Asset_Currency_Source",
+       "kid_exit_basis" AS "KID_Exit_Basis",
+       "kid_dealing_interval_bd" AS "KID_Dealing_Interval_BD",
+       "kid_redemption_notice_bd" AS "KID_Redemption_Notice_BD"
 FROM   silver.fund_master;
 GRANT SELECT ON bi_compat.fund_master TO superset_ro;
 

@@ -83,6 +83,12 @@ def load_attributes(conn: "psycopg.Connection", isins: "list | None" = None) -> 
         from shared.class_access import access_reasons
         acc = access_reasons(conn, date.today(), _config.CLASS_ACCESS_MIN_CAP, _config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)
         df["class_access_reason"] = pd.Series([acc.get(i) for i in df.index], index=df.index, dtype=object)
+    if _config.P3_EXIT_TERMS_ENABLED:
+        # FND-0495: the same predicate as the live scorer; part of the score cache key, only with the switch ON. Today's KID terms at every date (no history).
+        from datetime import date
+        from shared.exit_terms import load_exit_terms, oldest_kid_date, reasons_and_warnings
+        reasons, _ = reasons_and_warnings(load_exit_terms(conn), _config.P3_EXIT_WINDOW_MAX_BD, oldest_kid_date(date.today(), _config.P3_EXIT_KID_MAX_AGE_YEARS))
+        df["exit_terms_reason"] = pd.Series([reasons.get(i) for i in df.index], index=df.index, dtype=object)
     return df
 
 

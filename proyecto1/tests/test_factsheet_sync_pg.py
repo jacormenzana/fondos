@@ -199,6 +199,49 @@ def test_kid_columns_migration_is_idempotent(env):
     assert mig.missing_columns(c) == []
 
 
+def _fm_exit(conn, isin):
+    return tuple(conn.execute("SELECT kid_exit_basis, kid_dealing_interval_bd, kid_redemption_notice_bd FROM silver.fund_master WHERE isin = %s", (isin,)).fetchone())
+
+
+def test_sync_writes_the_kid_exit_terms_as_one_unit(env):
+    """FND-0495: the current text replaces the three columns whole; no text and WRONG_DOC change nothing."""
+    c = env["conn"]
+    _kid(c, PICTET, "Puede comprar y vender acciones cada viernes. Las órdenes de reembolso deben recibirse seis (6) días hábiles antes del día de negociación.")
+    _kid(c, TIKEHAU, "Documento sin condiciones de salida.")
+    _kid(c, OTHER, "Este producto es un ELTIF.", status="WRONG_DOC")
+    c.commit()
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    assert _fm_exit(c, PICTET) == ("Stated", 5, 6)
+    assert _fm_exit(c, TIKEHAU) == ("Not_Stated", None, None)
+    assert _fm_exit(c, OTHER) == (None, None, None)
+    c.execute("UPDATE bronze.fund_kiid_metadata SET raw_kiid_text = 'Puede comprar y vender acciones cualquier día hábil.' WHERE isin = %s", (PICTET,))
+    c.execute("UPDATE bronze.fund_kiid_metadata SET raw_kiid_text = NULL WHERE isin = %s", (TIKEHAU,))
+    c.commit()
+    assert fs.run(_args(sync=True), c) == fs.RC_OK
+    assert _fm_exit(c, PICTET) == ("Stated", 1, None)                             # the old notice does not outlive the document that stated it
+    assert _fm_exit(c, TIKEHAU) == ("Not_Stated", None, None)
+    from shared import exit_terms as et
+    c.execute("UPDATE bronze.fund_kiid_metadata SET kiid_published_date = '2014-02-12' WHERE isin = %s", (PICTET,))
+    terms = et.load_exit_terms(c)
+    assert terms[PICTET]["kid_dealing_interval_bd"] == 1 and terms[PICTET][et.KID_DATE].year == 2014 and terms[TIKEHAU][et.KID_DATE] is None
+
+
+def test_exit_terms_migration_is_idempotent_and_the_sync_waits_for_it(env):
+    import importlib.util
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("migrate_fund_master_kid_exit_terms", root / "scripts" / "mig" / "fondos" / "migrate_fund_master_kid_exit_terms.py")
+    mig = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig)
+    c = env["conn"]
+    c.execute("ALTER TABLE silver.fund_master DROP COLUMN kid_exit_basis, DROP COLUMN kid_dealing_interval_bd, DROP COLUMN kid_redemption_notice_bd")
+    c.commit()
+    assert fs.sync_exit_terms(c) == {"kid_exit_terms": "skipped_no_columns"}
+    ddl = mig.statement(mig.DDL_FILE.read_text(encoding="utf-8"))
+    mig.migrate(c, ddl)
+    mig.migrate(c, ddl)
+    assert mig.missing_columns(c) == []
+
+
 def test_retire_orphans_archives_untargeted_copies(env):
     env["dir"].mkdir(parents=True)
     (env["dir"] / "LU9999999999.pdf").write_bytes(b"%PDF old")

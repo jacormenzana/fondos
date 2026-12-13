@@ -9,10 +9,14 @@ changes the selection, never blocks a promotion, and an input it cannot read is 
     FND-0455);
   - houses above the per-manager cap under the house key (shared/manager_groups.py): the builder caps on the raw manager string (FND-0490);
   - manager strings of the scenario in the drift list (unmapped names that share a first word with another name of the universe);
+  - exit terms (FND-0495): selected funds the exit-terms rule would exclude, and those whose KID does not state them or is too old; shown with the rule ON or OFF;
   - US share: index funds (stored Strategy Indexado / Pasivo, FND-0494: it undercounts) and US equity (Fund_Nature + Geography).
 The pure functions take plain rows; `collect` reads the database.
 """
 
+from datetime import date
+
+from shared import exit_terms as _exit
 from shared import manager_groups as _mg
 from proyecto3.src import duplicate_holdings as _dup
 
@@ -55,6 +59,8 @@ def warning_lines(w: dict) -> list:
         lines.append(f"Casa gestora por encima del {w['cap']}: {name} x{len(isins)} ({', '.join(isins)})")
     for name in w["unmapped"]:
         lines.append(f"Gestora sin casa declarada (shared/manager_groups.py): {name}")
+    for isin, text in sorted(w.get("exit_terms", {}).items()):
+        lines.append(f"Condiciones de salida{'' if w.get('exit_rule_on') else ' (regla P3_EXIT_TERMS_ENABLED OFF, informativo)'}: {isin} {text}")
     us = w["us"]
     lines.append(f"Peso Norteamerica (Geography North America): indexados {us['us_index']:.1%} (atributo Strategy; puede infra-contar, FND-0494), "
                  f"renta variable {us['us_equity']:.1%}")
@@ -78,6 +84,11 @@ def collect(conn, scenario_id: str) -> dict:
         returns = _dup.load_returns(conn, isins, cfg.DUPLICATE_FUND_WINDOW_MONTHS) if len(isins) > 1 else {}
         universe = [r[0] for r in conn.execute(
             "SELECT DISTINCT management_company FROM fund_master WHERE in_current_universe = 1").fetchall()]
+        exit_terms = {}
+        if _exit.columns_present(conn):                          # absent until the owner applies the migration: no line rather than a false silence
+            reasons, warnings = _exit.reasons_and_warnings(_exit.load_exit_terms(conn), cfg.P3_EXIT_WINDOW_MAX_BD,
+                                                           _exit.oldest_kid_date(date.today(), cfg.P3_EXIT_KID_MAX_AGE_YEARS))
+            exit_terms = {i: t for i in isins if (t := reasons.get(i) or warnings.get(i))}
     except Exception as exc:                                     # noqa: BLE001 -- a warning block never stops the report
         try:
             conn.rollback()                                      # leave the connection usable for the rest of the report
@@ -94,5 +105,6 @@ def collect(conn, scenario_id: str) -> dict:
         "cap": f"tope de {MAX_FUNDS_PER_MGR} fondos" if rule.legacy else rule.describe(),
         "unmapped": sorted({r[5] for r in rows if r[5] in drift}),
         "us": us_shares([(r[1], r[2], r[3], r[4]) for r in rows]),
+        "exit_terms": exit_terms, "exit_rule_on": cfg.P3_EXIT_TERMS_ENABLED,
         "error": None,
     }

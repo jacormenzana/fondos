@@ -211,6 +211,8 @@ def pit_scores(
             frame["doc_status_reason"] = attrs.loc[isins, "doc_status_reason"]
         if "class_access_reason" in attrs.columns:              # FND-0475 S4: likewise, only with P3_CLASS_ACCESS_ENABLED ON at load time
             frame["class_access_reason"] = attrs.loc[isins, "class_access_reason"]
+        if "exit_terms_reason" in attrs.columns:                # FND-0495: likewise, only with P3_EXIT_TERMS_ENABLED ON at load time
+            frame["exit_terms_reason"] = attrs.loc[isins, "exit_terms_reason"]
         for name, s in snaps.items():
             frame[name] = s.iloc[i].reindex(isins)
         if momentum is not None and t in momentum.index:

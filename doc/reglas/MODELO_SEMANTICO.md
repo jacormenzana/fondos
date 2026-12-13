@@ -651,6 +651,7 @@ Para atributos donde *"diverso/multi-valor intencionalmente"* es semánticamente
 | `Geography` | `Global` | El fondo cubre explícitamente múltiples geografías |
 | `Investment_Focus` | `Broad` | El fondo cubre universo broad (no sector ni temático) |
 | `investor_restriction`, `kid_min_ccy` | `Not_Stated` | El texto del KID se leyó y no declara restricción de inversor / mínimo de suscripción (FND-0475 S3). `NULL` = nunca evaluado (sin texto) |
+| `kid_exit_basis` | `Not_Stated` | El texto del KID se leyó y no declara frecuencia de negociación ni preaviso de reembolso (FND-0495). `NULL` = nunca evaluado (sin texto) |
 
 **Condiciones de acceso a la clase (FND-0475, `silver.fund_distributor_terms`):** el mínimo de suscripción del distribuidor **no tiene centinela**: `min_initial`
 `NULL` significa «desconocido» (guion, blanco o conflicto entre cabecera y fila propia), nunca 0; solo un cero impreso es 0. Hay **una fila por documento**

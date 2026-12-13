@@ -337,6 +337,9 @@ SELECTION_EXEMPT: dict = {
     "style_profile": "no DB factsheet counterpart; read only by the PIT study pit_p35a_prep",
     "strategy": "read only by the report warning block (report_warnings, WARN only: it never selects, ranks or blocks); its undercount of "
                 "index trackers is FND-0494",
+    "kid_exit_basis": "an exit term the KID states (kid_exit_terms.py, FND-0495); the DB factsheet publishes no dealing frequency, notice or lock-up",
+    "kid_dealing_interval_bd": "an exit term the KID states (FND-0495); no DB factsheet counterpart",
+    "kid_redemption_notice_bd": "an exit term the KID states (FND-0495); no DB factsheet counterpart",
 }
 
 EXCEPTIONS: tuple = (

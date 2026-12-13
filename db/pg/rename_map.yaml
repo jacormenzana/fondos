@@ -256,6 +256,9 @@ columns:
     KID_Min_Ccy: kid_min_ccy
     Credit_Quality_Source: credit_quality_source
     Asset_Currency_Source: asset_currency_source
+    KID_Exit_Basis: kid_exit_basis
+    KID_Dealing_Interval_BD: kid_dealing_interval_bd
+    KID_Redemption_Notice_BD: kid_redemption_notice_bd
 
   fund_metric_alerts:
     isin: isin

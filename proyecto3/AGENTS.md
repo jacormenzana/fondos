@@ -162,6 +162,11 @@ one reason text for both paths (`shared/doc_eligibility.py`); live it is a `doc_
 `check_hard_filters`; the PIT backtest gets the same column from `pit_inputs.load_attributes` (it is part of the score cache key because scores depend on it) and applies today's
 status at every date (`KIID_Status` has no history; the run manifest says so). Validate with `scripts/audit/p3/wrong_doc_switch_diff.py` (read-only, 40-ISIN sample, live and PIT).
 
+**Exit terms (FND-0495, `P3_EXIT_TERMS_ENABLED`, **OFF**: shadow until the owner's order before the January 2027 build, else 2027-07-01):** a fund whose KID says ELTIF or no
+redemption, or whose longest dealing interval + redemption notice is at least `P3_EXIT_WINDOW_MAX_BD` (10) business days, is ineligible in every sub-portfolio. One predicate,
+`shared/exit_terms.py`, for the live scorer and the PIT inputs; silence, and a KID older than `P3_EXIT_KID_MAX_AGE_YEARS` (3), never exclude: they give a warning (report cover and promotion print, rule ON or OFF). `short_liquidity_flag`
+measures how often a price is published, not whether the fund can be left: it plays no part here.
+
 **Class access at DB (FND-0475, `P3_CLASS_ACCESS_ENABLED`, **OFF** until the owner's order after the R6 verdict and a full PIT ON-vs-OFF re-baseline):** a share class the owner
 cannot buy at Deutsche Bank (DB's printed minimum above `CLASS_ACCESS_MIN_CAP`, 10,000 nominal; the KID minimum as tie-break; the sibling rule on the sub-fund key) would be ineligible
 (`exclusion_reason` `class_access: ...`, score 0), read second by `check_hard_filters`, right after WRONG_DOC. One predicate for both paths (`shared/class_access.access_reasons`):

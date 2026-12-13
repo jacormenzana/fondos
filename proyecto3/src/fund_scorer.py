@@ -456,6 +456,14 @@ def load_fund_metrics_for_scoring(
         from shared.class_access import access_reasons
         acc = access_reasons(conn, date.today(), _shared_config.CLASS_ACCESS_MIN_CAP, _shared_config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)
         out["class_access_reason"] = pd.Series([acc.get(i) for i in out.index], index=out.index, dtype=object)
+    if _shared_config.P3_EXIT_TERMS_ENABLED:                     # FND-0495 (ships OFF): the KID's dealing interval + redemption notice; OFF = no extra query, no extra column
+        from shared.exit_terms import load_exit_terms, oldest_kid_date, reasons_and_warnings
+        reasons, warnings = reasons_and_warnings(load_exit_terms(conn), _shared_config.P3_EXIT_WINDOW_MAX_BD,
+                                                 oldest_kid_date(date.today(), _shared_config.P3_EXIT_KID_MAX_AGE_YEARS))
+        out["exit_terms_reason"] = pd.Series([reasons.get(i) for i in out.index], index=out.index, dtype=object)
+        out["exit_terms_warning"] = pd.Series([warnings.get(i) for i in out.index], index=out.index, dtype=object)
+        print(f"  [Scorer] exit terms: {out['exit_terms_reason'].notna().sum()} funds excluded, "
+              f"{out['exit_terms_warning'].notna().sum()} kept with a warning (terms not stated, or a KID too old)")
     return out
 
 
@@ -855,6 +863,10 @@ def check_hard_filters(
         access = row.get("class_access_reason")
         if isinstance(access, str) and access:
             return access
+    if _shared_config.P3_EXIT_TERMS_ENABLED:                      # FND-0495: the KID's exit terms (shared/exit_terms.py), every sub-portfolio; an absent column or None never excludes
+        exit_terms = row.get("exit_terms_reason")
+        if isinstance(exit_terms, str) and exit_terms:
+            return exit_terms
     if _shared_config.P3_DATA_HOLD_ENABLED:                       # a fund under human review (shared/data_hold.py, FND-0403); an absent column (PIT frames) or None does not exclude
         hold = row.get("data_hold_reason")
         if isinstance(hold, str) and hold:

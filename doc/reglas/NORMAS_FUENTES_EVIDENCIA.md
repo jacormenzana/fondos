@@ -266,6 +266,9 @@ decisión del propietario (§6).
 | `benchmark_type` | sin contrapartida en la ficha DB; solo lo lee el estudio PIT `pit_p35a_prep` |
 | `style_profile` | sin contrapartida en la ficha DB; solo lo lee el estudio PIT `pit_p35a_prep` |
 | `strategy` | solo lo lee el bloque de avisos del informe (`report_warnings`, solo aviso: nunca selecciona, ordena ni bloquea); su infra-recuento de indexados es FND-0494 |
+| `kid_exit_basis` | condición de salida que declara el KID (`kid_exit_terms.py`, FND-0495); la ficha DB no publica frecuencia de negociación, preaviso ni bloqueo con que compararla |
+| `kid_dealing_interval_bd` | condición de salida que declara el KID (`kid_exit_terms.py`, FND-0495); la ficha DB no publica frecuencia de negociación, preaviso ni bloqueo con que compararla |
+| `kid_redemption_notice_bd` | condición de salida que declara el KID (`kid_exit_terms.py`, FND-0495); la ficha DB no publica frecuencia de negociación, preaviso ni bloqueo con que compararla |
 
 **Excepciones registradas** (columnas comparadas por el test: atributo y estado):
 

@@ -210,6 +210,17 @@ Las escribe `proyecto1/harvest/p1_factsheet_sync.py` con `proyecto1/core/kid_acc
 | kid_min_initial | DOUBLE | Mínimo de primera suscripción que declara el KID (≥ 0); NULL salvo que `kid_min_ccy` sea una unidad real |
 | kid_min_ccy | TEXT | ISO-4217 \| `SHR` (número de participaciones) \| `Not_Stated` \| NULL |
 
+### Condiciones de salida que declara el KID (3 columnas, FND-0495)
+
+Las escribe `proyecto1/harvest/p1_factsheet_sync.py` (`sync_exit_terms`) con `proyecto1/core/kid_exit_terms.py`, como una unidad: el texto vigente sustituye a las tres.
+Migración: `scripts/mig/fondos/migrate_fund_master_kid_exit_terms.py`. Las lee `shared/exit_terms.py` tras `P3_EXIT_TERMS_ENABLED` (OFF). `bd` = días hábiles.
+
+| Columna | Tipo | Valores |
+|---------|------|---------|
+| kid_exit_basis | TEXT | `ELTIF` \| `No_Redemption` (sin reembolso, o solo tras un bloqueo) \| `Stated` (se leyó frecuencia o preaviso) \| `Not_Stated` \| NULL (nunca evaluado) |
+| kid_dealing_interval_bd | INTEGER | Mayor intervalo entre fechas de negociación: 1 diario, 5 semanal, 10 cada dos semanas, 21 mensual; NULL = el KID no lo declara |
+| kid_redemption_notice_bd | INTEGER | Mayor preaviso de reembolso; NULL = el KID no lo declara. La liquidación (T+n) no cuenta |
+
 ### Índices en fund_master
 
 ```sql

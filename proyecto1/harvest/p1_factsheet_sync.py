@@ -401,6 +401,34 @@ def sync_kid_terms(conn) -> dict:
     return {"kid_evaluated": len(rows), "kid_changed": len(changes)}
 
 
+def sync_exit_terms(conn) -> dict:
+    """FND-0495: evaluate the stored KID text of every active ISIN (WRONG_DOC excluded) and write the three exit-terms columns where they differ. They are
+    one unit read from one text, so the current text replaces them whole; no text (None) changes nothing. Its own transaction; skipped (logged) until the
+    owner applies scripts/mig/fondos/migrate_fund_master_kid_exit_terms.py."""
+    from proyecto1.core.kid_exit_terms import kid_exit_terms
+    from shared.exit_terms import COLUMNS, columns_present
+    if not columns_present(conn):
+        conn.rollback()
+        log.warning("[NORM-014] KID exit-terms columns absent: the owner applies scripts/mig/fondos/migrate_fund_master_kid_exit_terms.py --apply; skipped")
+        return {"kid_exit_terms": "skipped_no_columns"}
+    rows = conn.execute(
+        "SELECT fm.isin, km.raw_kiid_text, fm.kid_exit_basis, fm.kid_dealing_interval_bd, fm.kid_redemption_notice_bd"
+        " FROM silver.fund_master fm JOIN bronze.fund_kiid_metadata km ON km.isin = fm.isin AND km.kiid_class = 1"
+        " WHERE fm.in_current_universe = 1 AND COALESCE(km.kiid_status, '') <> 'WRONG_DOC'").fetchall()
+    changes = []
+    for isin, text, *old in rows:
+        new = kid_exit_terms(text)
+        if new["kid_exit_basis"] is not None and [new[c] for c in COLUMNS] != old:
+            changes.append({"isin": isin, **new})
+    if changes:
+        with conn.cursor() as cur:
+            cur.executemany("UPDATE silver.fund_master SET kid_exit_basis = %(kid_exit_basis)s, kid_dealing_interval_bd = %(kid_dealing_interval_bd)s,"
+                            " kid_redemption_notice_bd = %(kid_redemption_notice_bd)s WHERE isin = %(isin)s", changes)
+    conn.commit()
+    log.info("KID exit terms: evaluated=%d changed=%d", len(rows), len(changes))
+    return {"exit_terms_evaluated": len(rows), "exit_terms_changed": len(changes)}
+
+
 def disk_index(folder: Path) -> dict:
     if not folder.exists():
         return {}
@@ -646,6 +674,7 @@ def _judge_and_write(conn, parsed: dict, write_meta: dict, stored: dict, report:
 def _sync(args, conn, cfg, folder, targets, stored, plan, report) -> int:
     """The sync while the document store is absent (graceful degradation): download, parse the disk copies, canary, upsert."""
     report.update(sync_kid_terms(conn))
+    report.update(sync_exit_terms(conn))
     todo = plan["download"][: args.limit] if args.limit is not None else plan["download"]
     done, failed = download([(i, targets[i][1]) for i in todo], folder) if todo else ([], [])
     report["downloaded"], report["download_failed"] = len(done), failed
@@ -671,6 +700,7 @@ def _sync_store(args, conn, cfg, folder, targets, stored, sources, text_idx, pla
         log.info("--reparse-stored: %d stored texts parsed in %.1f s", len(docs), report["reparse_stored_s"])
         return rc
     report.update(sync_kid_terms(conn))
+    report.update(sync_exit_terms(conn))
     if args.reparse_local or backfill:
         rc = _store_local(conn, cap, folder, targets, stored, sources, plan["reparse"], report, now)
         if rc != RC_OK or not args.sync:

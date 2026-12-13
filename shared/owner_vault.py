@@ -45,6 +45,7 @@ OWNER_TOOLS = {
     "migrate_fund_master_geography_source.py": (_OWNER,),    # FND-0441: one additive column
     "migrate_fund_distributor_terms.py": (_OWNER,),          # FND-0475: one new table (silver.fund_distributor_terms) and its grants
     "migrate_fund_master_kid_access_terms.py": (_OWNER,),    # FND-0475 S3: three additive fund_master columns (KID access terms)
+    "migrate_fund_master_kid_exit_terms.py": (_OWNER,),      # FND-0495: three additive fund_master columns (KID exit terms)
     "migrate_factsheet_document_store.py": (_OWNER,),        # FND-0475 S1b: bronze.fund_factsheet_text + control.factsheet_sources, one transaction
     "migrate_factsheet_fields.py": (_OWNER,),                # FND-0476: the three silver.fund_factsheet_* tables, one transaction
     "migrate_fund_master_credit_quality_source.py": (_OWNER,),  # FND-0402 S4: one additive column (fund_master.Credit_Quality_Source) with its pair CHECK
