@@ -204,7 +204,7 @@ def _ap_exists(ap: str):
 
 def _print_class_access(conn, weights) -> None:
     """FND-0475 S4, read-only (never a gate): which classes of the scenario the owner cannot buy at Deutsche Bank, with an accessible class of the
-    same sub-fund when there is one. The P3 filter itself is P3_CLASS_ACCESS_ENABLED (OFF until the owner's order after the R6 verdict)."""
+    same sub-fund when there is one. The P3 filter itself is P3_CLASS_ACCESS_ENABLED."""
     from datetime import date
     from shared import class_access, config
     try:

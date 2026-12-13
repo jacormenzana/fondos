@@ -25,6 +25,8 @@ from proyecto3.src.pit_macro import (MACRO_METRICS, VARIANTS, expanding_macro_me
                                      variant_signature, visible_macro)
 from proyecto3.tests.test_pit_candidates import AT, DATES, N, _inputs, _universe
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 LAGS = {"ipc_index": 2, "cli": 2, "m3_yoy": 2}
 IDX = pd.date_range("2005-01-31", periods=200, freq=pd.offsets.MonthEnd())
 

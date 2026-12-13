@@ -29,6 +29,8 @@ from proyecto3.src.pit_metrics import expanding_risk_metrics
 from proyecto3.src.pit_peer_metrics import alpha_persistence, capture_ratios, momentum_rank
 from proyecto3.src.pit_short_horizon import short_gate_metrics
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 N = 130
 DATES = pd.date_range("2008-01-31", periods=N, freq=pd.offsets.MonthEnd())
 AT = pd.DatetimeIndex([DATES[i] for i in (20, 40, 60, 80, 100, 125)])

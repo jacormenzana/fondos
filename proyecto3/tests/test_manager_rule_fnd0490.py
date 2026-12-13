@@ -41,7 +41,7 @@ def _cons(rule, **kw):
 
 
 # ------------------------------------------------------------------ the rule
-def test_the_switch_ships_legacy_and_the_engine_default_follows_it():
+def test_the_switch_is_a_valid_rule_and_the_engine_default_follows_it():
     assert mr.parse(cfg.P3_MANAGER_RULE) and DEFAULT_CONSTRAINTS.manager_rule == cfg.P3_MANAGER_RULE
 
 

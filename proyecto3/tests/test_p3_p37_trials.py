@@ -19,6 +19,8 @@ sys.path.insert(0, str(_ROOT / "scripts" / "audit" / "p3"))
 import p3_p37_trials as R  # noqa: E402
 from proyecto3.src import pit_p37_snapshot as SNAP  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 
 # ================================================================ the arms ============================================================================================
 def test_the_eight_arms_are_the_breakdown_the_owner_signed():

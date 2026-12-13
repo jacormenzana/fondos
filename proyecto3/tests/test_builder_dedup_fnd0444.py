@@ -21,6 +21,8 @@ from proyecto3.src import duplicate_holdings as dh  # noqa: E402
 from proyecto3.src import portfolio_builder as pb  # noqa: E402
 from proyecto3.src.portfolio_engine import PortfolioConstraints, select_candidates, select_within_exposure  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 MONTHS = [f"{y}-{m:02d}" for y in (2024, 2025, 2026) for m in range(1, 13)]
 HIGH = [0.012, -0.034, 0.021, 0.008, -0.015, 0.027, 0.004, -0.022, 0.031, 0.011, -0.009, 0.018] * 3          # about 7 % a year
 LOW = [0.0021, 0.0023, 0.0022, 0.0024, 0.0020, 0.0022, 0.0023, 0.0021, 0.0022, 0.0024, 0.0023, 0.0022] * 3   # money market: about 0.04 % a year
@@ -76,7 +78,7 @@ def _cands(*isins, exposed=()):
     return df
 
 
-CONS = PortfolioConstraints(max_funds_per_sub=3, max_same_nature=10, max_funds_per_mgr=10)
+CONS = PortfolioConstraints(manager_rule="legacy", max_funds_per_sub=3, max_same_nature=10, max_funds_per_mgr=10)
 
 
 def test_the_twin_of_a_chosen_fund_is_skipped_and_the_next_candidate_enters():
@@ -99,7 +101,7 @@ def test_no_twins_is_exactly_the_selection_as_before():
 
 
 def test_a_fund_dropped_for_exposure_does_not_take_its_twin_with_it():
-    cons = PortfolioConstraints(max_funds_per_sub=2, max_same_nature=10, max_funds_per_mgr=10, max_exposed_weight=0.0, weight_method="equal",
+    cons = PortfolioConstraints(manager_rule="legacy", max_funds_per_sub=2, max_same_nature=10, max_funds_per_mgr=10, max_exposed_weight=0.0, weight_method="equal",
                                 max_weight_per_fund=0.5)
     twins = {"A": frozenset({"B"}), "B": frozenset({"A"})}
     got = select_within_exposure(_cands("A", "B", "C", exposed=("A",)), cons, twins=twins)

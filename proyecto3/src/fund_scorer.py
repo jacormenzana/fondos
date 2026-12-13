@@ -452,11 +452,11 @@ def load_fund_metrics_for_scoring(
         from shared.data_hold import hold_reasons
         holds = hold_reasons(_shared_config.P3_DATA_HOLDS, date.today())
         out["data_hold_reason"] = pd.Series([holds.get(i) for i in out.index], index=out.index, dtype=object)
-    if _shared_config.P3_CLASS_ACCESS_ENABLED:                   # FND-0475 S4 (ships OFF): a class the owner cannot buy at DB; OFF = no extra query, no extra column
+    if _shared_config.P3_CLASS_ACCESS_ENABLED:                   # FND-0475 S4: a class the owner cannot buy at DB; OFF = no extra query, no extra column
         from shared.class_access import access_reasons
         acc = access_reasons(conn, date.today(), _shared_config.CLASS_ACCESS_MIN_CAP, _shared_config.CLASS_ACCESS_RESTRICTION_FILTER_ENABLED)
         out["class_access_reason"] = pd.Series([acc.get(i) for i in out.index], index=out.index, dtype=object)
-    if _shared_config.P3_EXIT_TERMS_ENABLED:                     # FND-0495 (ships OFF): the KID's dealing interval + redemption notice; OFF = no extra query, no extra column
+    if _shared_config.P3_EXIT_TERMS_ENABLED:                     # FND-0495: the KID's dealing interval + redemption notice; OFF = no extra query, no extra column
         from shared.exit_terms import load_exit_terms, oldest_kid_date, reasons_and_warnings
         reasons, warnings = reasons_and_warnings(load_exit_terms(conn), _shared_config.P3_EXIT_WINDOW_MAX_BD,
                                                  oldest_kid_date(date.today(), _shared_config.P3_EXIT_KID_MAX_AGE_YEARS))
@@ -956,7 +956,7 @@ def check_hard_filters(
 # Deduplicación por familia
 # ============================================================
 
-# FND-0436 / Package L Track 1: fee-aware choice among the classes of one family (switch P3_FEE_AWARE_CLASS_ENABLED, ships OFF; the rule and its rationale: shared/config.py).
+# FND-0436 / Package L Track 1: fee-aware choice among the classes of one family (switch P3_FEE_AWARE_CLASS_ENABLED; the rule and its rationale: shared/config.py).
 # These private columns carry a class's recurring charge and one-off fees from `score_funds_from_df` into the deduplication; it removes them right after, so no result ever shows them.
 FEE_AWARE_COLUMNS = ("_fee_ongoing", "_fee_entry", "_fee_exit")
 
@@ -1012,7 +1012,7 @@ def deduplicate_by_family(df: pd.DataFrame, verbose: bool = True, fee_aware: "bo
 
     Aplica DESPUÉS de compute_base_scores y ANTES de _persist_scores.
 
-    FND-0436 (Package L Track 1): `fee_aware` (None = the switch P3_FEE_AWARE_CLASS_ENABLED, ships OFF) lets `_fee_aware_pick` choose a class with lower one-off fees among near-equal ones
+    FND-0436 (Package L Track 1): `fee_aware` (None = the switch P3_FEE_AWARE_CLASS_ENABLED) lets `_fee_aware_pick` choose a class with lower one-off fees among near-equal ones
     (`tolerance` None = P3_FEE_AWARE_CLASS_SCORE_TOLERANCE). With it OFF the representatives are exactly the best-score ones; the would-be switches are still counted (shadow) in
     `result.attrs["fee_aware_shadow"] = {"enabled", "families", "would_switch"}` (families = those with more than one class) and printed when `verbose`.
     """

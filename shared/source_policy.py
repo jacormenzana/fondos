@@ -172,7 +172,7 @@ POLICIES: tuple = (
     SourcePolicy(
         attribute="Credit_Quality", semantics="EFFECTIVE", primary=("kiid_text", "fund_name"), secondary_sources=("factsheet_db",),
         allowed_states=(DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD), source_column="credit_quality_source",
-        m1_status="enforced:FACTSHEET_M1_CQ_ENABLED", m2_status="dormant:CREDIT_QUALITY_FACTSHEET_ENABLED",
+        m1_status="enforced:FACTSHEET_M1_CQ_ENABLED", m2_status="enforced:CREDIT_QUALITY_FACTSHEET_ENABLED",
         divergence_code="CQ_SRC_DIVERGENCE", divergence_level=DIVERGENCE_LEVEL, materiality="exact", derived_attributes=(),
         conflict_rule="name / KIID evidence persists; the factsheet moves an evidenced value only through EXC-CQ-PRUDENTIAL; M1: an evidenced pair vs the "
                       "edition's own reading (tier without memory), ordinal steps",
@@ -347,7 +347,7 @@ EXCEPTIONS: tuple = (
         id="EXC-CQ-PRUDENTIAL", attribute="Credit_Quality",
         rule="the factsheet tier raises a name-derived 'Investment Grade' or 'Mixed' to 'High Yield' (HY_rated >= T_hy, with hysteresis); a name / KIID High Yield is never lowered",
         owner_decision="owner 2026-12-05, FND-0402 (Credit_Quality = effective exposure, prudential: it feeds the Defensiva High Yield hard filter)",
-        status="dormant:CREDIT_QUALITY_FACTSHEET_ENABLED",
+        status="enforced:CREDIT_QUALITY_FACTSHEET_ENABLED",
         code_sources=(f"{_CU}::resolve_credit_quality_factsheet",), feeders=(f"{_PL}::_credit_factsheet_context",),
         loaders=(f"{_PL}::_credit_factsheet_context",), controls=("config:CREDIT_QUALITY_FACTSHEET_ENABLED",)),
     SourceException(

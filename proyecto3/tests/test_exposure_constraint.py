@@ -25,9 +25,12 @@ from proyecto3.src.portfolio_engine import (  # noqa: E402
     select_candidates,
     select_within_exposure,
 )
+import pytest
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
 
 BUDGET = 0.30
-CONS = PortfolioConstraints(max_funds_per_sub=10, max_weight_per_fund=0.20, min_weight_per_fund=0.03,
+CONS = PortfolioConstraints(manager_rule="legacy", max_funds_per_sub=10, max_weight_per_fund=0.20, min_weight_per_fund=0.03,
                             max_same_nature=5, max_funds_per_mgr=2, hysteresis_band=0.0, max_exposed_weight=BUDGET)
 
 
@@ -49,7 +52,7 @@ def _exposed_weight(selected, constraints=CONS):
 
 def test_without_a_limit_or_the_column_it_is_exactly_select_candidates():
     c = _cands(8, 8)
-    plain = PortfolioConstraints(hysteresis_band=0.0)                      # max_exposed_weight=None
+    plain = PortfolioConstraints(manager_rule="legacy", hysteresis_band=0.0)                      # max_exposed_weight=None
     a = select_within_exposure(c, plain)
     b = select_candidates(c, plain)
     assert a["isin"].tolist() == b["isin"].tolist()

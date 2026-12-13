@@ -28,6 +28,8 @@ from proyecto3.src.pit_peer_metrics import alpha_persistence, capture_ratios, mo
 from proyecto3.src.pit_run import PitInputs, compute_pit_scores
 from shared import config as cfg
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 N = 100
 MONTHS = pd.date_range("2005-01-31", periods=N, freq=pd.offsets.MonthEnd())
 NATURES = ("Renta Variable", "Mixtos", "Renta Fija Flexible")

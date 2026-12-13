@@ -33,6 +33,8 @@ from proyecto3.src.pit_cache import ParquetCache
 from proyecto3.src.pit_candidates import DEFAULT_MAX_STALE_DAYS
 from proyecto3.src.pit_run import PitInputs, compute_pit_scores
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 N = 130
 MONTHS = pd.date_range("2008-01-31", periods=N, freq=pd.offsets.MonthEnd())
 
@@ -780,12 +782,12 @@ def test_incumbents_keep_the_held_fund_against_a_marginally_better_challenger():
     at = pd.DatetimeIndex([MONTHS[50], MONTHS[51]])
     hist = _hist(MONTHS[50], weights=(1.0, 0.0, 0.0))
     plain, _ = build_weights(scores, attrs, hist, at)
-    sticky, _ = build_weights(scores, attrs, hist, at, PortfolioConstraints(hysteresis_band=0.05), use_incumbents=True)
+    sticky, _ = build_weights(scores, attrs, hist, at, PortfolioConstraints(manager_rule="legacy", hysteresis_band=0.05), use_incumbents=True)
     held = lambda W, t: set(W.loc[t].dropna().index)
     assert "F9" in held(plain, MONTHS[50]) and "F10" not in held(plain, MONTHS[50])          # month 1: top 10 = F0..F9
     assert "F10" in held(plain, MONTHS[51]) and "F9" not in held(plain, MONTHS[51])          # no memory: challenger wins
     assert "F9" in held(sticky, MONTHS[51]) and "F10" not in held(sticky, MONTHS[51])        # +5% bonus keeps the incumbent
-    narrow, _ = build_weights(scores, attrs, hist, at, PortfolioConstraints(hysteresis_band=0.001), use_incumbents=True)
+    narrow, _ = build_weights(scores, attrs, hist, at, PortfolioConstraints(manager_rule="legacy", hysteresis_band=0.001), use_incumbents=True)
     assert "F10" in held(narrow, MONTHS[51])                                                # a band smaller than the gap does not
 
 
@@ -796,13 +798,13 @@ def test_band_without_incumbents_changes_nothing_and_an_empty_month_resets_the_h
     hist = _hist(MONTHS[50], weights=(1.0, 0.0, 0.0))
     at = pd.DatetimeIndex([MONTHS[50], MONTHS[51]])
     base, _ = build_weights(scores, attrs, hist, at)
-    ignored, _ = build_weights(scores, attrs, hist, at, PortfolioConstraints(hysteresis_band=0.05))      # use_incumbents False
+    ignored, _ = build_weights(scores, attrs, hist, at, PortfolioConstraints(manager_rule="legacy", hysteresis_band=0.05))      # use_incumbents False
     pd.testing.assert_frame_equal(base, ignored)
     gap = pd.DatetimeIndex([MONTHS[50], MONTHS[51], MONTHS[52]])
     scores_gap = scores.copy()
     month3 = scores[scores["as_of"] == MONTHS[51]].assign(as_of=MONTHS[52])
     scores_gap = pd.concat([scores[scores["as_of"] == MONTHS[50]], month3])                 # month 51 missing -> empty portfolio
-    W, cash = build_weights(scores_gap, attrs, hist, gap, PortfolioConstraints(hysteresis_band=0.05), use_incumbents=True)
+    W, cash = build_weights(scores_gap, attrs, hist, gap, PortfolioConstraints(manager_rule="legacy", hysteresis_band=0.05), use_incumbents=True)
     assert W.loc[MONTHS[51]].dropna().empty and np.isnan(cash[MONTHS[51]])
     assert "F10" in set(W.loc[MONTHS[52]].dropna().index)                                    # holdings were reset by the empty month
 

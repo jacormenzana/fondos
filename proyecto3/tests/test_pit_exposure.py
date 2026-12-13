@@ -20,6 +20,8 @@ from proyecto3.src.pit_backtest import build_weights, candidates_by_sub  # noqa:
 from proyecto3.src.pit_inputs import load_fx_exposed  # noqa: E402
 from proyecto3.src.pit_run import PitInputs  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 T = pd.Timestamp("2020-06-30")
 SUB_W = 0.2                                              # Defensiva regime weight used below
 BUDGET = 0.30

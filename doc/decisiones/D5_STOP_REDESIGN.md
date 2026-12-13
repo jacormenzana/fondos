@@ -52,3 +52,39 @@ A return above 4.0 % passes; the band's upper edge is the mandate's reference, n
   - chained max drawdown −10.2 % (C2 passes);
   - Shock_Energetico hit vs realised IPC+M3 13 %, mean excess −6.9 pp (informative only under this D5).
 - **At the stated fees:** the baseline nets 0.08 %/yr with −26.4 % drawdown (FND-0438). C2 would fail at those fees: this is why D1 matters.
+
+## 6. January 2027 baseline and alignment of the R6 window (2026-12-13, written before any R6 figure exists)
+Sources: owner rulings of 2026-12-12 (FND-0438 logs 3789 and 3791) and the owner's order of 2026-12-13. **The criteria, their values and the matrix (sections 3 and 4) do not change.**
+
+**What this section replaces**
+- **R6 window:** January to June 2027, one homogeneous block. The review is held after June 2027, not about 2027-05 (section 1).
+- **December 2026** (`b20261212145027`) is labelled `PRE_A_PRIME` and is **excluded** from the assessment (section 2 named it as the first row).
+- **No change to PRODUCTION before 2027-06-30.**
+- **C4** can be read during R6: the class access rule is ON from the January build (section 3 expected it only after R6).
+
+**The model R6 judges** (`shared/config.py`, ON since 2026-12-13): `P3_CLASS_ACCESS_ENABLED`, `P3_FEE_AWARE_CLASS_ENABLED`, `P3_EXIT_TERMS_ENABLED`, `CREDIT_QUALITY_FACTSHEET_ENABLED` and
+`P3_MANAGER_RULE = "weight:0.15"` (no house above 15 % of the portfolio; no sub-fund held twice). Hysteresis, the fee penalty and the other levers stay OFF. None of these settings changes before the R6 reading.
+
+**Official January baseline** (point-in-time run `jan2027_baseline`, code `6799a79`, clean tree, 2005-01 to 2026-11, 262 monthly returns, 25 bp per side).
+**PROVISIONAL, sin custodia DB (pendiente D1), before the C6 haircut (FND-0499).**
+
+| Measure | Baseline | Model until December 2026 |
+|---|---|---|
+| Net return, annualised | 3.57 % | 3.75 % |
+| Volatility | 4.73 % | |
+| Sharpe | 0.590 | 0.660 |
+| Maximum drawdown | -11.1 % | -10.0 % |
+| Monthly turnover (cost 0.91 % a year) | 30.4 % | 29.0 % |
+| Non-EUR exposure, mean (maximum 30 %) | 15.0 % | 15.4 % |
+| Weight in classes that cannot be bought at DB | 0 % | 30 % (44 % on 2026-11-30) |
+| Months with one sub-fund held twice | 0 % | 86 % |
+| Houses held; largest house, mean / maximum | 22.7; 12.9 % / 15 % | |
+
+How to read it:
+- **The baseline is lower than the old model, and that was accepted knowingly.** The old figures come partly from classes the owner cannot buy and from sub-funds held twice. The run raised the pre-registered warning (Sharpe more than 0.05 lower).
+- **The manager rule was not chosen for its return:** none of the nine rules tested differs measurably from two funds per house. They differ in how much one house can weigh.
+- **At the fees stated in the KID** the baseline returns -0.10 % a year with a -23.9 % drawdown. Those fees are maxima: DB's factsheet prints an entry fee of 0 for 99.9 % of the 2,814 classes it covers. It is the worst case, not the owner's cost; C2 is read on the fees of D1.
+- **The equal-weighted pool without costs** returns 3.87 % with Sharpe 0.714 and a -11.0 % drawdown. It is a reference only: C1 is read against the costed matched pool, inside the R6 window.
+- **Limits:** class access, exit terms and credit quality are today's values applied to every past date; the credit tier is simulated on 282 funds, because `fund_master` takes it only with the P1 pass of 2026-12-25.
+
+Evidence: FND-0438 logs 3844 (plan written before the runs) and 3849 (results); files in `out/reports/pit_backtest/jan2027_baseline/` (not in git).

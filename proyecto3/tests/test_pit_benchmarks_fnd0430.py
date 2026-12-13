@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from proyecto3.src import pit_benchmarks as B  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 NATURES = ["Renta Variable", "Mixtos", "Monetario", "Renta Fija Flexible"]
 SUBS = ["Defensiva", "Equilibrada", "Dinamica"]
 

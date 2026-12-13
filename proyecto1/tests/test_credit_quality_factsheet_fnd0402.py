@@ -38,8 +38,8 @@ def run(value, source, nature, edition, stored=(None, None), today=TODAY):
     return cu.resolve_credit_quality_factsheet(value, source, nature=nature, edition=edition, stored_value=stored[0], stored_source=stored[1], today=today, params=P)
 
 
-def test_config_carries_the_owner_values_and_ships_off():
-    assert cfg.CREDIT_QUALITY_FACTSHEET_ENABLED is False
+def test_config_carries_the_owner_values_and_ships_on():
+    assert cfg.CREDIT_QUALITY_FACTSHEET_ENABLED is True          # the owner's order of 2026-12-13
     assert P == {"t_hy": {RFC: 0.40, RFF: 0.50}, "band": 0.10, "t_ig": 0.15, "ig_min_rated_share": 0.80, "ig_window_months": 6,
                  "usable_min_rated_share": 0.50, "retained_stale_months": 12}
 

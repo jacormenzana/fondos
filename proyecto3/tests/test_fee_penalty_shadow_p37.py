@@ -22,6 +22,8 @@ from proyecto3.src import hysteresis_shadow as hs  # noqa: E402
 from proyecto3.src import portfolio_builder as pb  # noqa: E402
 from proyecto3.src import ranking_levers as RL  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 SRC = ROOT / "proyecto3" / "src" / "fee_penalty_shadow.py"
 SCRIPT = ROOT / "scripts" / "launch" / "p3_build_portfolio.py"
 CANDIDATE_COLUMNS = ["block", "isin", "score_total", "fund_name", "fund_nature", "management_company", "fund_family_id"]

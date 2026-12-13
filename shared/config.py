@@ -310,7 +310,8 @@ P3_SHADOW_COMPARISON_DISPLAY_ENABLED: bool = False
 # with the lowest Entry_Fee_Pct + Exit_Fee_Pct replaces the best one only if: both are eligible, its score_final is at least the best's minus the tolerance below, its Ongoing_Charge is not above the
 # best's, and its one-off fees are strictly lower. An unknown fee (NULL / NaN / negative) in either class keeps the best one. Same portfolio, so no predictive claim and no R9 lock. Ships OFF (R2): with it
 # OFF the output is exactly what it was and only a counter is printed (`[Scorer] fee-aware class shadow`). The 0.02 tolerance is the reviewer's value (provenance table of PREREG_P3_5A_DRAFT).
-P3_FEE_AWARE_CLASS_ENABLED: bool = False
+# ON since 2026-12-13 by the owner's order for the January 2027 build (R6 January-June 2027; baseline in doc/decisiones/D5_STOP_REDESIGN.md section 6). Rollback = False.
+P3_FEE_AWARE_CLASS_ENABLED: bool = True
 P3_FEE_AWARE_CLASS_SCORE_TOLERANCE: float = 0.02
 # FND-0441 (Step 2, 2026-11-25): P1 reads the MANDATE SENTENCE of the KIID objective section when the KIID geography extractor and the fund name report nothing
 # (classify_utils.detect_geography_from_mandate). ON since 2026-11-26 by owner order, after the sealed holdout (56 of 56 written values right, doc/audit/GEO_GROUND_TRUTH_FND-0441.md). Rollback = False
@@ -626,8 +627,9 @@ P3_CREDIT_WATCH_HY_RATED_MIN: float = 0.50
 # AND HY_upper < CQ_T_IG AND rated share >= CQ_IG_MIN_RATED_SHARE AND data_as_of within CQ_IG_WINDOW_MONTHS; T_ig <= HY_rated < T_hy -> Mixed. A usable edition is valid and has a rated share of
 # at least CQ_USABLE_MIN_RATED_SHARE; with none, a stored factsheet value is retained with DQ WARN CQ_FACTSHEET_RETAINED (CQ_FACTSHEET_RETAINED_STALE past CQ_RETAINED_STALE_MONTHS).
 # Values fixed by the owner on 2026-12-05 from the S2 tables (FND-0402 log 3515): T_hy RF Corto 0.40, RF Flexible 0.50, band 0.10, T_ig 0.15, rated share 0.80, window 6 months.
-# Ships OFF: production waits for FND-0438 (plan v3.2 S6: migration, flip, P1 pass by the owner). OFF = the S1 chain, unchanged (nothing read, nothing written). Rollback = False.
-CREDIT_QUALITY_FACTSHEET_ENABLED: bool = False
+# Shipped OFF; ON since 2026-12-13 by the owner's order for the January 2027 build (R6 January-June 2027; baseline in doc/decisiones/D5_STOP_REDESIGN.md section 6).
+# fund_master changes only with the next P1 pass (the 2026-12-25 cycle). OFF = the S1 chain (nothing read, nothing written). Rollback = False.
+CREDIT_QUALITY_FACTSHEET_ENABLED: bool = True
 CQ_T_HY_BY_NATURE: dict = {"Renta Fija Corto Plazo": 0.40, "Renta Fija Flexible": 0.50}
 CQ_HY_EXIT_BAND: float = 0.10
 CQ_T_IG: float = 0.15
@@ -708,17 +710,18 @@ FACTSHEET_REFRESH_DAYS: int = 30
 CLASS_ACCESS_MIN_CAP: float = 10_000.0
 # The P3 access filter (FND-0475 S4; shared/class_access.access_reasons: one predicate for the live scorer and the PIT inputs). ON = a class whose DB minimum is above
 # CLASS_ACCESS_MIN_CAP, or whose minimum is unknown while the same sub-fund (the class-table name stem of a coded row) has an accessible class, is ineligible (exclusion_reason
-# `class_access: ...`, score 0). Ships OFF (owner ruling 2026-12-01): switch-on is an owner order after the R6 verdict and a full PIT ON-vs-OFF re-baseline
-# (scripts/audit/p3/class_access_switch_diff.py shows what it changes). OFF = no extra query, no extra column; the report and promotion views are read-only either way.
-P3_CLASS_ACCESS_ENABLED: bool = False
+# `class_access: ...`, score 0). Shipped OFF (owner ruling 2026-12-01); ON since 2026-12-13 by the owner's order for the January 2027 build (R6 January-June 2027; baseline in doc/decisiones/D5_STOP_REDESIGN.md section 6),
+# after the full PIT ON-vs-OFF comparison (FND-0438 log 3849). scripts/audit/p3/class_access_switch_diff.py shows what it changes. Rollback = False: no extra query, no extra column;
+# the report and promotion views are read-only either way.
+P3_CLASS_ACCESS_ENABLED: bool = True
 # The KID investor restriction (Institutional / Professional Only) is recorded and reported, never filtered on (owner ruling 2026-12-01: LU2471066774 states a clean-class
 # condition and still reads Institutional Only). True would make a restricted class inaccessible in the same predicate; it acts only with P3_CLASS_ACCESS_ENABLED.
 CLASS_ACCESS_RESTRICTION_FILTER_ENABLED: bool = False
 # Exit terms (FND-0495, owner directive 2026-12-13; shared/exit_terms.py: one predicate for the live scorer and the PIT inputs). ON = a fund whose KID says it is an ELTIF or cannot be
 # redeemed, or whose longest dealing interval + redemption notice reaches P3_EXIT_WINDOW_MAX_BD business days, is ineligible in every sub-portfolio (exclusion_reason `exit_terms: ...`).
-# A KID that states no dealing frequency, or that is older than P3_EXIT_KID_MAX_AGE_YEARS (owner approval 2026-12-13), keeps its fund eligible with an explicit warning. short_liquidity_flag plays no part in it. Ships OFF (shadow): turned on only by the owner's order
-# before the January 2027 build, once the P0 gate passes QA; otherwise it stays OFF until 2027-07-01 (never inside the R6 window). OFF = no extra query, no extra column.
-P3_EXIT_TERMS_ENABLED: bool = False
+# A KID that states no dealing frequency, or that is older than P3_EXIT_KID_MAX_AGE_YEARS (owner approval 2026-12-13), keeps its fund eligible with an explicit warning. short_liquidity_flag plays no part in it. Shipped OFF;
+# ON since 2026-12-13 by the owner's order for the January 2027 build (R6 January-June 2027; baseline in doc/decisiones/D5_STOP_REDESIGN.md section 6). Never switched inside the R6 window. Rollback = False: no extra query, no extra column.
+P3_EXIT_TERMS_ENABLED: bool = True
 P3_EXIT_WINDOW_MAX_BD: int = 10
 P3_EXIT_KID_MAX_AGE_YEARS: int = 3
 # Unattended cost recompute (owner directive 2026-11-04, Directive D-0): scripts/launch/p1_cost_recompute.py --if-changed OLD NEW, the call the owner's deploy watcher makes for
@@ -767,8 +770,9 @@ P3_BUILDER_DUPLICATE_FUND_ENABLED: bool = True
 # the two tickets release together. "legacy" = the construction before the batch, bit for bit (raw manager string, 2 funds, the live builder counting each
 # fund twice). "none" | "count:N" | "house_nature:N" | "weight:X" (fraction of the master portfolio) = the house key (shared/manager_groups.py) in the
 # duplicate rule, its promotion gate and the cap, one count per fund, the ISIN tie-break and the duplicate rule in the PIT. Definition:
-# proyecto3/src/manager_rule.py. Ships "legacy": the owner picks the value from the PIT sensitivity before the January 2027 build. Rollback = "legacy".
-P3_MANAGER_RULE: str = "legacy"
+# proyecto3/src/manager_rule.py. Shipped "legacy"; "weight:0.15" since 2026-12-13, the owner's choice from the PIT sensitivity (FND-0438 log 3849) for the
+# January 2027 build: no house above 15 % of the master portfolio. Rollback = "legacy".
+P3_MANAGER_RULE: str = "weight:0.15"
 # FND-0444 (owner rulings 2026-11-27): couples of DIFFERENT sub-funds of one manager, proven by their documents, whose returns the duplicate rule cannot tell apart. Used ONLY by the closing check
 # `db_check family_class_collisions` (duplicate_holdings.family_collisions): the builder's twin skip, GATE:DUPLICATE_FUND and the shadows do NOT read it (selection frozen until the R6 verdict, FND-0455).
 # Every fund of side `a` is distinct from every fund of side `b`. At most 180 days; after `until` the pairs count again. Pre-audit of 2026-11-27; the 5 unresolved pairs are deliberately absent.

@@ -213,7 +213,7 @@ Las escribe `proyecto1/harvest/p1_factsheet_sync.py` con `proyecto1/core/kid_acc
 ### Condiciones de salida que declara el KID (3 columnas, FND-0495)
 
 Las escribe `proyecto1/harvest/p1_factsheet_sync.py` (`sync_exit_terms`) con `proyecto1/core/kid_exit_terms.py`, como una unidad: el texto vigente sustituye a las tres.
-Migración: `scripts/mig/fondos/migrate_fund_master_kid_exit_terms.py`. Las lee `shared/exit_terms.py` tras `P3_EXIT_TERMS_ENABLED` (OFF). `bd` = días hábiles.
+Migración: `scripts/mig/fondos/migrate_fund_master_kid_exit_terms.py`. Las lee `shared/exit_terms.py` tras `P3_EXIT_TERMS_ENABLED` (ON desde 2026-12-13). `bd` = días hábiles.
 
 | Columna | Tipo | Valores |
 |---------|------|---------|

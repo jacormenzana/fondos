@@ -1,4 +1,4 @@
-"""FND-0436 / Package L Track 1 (T1b): the fee-aware class choice of `fund_scorer.deduplicate_by_family` (switch P3_FEE_AWARE_CLASS_ENABLED, ships OFF). Synthetic frames only (R-7).
+"""FND-0436 / Package L Track 1 (T1b): the fee-aware class choice of `fund_scorer.deduplicate_by_family` (switch P3_FEE_AWARE_CLASS_ENABLED, ON since 2026-12-13). Synthetic frames only (R-7).
 The rule (plan rev. 3.1, section 4): within a family and sub-portfolio let B be the class with the best `score_final`; choose instead the class C with the lowest Entry_Fee_Pct + Exit_Fee_Pct
 only if ALL hold: C is eligible and so is B; score_final(C) >= score_final(B) - tolerance (0.02); Ongoing_Charge(C) <= Ongoing_Charge(B); C's one-off fees are strictly lower than B's. An unknown
 (NaN / null / absent) Ongoing_Charge, Entry_Fee_Pct or Exit_Fee_Pct in C OR in B keeps B. Invariants pinned: (1) a higher-TER class is never chosen; (2) with the switch OFF the representatives are
@@ -19,6 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _scoring_fixture import make_scoring_frame  # noqa: E402
 from proyecto3.src import fund_scorer as fs  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 OC, EN, EX = fs.FEE_AWARE_COLUMNS
 
 
@@ -36,8 +38,7 @@ B_ROW = ("B", 0.80, 0.010, 0.05, 0.00)                 # the best score, a 5 % e
 CHEAP = ("C", 0.79, 0.010, 0.00, 0.00)                 # within tolerance, same TER, no one-off fee: the case the rule exists for
 
 
-def test_the_default_rule_is_off_and_the_tolerance_is_the_reviewers_value():
-    assert fs._shared_config.P3_FEE_AWARE_CLASS_ENABLED is False
+def test_the_tolerance_is_the_reviewers_value():                                  # the shipped switch value: test_shipped_model_jan2027.py
     assert fs._shared_config.P3_FEE_AWARE_CLASS_SCORE_TOLERANCE == pytest.approx(0.02)
 
 

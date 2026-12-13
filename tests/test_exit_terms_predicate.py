@@ -74,9 +74,10 @@ def test_the_rule_refuses_to_run_on_columns_never_filled():
         et.load_exit_terms(Conn())
 
 
-def test_it_ships_off_and_the_scorer_applies_it_in_every_sub_portfolio_only_when_on(monkeypatch):
+def test_it_ships_on_and_the_scorer_applies_it_in_every_sub_portfolio_only_when_on(monkeypatch):
     from proyecto3.src import fund_scorer as fs
-    assert fs._shared_config.P3_EXIT_TERMS_ENABLED is False and fs._shared_config.P3_EXIT_WINDOW_MAX_BD == 10      # shadow until the owner's order
+    assert fs._shared_config.P3_EXIT_TERMS_ENABLED is True and fs._shared_config.P3_EXIT_WINDOW_MAX_BD == 10       # the owner's order of 2026-12-13
+    monkeypatch.setattr(fs._shared_config, "P3_EXIT_TERMS_ENABLED", False)
     row = pd.Series({"exit_terms_reason": "exit_terms: ELTIF vehicle", "max_dd": -0.01, "return_ann_real": 0.05, "srri_nav": 2})
     for sub in SUBS:
         assert fs.check_hard_filters(row, sub) is None

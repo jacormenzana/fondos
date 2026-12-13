@@ -5,17 +5,28 @@ One page, rewritten in place (never amended). Source of scope: owner ruling FND-
 **Exit metric.** The January 2027 DRAFT is built on the corrected model (A + A' ON), after its baseline was pre-registered (PIT ON vs OFF) on FND-0438 and in
 `doc/decisiones/D5_STOP_REDESIGN.md`. Time box: 3 sessions. Hard dates: 2026-12-25 (scheduled P1+P2), about 2027-01-02 (scheduled DRAFT).
 
-## 1. State
+## 1. State (2026-12-13)
+**Decided by the owner on 2026-12-13:** manager rule `weight:0.15`; `P3_CLASS_ACCESS_ENABLED`, `P3_FEE_AWARE_CLASS_ENABLED`, `CREDIT_QUALITY_FACTSHEET_ENABLED` and `P3_EXIT_TERMS_ENABLED` ON. The official baseline is in
+`doc/decisiones/D5_STOP_REDESIGN.md` section 6.
+
 | Step | State |
 |---|---|
 | Safeguard 1, `Acceso DB` threshold in header and legend | Done, `8acc18d` |
 | Safeguard 2, FND-0402 NULL-exclusion check | PASS: 0 NULL-driven exclusions; 25 of 299 Defensiva-eligible funds turn High Yield (FND-0402 log 3796) |
 | Compact audit (section 2) | Done; replaces the full audit of FND-0490 log 3724 (2) by owner ruling in session, 2026-12-12 |
-| A' FND-0444 + FND-0490, shipped OFF | Built (section 3), `P3_MANAGER_RULE = "legacy"`. Replay on the live database: `legacy` selects the same 30 of 30 funds as DRAFT `b20261212145027`. No full receipt yet: one, at package delivery |
-| A' 2b closed-month window | Built in `14e3c64` (section 4); `TRAILING_WINDOW_CLOSED_MONTH_ENABLED` ON with `CALC_VERSION` 20261213 in its own commit; full receipt of `14e3c64`: PASS, 9,749 tests |
-| A' 2b full P2 recompute | Owner run, or the 2026-12-25 cycle. Until it has run the monthly report refuses to build (section 4) |
-| PIT ON vs OFF, 4-way FND-0490 sensitivity, owner picks the rule | Session 3 |
-| Flips (one reviewed commit) and January build | After the owner's choice |
+| A' FND-0444 + FND-0490 (section 3) | Built; ON with `weight:0.15` |
+| A' 2b closed-month window (section 4) | Built in `14e3c64`, P2 recomputed |
+| FND-0495 exit terms | Migration and backfill live: 3 columns, 2,937 of 3,775 funds filled; rule ON |
+| PIT comparison and baseline | Done: plan FND-0438 log 3844, results log 3849, baseline run `jan2027_baseline` |
+| Check of the live builder, read-only, 2026-12-13 | 30 funds, 25 houses, largest house 9 %, currency 30 %, no excluded class held, no sub-fund twice |
+
+**Left, in this order:**
+1. 2026-12-25, scheduled P1+P2 cycle: the credit tier reaches `fund_master`. Afterwards compare the changed funds with the 282 of the simulation.
+2. About 2027-01-02, scheduled DRAFT: the first one on this model, and the first R6 month.
+3. Last of that sequence: the final rebuild of the December DRAFT with `--no-shadow`. Until then it is not touched.
+4. FND-0499, the survivorship haircut (C6 of D5), before any R6 figure is read.
+
+PRODUCTION does not change before 2027-06-30.
 
 ## 2. Compact transversal audit (FND-0444, FND-0490, FND-0489, FND-0470)
 Read-only, 2026-12-12, scoring run of that day (942 eligible funds), `DUPLICATE_FUND_*` thresholds unchanged.
@@ -32,11 +43,11 @@ Read-only, 2026-12-12, scoring run of that day (942 eligible funds), `DUPLICATE_
 | 8 | The cap leaves enough choice on buyable funds | Open, the owner's question: 207 / 422 / 423 buyable candidates over 63 / 95 / 96 houses (Defensiva / Equilibrada / Dinamica); DWS is the largest (18 / 54 / 47) | Measured by the 4-way sensitivity |
 
 ## 3. Design of the A' batch (FND-0444 + FND-0490)
-- **One switch, `P3_MANAGER_RULE`, so the two tickets can only release together.** `legacy` (shipped) keeps today's selection bit for bit, live and PIT. Any other value turns on, at once: the house key in the twin rule and the gate, the single count, the ISIN tie-break, and the chosen cap.
+- **One switch, `P3_MANAGER_RULE`, so the two tickets can only release together.** `legacy` (the value until 2026-12-13) keeps the old selection bit for bit, live and PIT. Any other value turns on, at once: the house key in the twin rule and the gate, the single count, the ISIN tie-break, and the chosen cap.
 - **Values:** `none` · `count:N` (per house, whole portfolio) · `house_nature:N` (per house and `Fund_Nature`, whole portfolio) · `weight:X` (house share of the master portfolio, 0.12 = 12 %).
 - **Weight cap:** select, weigh, and while a house is above the cap drop its lowest-scored fund of the sub-portfolio and select again (the mechanism of the currency budget).
-- **Command (session 3, with the A switches ON):** `p3_pit_backtest.py --manager-rule-grid "legacy,none,count:5,count:4,house_nature:1,house_nature:2,weight:0.12,weight:0.15,count:3,count:2"`; output `manager_rule_experiment.csv`. Still missing for that run: command-line overrides for the three A switches, and the fee columns the fee-aware choice needs in the PIT.
-- **Sensitivity arms:** `none`, `count:5`, `count:4`, `house_nature:1`, `house_nature:2`, `weight:0.12`, `weight:0.15`, `count:3`, `count:2`. The owner chooses; the agent does not.
+- **Command used:** `p3_pit_backtest.py --manager-rule-grid "legacy,none,count:5,count:4,house_nature:1,house_nature:2,weight:0.12,weight:0.15,count:3,count:2"`, with `--switch NAME=0|1` for class access, fee-aware class and exit terms; output `manager_rule_experiment.csv`.
+- **Sensitivity arms:** `none`, `count:5`, `count:4`, `house_nature:1`, `house_nature:2`, `weight:0.12`, `weight:0.15`, `count:3`, `count:2`. The owner chose `weight:0.15`.
 - **PIT cache:** only scores are cached, and the rule acts after them. The rule is recorded in the manifest with its own selection key; it does not enter the score key, which would recompute identical scores for every arm.
 - **Portfolio invariants (log 3724, constraint 3):** end-to-end tests on the built portfolio: no duplicate sub-fund, and the house limit holds.
 

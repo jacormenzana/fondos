@@ -317,7 +317,7 @@ def test_apply_attribute_overlay_replaces_only_named_cells_and_counts():
 
 # ---------------- --switch overrides (FND-0438: the January comparison, per run, never in the configuration) ----------------
 
-def test_the_model_switches_ship_off_and_a_run_without_overrides_says_so(env):
+def test_a_run_without_overrides_records_the_shipped_switches(env):
     from shared import config
     out = env / "out"
     assert cli.main(["--isins", "A", "--out-dir", str(out)], conn=_Conn()) == 0

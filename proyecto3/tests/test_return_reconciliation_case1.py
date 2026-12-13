@@ -36,6 +36,8 @@ from proyecto3.src import pit_baselines, pit_benchmarks, pit_cost_check  # noqa:
 from proyecto3.src.backtest_inference import sharpe_ratio  # noqa: E402
 from proyecto3.tests import test_pit_backtest as tpb  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 TOL = 1e-6          # 0.01 bp; the sheet displays 0.1 %
 BPS = br.PIT_REPORT_TX_COST_BPS
 

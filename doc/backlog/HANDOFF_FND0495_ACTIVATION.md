@@ -1,5 +1,7 @@
 # Handoff: FND-0495, exit-terms data step done; prepare the January decision
 
+**DONE 2026-12-13: the comparison ran and the owner ordered the rule ON with the other January switches. Current state: `PKG_P3_JANUARY_MODEL.md`. The rest of this page is the state before that order.**
+
 Written 2026-12-13, rewritten the same day after the migration and the backfill. Prompt to paste in the new session:
 
 > Start session 3 of `doc/backlog/PKG_P3_JANUARY_MODEL.md` with `doc/backlog/HANDOFF_FND0495_ACTIVATION.md`. Run the pre-flight, present the plan of the January backtest comparison, with the exit-terms

@@ -283,7 +283,7 @@ mixtos llevan legítimamente un componente de renta fija.
 High Yield de Defensiva, así que es prudencial. Cada valor lleva su fuente (`Credit_Quality_Source`: `name`, `default`, `regulatory`,
 `not_applicable`, `kiid`, `factsheet`). Cadena: `derive_credit_quality_sourced` (naturaleza + nombre) → `resolve_credit_quality`
 (defaults P14, BL-B6-HY-KIID) → nivel de la ficha DB `resolve_credit_quality_factsheet` (solo RF Corto y RF Flexible, tras
-`CREDIT_QUALITY_FACTSHEET_ENABLED`) → INTER-17. Precedencia asimétrica del nivel de la ficha:
+`CREDIT_QUALITY_FACTSHEET_ENABLED`, ON desde 2026-12-13) → INTER-17. Precedencia asimétrica del nivel de la ficha:
 1. Un mandato High Yield o Mixed por nombre o KIID prevalece; una caída temporal de HY en la ficha nunca lo baja a `Investment Grade`.
 2. HY de la ficha (`HY_rated` = HY / peso calificado) ≥ `CQ_T_HY_BY_NATURE` (RF Corto 0,40, RF Flexible 0,50) → `High Yield`; con
    histéresis: un `High Yield` de la ficha solo sale por debajo de T_hy − `CQ_HY_EXIT_BAND` (0,10).

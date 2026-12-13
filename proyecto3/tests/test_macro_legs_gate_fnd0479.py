@@ -29,6 +29,8 @@ from proyecto3.src.pit_backtest import build_weights, monthly_turnover
 from proyecto3.src.pit_crisis_variants import top_vs_pool
 from proyecto3.src.pit_run import PitInputs
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 GREEN = {"green": True}
 
 

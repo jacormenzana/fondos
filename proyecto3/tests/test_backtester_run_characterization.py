@@ -27,6 +27,8 @@ if str(_ROOT) not in sys.path:
 from proyecto3.src import backtesting as bt
 from proyecto3.src.backtesting import Backtester, FORWARD_WINDOWS
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 N_MONTHS = 30
 DATES = pd.date_range("2018-01-31", periods=N_MONTHS, freq=pd.offsets.MonthEnd())
 GROWTH = {"A": 0.010, "B": 0.020, "C": -0.010, "D": 0.005, "E": 0.030, "F": 0.000}   # monthly, unselected F

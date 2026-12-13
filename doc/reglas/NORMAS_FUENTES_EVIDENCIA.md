@@ -233,7 +233,7 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 
 | Atributo | Semántica | Primaria | Secundarias (orden) | M2 admitido en | Columna de fuente | M1 | M2 | Código de divergencia | Derivados | Columnas `fund_master` |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | enforced:FACTSHEET_M1_CQ_ENABLED | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — | `credit_quality` |
+| `Credit_Quality` | EFFECTIVE | KIID, nombre | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `credit_quality_source` | enforced:FACTSHEET_M1_CQ_ENABLED | enforced:CREDIT_QUALITY_FACTSHEET_ENABLED | `CQ_SRC_DIVERGENCE` | — | `credit_quality` |
 | `Geography` | DECLARED | KIID, nombre, benchmark KIID | ficha | DEFAULT, NOT_DISCOVERED, INDETERMINATE, SECONDARY_HELD | `geography_source` | enforced:FACTSHEET_M1_GEO_ENABLED | dormant:GEO_FACTSHEET_TIER_ENABLED | `GEO_SRC_DIVERGENCE` | Investment_Universe, Development_Status | `geography` |
 | `Hedging_Policy` | DECLARED | KIID, nombre | ficha | — | — | enforced:FACTSHEET_M1_FX_ENABLED | planned:FND-0483 | `HDG_SRC_DIVERGENCE` | — | `hedging_policy` |
 | `Asset_Currency` | EFFECTIVE | KIID, nombre | ficha | NOT_DISCOVERED, SECONDARY_HELD | `asset_currency_source` | enforced:FACTSHEET_M1_FX_ENABLED | enforced:ASSET_CURRENCY_FACTSHEET_ENABLED | `ACY_SRC_DIVERGENCE` | — | `asset_currency` |
@@ -274,7 +274,7 @@ decisión del propietario (§6).
 
 | Id | Atributo | Estado | Regla | Decisión del propietario |
 |---|---|---|---|---|
-| `EXC-CQ-PRUDENTIAL` | Credit_Quality | dormant:CREDIT_QUALITY_FACTSHEET_ENABLED | la ficha sube a `High Yield` un `Investment Grade` o `Mixed` derivado del nombre (HY_rated ≥ T_hy, con histéresis); un High Yield de nombre o KIID nunca baja | 2026-12-05, FND-0402: `Credit_Quality` = exposición efectiva, prudencial (filtro duro High Yield de Defensiva) |
+| `EXC-CQ-PRUDENTIAL` | Credit_Quality | enforced:CREDIT_QUALITY_FACTSHEET_ENABLED | la ficha sube a `High Yield` un `Investment Grade` o `Mixed` derivado del nombre (HY_rated ≥ T_hy, con histéresis); un High Yield de nombre o KIID nunca baja | 2026-12-05, FND-0402: `Credit_Quality` = exposición efectiva, prudencial (filtro duro High Yield de Defensiva) |
 | `EXC-HDG-KEEP` | Hedging_Policy | enforced:HEDGING_RETRACTION_ENABLED | la marca de cobertura de la propia clase en la ficha **conserva** un `Hedged` guardado que ninguna señal KIID / nombre / caracterizador reproduce; nunca crea ni cambia un valor | orden del 2026-12-05, FND-0325 (commit 404aad0; logs 3488-3489) |
 | `EXC-IFOC-BROAD` | Investment_Focus | enforced:FACTSHEET_M1_IFOCUS_ENABLED | M1 juzga el `Broad` por defecto (sin tema detectado; un `DEFAULT`, que la sección 5 deja sin juzgar) contra la mayor cuota de un sector GICS de la ficha; solo una fila INFO, nunca escribe el foco | 2026-12-06, FND-0484 log 3610 (juzgar `Broad` a 0,9; medido: unos 30 fondos RV `Broad` por encima de 0,9 en un sector) |
 | `EXC-NAT-ARB1` | Fund_Nature | enforced | un voto KIID que ninguna otra señal respalda cede ante dos señales independientes (nombre / benchmark KIID / `asset_class` de Morningstar) que coinciden en otra naturaleza, salvo que la volatilidad realizada encaje peor | FND-0288 (ARB-1), medido sobre todo el universo antes de adoptarlo |

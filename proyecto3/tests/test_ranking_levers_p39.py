@@ -20,6 +20,8 @@ from proyecto3.src import fee_penalty_shadow as fp  # noqa: E402
 from proyecto3.src import fund_scorer as fs  # noqa: E402
 from proyecto3.src import ranking_levers as L  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+
 OFF = L.LeverConfig()
 
 
