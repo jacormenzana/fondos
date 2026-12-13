@@ -26,6 +26,10 @@ from proyecto3.src.pit_inputs import (
 )
 import pytest  # noqa: E402
 
+from proyecto3.tests._model_before_jan2027 import model_before_jan2027  # noqa: E402,F401
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # this module tests the mechanism on synthetic funds, not the shipped model
+
 @pytest.fixture(autouse=True)
 def _pin_switches_to_this_module_s_fixtures(monkeypatch):
     """Toy schemas without fund_currency / ECB rates: the EUR NAV view (FND-0243) is tested in proyecto2 readers/test_eur_nav_readers_fnd0243_pg.py. Released switches default to True since 2026-10-10 (FND-0243 release); their own behaviour is covered by

@@ -27,7 +27,9 @@ from proyecto3.src import pit_inputs  # noqa: E402
 from proyecto3.src.pit_candidates import pit_scores  # noqa: E402
 from shared import doc_eligibility as de  # noqa: E402
 
-pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+from proyecto3.tests._model_before_jan2027 import model_before_jan2027  # noqa: E402,F401
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # this module tests the mechanism on synthetic funds, not the shipped model
 
 
 def _load(path: Path, name: str):

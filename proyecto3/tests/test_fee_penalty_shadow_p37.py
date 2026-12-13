@@ -22,7 +22,9 @@ from proyecto3.src import hysteresis_shadow as hs  # noqa: E402
 from proyecto3.src import portfolio_builder as pb  # noqa: E402
 from proyecto3.src import ranking_levers as RL  # noqa: E402
 
-pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+from proyecto3.tests._model_before_jan2027 import model_before_jan2027  # noqa: E402,F401
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # this module tests the mechanism on synthetic funds, not the shipped model
 
 SRC = ROOT / "proyecto3" / "src" / "fee_penalty_shadow.py"
 SCRIPT = ROOT / "scripts" / "launch" / "p3_build_portfolio.py"

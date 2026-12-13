@@ -14,6 +14,10 @@ from proyecto3.src import fund_scorer as fs
 from shared import config as cfg
 from shared import data_suspect as ds
 
+from proyecto3.tests._model_before_jan2027 import model_before_jan2027  # noqa: E402,F401
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # this module tests the mechanism on synthetic funds, not the shipped model
+
 NOW, OLD = "20261213", "20261101"
 FUNDS = ("ES000000CUR1", "ES000000LFT2", "ES000000FRZ3", "ES000000NST4")      # current, with leftovers, frozen at an old version, without state
 

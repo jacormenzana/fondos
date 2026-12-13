@@ -33,7 +33,9 @@ from proyecto3.src.pit_cache import ParquetCache
 from proyecto3.src.pit_candidates import DEFAULT_MAX_STALE_DAYS
 from proyecto3.src.pit_run import PitInputs, compute_pit_scores
 
-pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+from proyecto3.tests._model_before_jan2027 import model_before_jan2027  # noqa: E402,F401
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # this module tests the mechanism on synthetic funds, not the shipped model
 
 N = 130
 MONTHS = pd.date_range("2008-01-31", periods=N, freq=pd.offsets.MonthEnd())

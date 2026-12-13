@@ -22,7 +22,9 @@ from proyecto3.src import fund_scorer as fs  # noqa: E402
 from proyecto3.src import ranking_levers as L  # noqa: E402
 from test_ranking_levers_p35a import _lever_inputs, _pit, _world  # noqa: E402
 
-pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+from proyecto3.tests._model_before_jan2027 import model_before_jan2027  # noqa: E402,F401
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # this module tests the mechanism on synthetic funds, not the shipped model
 
 
 @pytest.fixture(scope="module")

@@ -22,7 +22,9 @@ from proyecto3.src.pit_backtest import build_weights, monthly_turnover
 from proyecto3.src.pit_oos import cadence_report, cadence_tables
 from proyecto3.tests.test_pit_backtest import AT, MONTHS, _attrs, _hist, chain  # noqa: F401  (chain is a fixture)
 
-pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+from proyecto3.tests._model_before_jan2027 import model_before_jan2027  # noqa: E402,F401
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # this module tests the mechanism on synthetic funds, not the shipped model
 
 NATURES = ["Monetario", "Renta Fija Corto Plazo", "Renta Fija Flexible"]
 

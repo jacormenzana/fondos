@@ -40,6 +40,10 @@ from proyecto3.src.portfolio_builder import (
     HYSTERESIS_BAND,
 )
 
+from proyecto3.tests._model_before_jan2027 import model_before_jan2027  # noqa: E402,F401
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # this module tests the mechanism on synthetic funds, not the shipped model
+
 
 # ============================================================
 # 1. _clamp_and_renormalize -- water-filling property tests

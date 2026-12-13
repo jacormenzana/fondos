@@ -27,7 +27,9 @@ from proyecto3.src.portfolio_engine import (  # noqa: E402
 )
 import pytest
 
-pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+from proyecto3.tests._model_before_jan2027 import model_before_jan2027  # noqa: E402,F401
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # this module tests the mechanism on synthetic funds, not the shipped model
 
 BUDGET = 0.30
 CONS = PortfolioConstraints(manager_rule="legacy", max_funds_per_sub=10, max_weight_per_fund=0.20, min_weight_per_fund=0.03,

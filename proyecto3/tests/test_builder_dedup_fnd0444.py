@@ -21,7 +21,9 @@ from proyecto3.src import duplicate_holdings as dh  # noqa: E402
 from proyecto3.src import portfolio_builder as pb  # noqa: E402
 from proyecto3.src.portfolio_engine import PortfolioConstraints, select_candidates, select_within_exposure  # noqa: E402
 
-pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # proyecto3/conftest.py: this module tests the mechanism on synthetic funds, not the shipped model
+from proyecto3.tests._model_before_jan2027 import model_before_jan2027  # noqa: E402,F401
+
+pytestmark = pytest.mark.usefixtures("model_before_jan2027")      # this module tests the mechanism on synthetic funds, not the shipped model
 
 MONTHS = [f"{y}-{m:02d}" for y in (2024, 2025, 2026) for m in range(1, 13)]
 HIGH = [0.012, -0.034, 0.021, 0.008, -0.015, 0.027, 0.004, -0.022, 0.031, 0.011, -0.009, 0.018] * 3          # about 7 % a year
