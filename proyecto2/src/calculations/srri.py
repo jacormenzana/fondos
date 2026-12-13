@@ -49,7 +49,10 @@ _SRRI_THRESHOLDS = [
 ]
 
 
-def volatility_to_srri(volatility_ann: float) -> int:
+_VOL_SANITY_CAP = 5.0        # annualised; above it the NAV series is corrupt and has no class (compute_srri)
+
+
+def volatility_to_srri(volatility_ann: float) -> int | None:
     """
     Convierte volatilidad anualizada (ratio, no porcentaje) a bucket SRRI (1-7).
 
@@ -57,7 +60,7 @@ def volatility_to_srri(volatility_ann: float) -> int:
         volatility_ann: volatilidad anualizada como ratio (ej. 0.08 para 8%)
 
     Devuelve:
-        int entre 1 y 7
+        int entre 1 y 7, o None si la volatilidad no es un numero valido (NULL = no calculable, P#10)
 
     Ejemplos:
         volatility_to_srri(0.003)  -> 1   (< 0.5%)
@@ -65,7 +68,7 @@ def volatility_to_srri(volatility_ann: float) -> int:
         volatility_to_srri(0.30)   -> 7   (> 25%)
     """
     if np.isnan(volatility_ann) or volatility_ann < 0:
-        return 0  # 0 = no calculable
+        return None  # no calculable: NULL, nunca una clase ni un 0 que se lea como riesgo minimo
 
     bucket = 1
     for threshold, srri in _SRRI_THRESHOLDS:
@@ -85,7 +88,7 @@ def compute_srri(nav_series: pd.Series, periods_per_year: int = 12) -> dict:
         periods_per_year: 12 para datos mensuales (default), 52 para semanales
 
     Devuelve dict con:
-        srri          (int 0-7, 0=no calculable)
+        srri          (int 1-7, o None = no calculable; hasta 2026-12-13 era un 0 centinela, FND-0438)
         volatility_ann (float, volatilidad anualizada usada para el calculo)
         n_periods      (int, numero de retornos usados)
         method         (str, descripcion del metodo aplicado)
@@ -99,7 +102,7 @@ def compute_srri(nav_series: pd.Series, periods_per_year: int = 12) -> dict:
     # sino por este umbral mas estricto de lo que el propio metodo necesita.
     if len(nav_series) < 13:  # minimo 13 NAV -> 12 retornos mensuales = 1 ano
         return {
-            "srri": 0,
+            "srri": None,
             "volatility_ann": np.nan,
             "n_periods": len(nav_series),
             "method": "INSUF_DATA",
@@ -110,7 +113,7 @@ def compute_srri(nav_series: pd.Series, periods_per_year: int = 12) -> dict:
 
     if len(returns) < 12:  # minimo 12 retornos mensuales
         return {
-            "srri": 0,
+            "srri": None,
             "volatility_ann": np.nan,
             "n_periods": len(returns),
             "method": "INSUF_RETURNS",
@@ -125,10 +128,9 @@ def compute_srri(nav_series: pd.Series, periods_per_year: int = 12) -> dict:
     # corrupción de datos (mezcla de escalas NAV), no de volatilidad real.
     # Devolver ANOMALOUS_VOL en lugar de srri=7 para que el pipeline pueda
     # distinguir entre "muy volátil" y "datos corruptos".
-    _VOL_SANITY_CAP = 5.0
     if vol_ann > _VOL_SANITY_CAP:
         return {
-            "srri": 0,
+            "srri": None,
             "volatility_ann": vol_ann,
             "n_periods": len(returns),
             "method": "ANOMALOUS_VOL",
@@ -150,12 +152,13 @@ def srri_metrics(nav_series: pd.Series) -> list[tuple]:
     Devuelve lista de (metric, value, real_flag) para integracion directa.
 
     Metricas generadas:
-        srri_nav          bucket SRRI calculado desde NAV (0=no calculable)
+        srri_nav          bucket SRRI calculado desde NAV (NULL = no calculable)
         srri_volatility   volatilidad anualizada usada para el calculo
     """
     result = compute_srri(nav_series)
 
+    srri = result["srri"]
     return [
-        ("srri_nav",        float(result["srri"]),         0),
+        ("srri_nav",        None if srri is None else float(srri), 0),
         ("srri_volatility", result["volatility_ann"],       0),
     ]

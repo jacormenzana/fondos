@@ -3577,6 +3577,16 @@ _ARB_NATURES = frozenset({"Mixtos", "Renta Variable", "Renta Fija Flexible", "Re
 _RF_FAMILY = frozenset({"Renta Fija Flexible", "Renta Fija Corto Plazo"})
 
 
+def realised_vol_band(value) -> Optional[int]:
+    """The realised-volatility band (1-7) of a stored `srri_nav`, or None when P2 could not compute it. The only reader of that column for Fund_Nature evidence (pipeline and family arbitration, P#11).
+    Anything outside 1..7 is unknown, never clamped: until 2026-12-13 a stored 0 ("not computable") became band 1, i.e. evidence of the lowest volatility (FND-0438). Pure."""
+    try:
+        band = int(round(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return band if 1 <= band <= 7 else None
+
+
 def _vol_consistency_factor(nature: str, band: Optional[int]) -> float:
     """
     Multiplicador de consistencia con la volatilidad realizada.

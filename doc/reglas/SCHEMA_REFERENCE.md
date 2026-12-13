@@ -681,7 +681,7 @@ Superset y la auditoría estadística).
 | isin | TEXT | FK → fund_master |
 | metric | TEXT | Nombre canónico — ver catálogo completo en `schema_fondos.sql` (`return_ann`, `sharpe`, `max_drawdown`, `beta_rate_eu`, `macro_r2`, `return_ann_expansion`, etc.) |
 | horizon | TEXT | `since_inception` \| `rolling_10y` \| `rolling_5y` \| `rolling_3y` \| `rolling_1y` \| `ytd` \| `trailing_12m_closed` (FND-0492: `return_cum` between two closed month-ends 12 months apart, report only) \| `trailing_1m_closed` \| `trailing_3m_closed` \| `trailing_6m_closed` (the same over 1 / 3 / 6 months, with `TRAILING_WINDOW_CLOSED_MONTH_ENABLED`) \| `crisis_2008` \| `crisis_2011` \| `crisis_2020` \| `crisis_2022` |
-| value | REAL | Valor de la métrica |
+| value | REAL | Valor de la métrica. NULL = no calculable; nunca 0 ni otro valor por defecto (dominio, muestra mínima y significado del NULL de cada métrica: `shared/p2_dq_gate.py`, `REGISTRY`). `srri_nav`: 1-7 o NULL |
 | real_flag | INTEGER | `0` = nominal; `1` = deflactado por IPC |
 | calculation_date | DATE | Fecha del cálculo |
 | metric_version | TEXT | Versión del algoritmo (default `v1`) |

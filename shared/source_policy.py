@@ -378,7 +378,7 @@ EXCEPTIONS: tuple = (
         rule="P1 reads the P2 realised-volatility band (fund_metrics.srri_nav) to veto / arbitrate Fund_Nature, never to derive it; no NAV = ex-ante-only classification",
         owner_decision="accepted 2026-07-17 (AGENTS.md bounded P1 <- P2 exception; PRINCIPIOS_DISENO.md P#6 scope)",
         status="enforced",
-        code_sources=(f"{_CU}::resolve_nature_evidence",),
+        code_sources=(f"{_CU}::resolve_nature_evidence", f"{_CU}::realised_vol_band"),
         feeders=(f"{_FB}::_load_family_evidence", f"{_PL}::run_block"), loaders=(f"{_FB}::_load_family_evidence",)),
     SourceException(
         id="EXC-BM-MORNINGSTAR", attribute="Benchmark_Asset_Class",

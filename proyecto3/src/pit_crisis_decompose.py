@@ -90,7 +90,7 @@ def nature_bonus_effect(frame: pd.DataFrame, sub: str, selected) -> dict:
 
 def independent_filters(frame: pd.DataFrame, sub: str) -> pd.DataFrame:
     """D2. The Layer-1 hard filters that the metrics decide, each evaluated on its own for every fund of `sub` (True = the fund FAILS it): `f_max_drawdown`, `f_return_real`, and for Defensiva
-    `f_srri` and `f_high_yield`. The short gates need daily NAV and are NOT here (the sealed first-failing reason is the only trace of them). Missing metrics never fail (fail-open, as live)."""
+    `f_srri` and `f_high_yield`. The short gates need daily NAV and are NOT here (the sealed first-failing reason is the only trace of them). Missing metrics never fail (fail-open, as live), except an unknown srri_nav in Defensiva (FND-0438)."""
     df = sub_frame(frame, sub)
     out = pd.DataFrame(index=df.index)
     dd_limit = fs.MAX_DRAWDOWN_BY_SUB.get(sub, fs.MAX_DRAWDOWN_LIMIT)
@@ -98,7 +98,7 @@ def independent_filters(frame: pd.DataFrame, sub: str) -> pd.DataFrame:
     out["f_max_drawdown"] = df["max_dd"].lt(dd_limit)                                  # NaN compares False: a missing metric never fails
     out["f_return_real"] = df["return_ann_real"].lt(ret_limit)
     if sub == "Defensiva":
-        out["f_srri"] = df["srri_nav"].gt(fs.MAX_SRRI_DEFENSIVE) if "srri_nav" in df.columns else False
+        out["f_srri"] = (fs.srri_unknown(df["srri_nav"]) | df["srri_nav"].gt(fs.MAX_SRRI_DEFENSIVE)) if "srri_nav" in df.columns else False     # an unknown class fails, as live
         out["f_high_yield"] = df["Credit_Quality"].eq("High Yield") if "Credit_Quality" in df.columns else False
     return out.astype(bool)
 

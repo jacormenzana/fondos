@@ -670,31 +670,31 @@
  "scores": {
   "Contraccion": {
    "rows": 110,
-   "sha256": "627714461f7063a6d8f5dc1ea37fa525d00458b6c11bacf69c4eb76e4c9a0ed7"
+   "sha256": "a11c66f977c00aa26fe9ad1a44bcb37cee5bb174938672c25116c9437c671ba2"
   },
   "Crisis_Financiera": {
    "rows": 110,
-   "sha256": "213289f8670900fe7205950d8f5152443f4198e3e31fdb3a254d0b4003a64f08"
+   "sha256": "e3a4a83922fcc43480d6b04b417d7a5496cd483c4767a2cdacc1d42e4da2aaed"
   },
   "Estanflacion": {
    "rows": 110,
-   "sha256": "2c52f340be45c82dfce29eb72db98764ed533a467d717d2b37a94e3115c147ca"
+   "sha256": "22665c2ad71e6b3387217466a5ded923f9d820d545b154e72ed86f074f8f77f1"
   },
   "Expansion": {
    "rows": 110,
-   "sha256": "2a0a8a67d9ecc0c1d6a00810a7e19989c22de4d48d0f4bc102104d8c4a3304bb"
+   "sha256": "1343e0a1f018319cd708cc88bcacc1a134c9aff1093af4625b73bc72e3e7944b"
   },
   "Recalentamiento": {
    "rows": 110,
-   "sha256": "4502da79b5a34f32098e91f131a0d172ebd1a452958fc468d93b20026c83f976"
+   "sha256": "62ae57c666a472169117da9c73e8e196e0bf05c45fd18b624ba4b3e3f526f585"
   },
   "Recalentamiento_Tardio": {
    "rows": 110,
-   "sha256": "4502da79b5a34f32098e91f131a0d172ebd1a452958fc468d93b20026c83f976"
+   "sha256": "62ae57c666a472169117da9c73e8e196e0bf05c45fd18b624ba4b3e3f526f585"
   },
   "Shock_Energetico": {
    "rows": 110,
-   "sha256": "c17946d16539a0ce35d3f3f8c93401165a41e4453d6247f36358007fc651a08a"
+   "sha256": "d69e8260af5060dd0c75f6493d67cb73102afb1e35fff470f38335590d77bf08"
   }
  }
 }

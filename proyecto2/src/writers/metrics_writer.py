@@ -24,6 +24,7 @@ except ModuleNotFoundError:
     if str(_shared_root) not in sys.path:
         sys.path.insert(0, str(_shared_root))
     from shared.db import in_transaction, begin_immediate
+from shared.p2_dq_gate import REGISTRY, family_of, is_category_signal      # FND-0438: which family owns a metric
 
 
 def _executemany(conn, sql: str, data: list) -> "psycopg.Cursor":
@@ -431,33 +432,52 @@ def replace_beta_set(
     return len(rows)
 
 
-def unproduced_pairs(owned, produced) -> list:
-    """The (metric, real_flag) pairs a family OWNS that a run did NOT produce: what must not stay behind. Sorted, duplicates ignored. Pure."""
-    return sorted(set((m, int(rf)) for m, rf in owned) - set((m, int(rf)) for m, rf in produced))
+def stale_keys(rows, families, *, horizons=None, real_available: bool = True) -> list:
+    """Which of a fund's rows NOT written by this run must go: `rows` = (metric, horizon, real_flag, metric_version) of every fund_metrics row of the fund with another batch_id.
+
+    A row goes when the family that owns its metric (`shared.p2_dq_gate.family_of`) is in `families`, the families this run EVALUATED for the fund: an evaluated family rewrites every row it still
+    produces, so what it did not rewrite it no longer produces. Kept: a family that did not run, or ran without its global input (the caller leaves it out); a metric the registry does not know; the
+    category signals (written after the fund loop: `sweep_category_signals`); the real (real_flag 1) rows when no CPI was available; with `horizons` (a --horizon run) the risk and short rows of any other
+    horizon. Pure."""
+    families = set(families)
+    out = []
+    for metric, horizon, real_flag, metric_version in rows:
+        family = family_of(metric)
+        if family is None or family not in families or is_category_signal(metric):
+            continue
+        if int(real_flag) == 1 and not real_available:
+            continue
+        if horizons is not None and family in ("risk", "short") and horizon not in horizons:
+            continue
+        out.append((metric, horizon, int(real_flag), metric_version))
+    return sorted(out)
 
 
-def delete_unproduced(
-    conn: "psycopg.Connection",
-    isin: str,
-    horizon: str,
-    owned,
-    produced,
-    dry_run: bool,
-    *,
-    metric_version: str,
-) -> int:
-    """FND-0401: delete from fund_metrics the rows a family owns (`owned` = (metric, real_flag) pairs) that this run did not produce, for one fund and horizon.
+def sweep_unproduced(conn: "psycopg.Connection", isin: str, families, batch_id: str, dry_run: bool, *, horizons=None, real_available: bool = True) -> int:
+    """Delete the fund's fund_metrics rows that the families evaluated in this run (`batch_id`) no longer produce. Returns the rows deleted (0 on a dry run).
 
-    A family that skips a statistic below its minimum sample (a regime with fewer than REGIME_MIN_OBS months, a slope on fewer than ROLLING_SLOPE_MIN_OBS points) used to leave
-    the row it published when the sample was larger; the stale value then looked current and, being computed on a different sample, read as an extreme outlier. NULL means
-    "not discovered" (P#10); a stale value labelled current does not. Same atomicity as replace_beta_set (own transaction unless the caller already has one open).
-    Only the owned pairs are touched, never another family's rows. Returns the number of rows deleted (0 on a dry run)."""
-    stale = unproduced_pairs(owned, produced)
-    if dry_run or not stale:
+    FND-0438 audit 1 (2026-12-13), generalising FND-0401 to every family and horizon: P2 upserts, so a statistic that stops being produced (a fund that became hedged, a regime or a window below its minimum
+    sample, a percentile on fewer than 12 points, a crisis window the NAV no longer fills) kept its old value and looked current. Runs inside the caller's per-fund transaction, AFTER its writes."""
+    if dry_run or not families:
         return 0
-    sql = ("DELETE FROM fund_metrics WHERE isin = %s AND horizon = %s AND metric_version = %s "
-           "AND (metric, real_flag) IN (SELECT * FROM unnest(%s::text[], %s::smallint[]))")
-    params = (isin, horizon, metric_version, [m for m, _ in stale], [rf for _, rf in stale])
+    rows = conn.execute("SELECT metric, horizon, real_flag, metric_version FROM fund_metrics WHERE isin = %s AND batch_id IS DISTINCT FROM %s", (isin, batch_id)).fetchall()
+    stale = stale_keys([tuple(r) for r in rows], families, horizons=horizons, real_available=real_available)
+    if not stale:
+        return 0
+    return int(conn.execute(
+        "DELETE FROM fund_metrics m USING unnest(%s::text[], %s::text[], %s::smallint[], %s::text[]) AS k(metric, horizon, real_flag, metric_version) "
+        "WHERE m.isin = %s AND m.metric = k.metric AND m.horizon = k.horizon AND m.real_flag = k.real_flag AND m.metric_version = k.metric_version",
+        ([k[0] for k in stale], [k[1] for k in stale], [k[2] for k in stale], [k[3] for k in stale], isin)).rowcount or 0)
+
+
+def sweep_category_signals(conn: "psycopg.Connection", isins, batch_id: str, dry_run: bool, *, real_available: bool = True) -> int:
+    """Delete the category signals (`*_pctile_cat`, `*_zscore_cat`) of the funds in this run's category snapshot (`isins`) that the snapshot did not write: their base statistic is NULL or gone today (a Sharpe
+    under the volatility floor has no rank). Call it after the snapshot was written. Own transaction unless the caller holds one. Returns the rows deleted."""
+    isins = sorted(set(isins))
+    if dry_run or not isins:
+        return 0
+    sql = ("DELETE FROM fund_metrics WHERE isin = ANY(%s) AND metric = ANY(%s) AND real_flag = ANY(%s::smallint[]) AND batch_id IS DISTINCT FROM %s")
+    params = (isins, sorted(m for m in REGISTRY if is_category_signal(m)), [0, 1] if real_available else [0], batch_id)
     if in_transaction(conn):
         return int(conn.execute(sql, params).rowcount or 0)
     begin_immediate(conn)

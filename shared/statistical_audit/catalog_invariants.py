@@ -33,8 +33,9 @@ P2_INVARIANTS: tuple[InvariantRule, ...] = (
                   description="Negative dispersion — impossible"),
     InvariantRule("SRRI_VOL_NONNEG", "srri_volatility >= 0", bound_type="HARD_INVARIANT",
                   description="Negative dispersion — impossible"),
-    InvariantRule("SRRI_NAV_RANGE", "0 <= srri_nav <= 7", bound_type="HARD_INVARIANT",
-                  description="Bucket out of range"),
+    # 1..7 or NULL (a NULL is not applicable, never a violation). 0 was P2's "not computable" until 2026-12-13 (FND-0438): now it is a defect like any other number outside the scale.
+    InvariantRule("SRRI_NAV_RANGE", "1 <= srri_nav <= 7", bound_type="HARD_INVARIANT",
+                  description="Bucket out of range (0 = the retired 'not computable' sentinel: it must be NULL)"),
     InvariantRule(
         "MONTH_SHARE_OVERFLOW",
         f"pct_positive_months + pct_negative_months <= 1 + {FLOAT_IDENTITY_TOLERANCE}",

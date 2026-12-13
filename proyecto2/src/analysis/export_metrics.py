@@ -239,7 +239,7 @@ def q_srri_vs_kiid(conn):
         FROM fund_metrics fmet
         JOIN fund_master fm ON fm.ISIN = fmet.isin
         WHERE fmet.metric='srri_nav' AND fmet.horizon='since_inception'
-          AND fmet.real_flag=0 AND fm.SRRI IS NOT NULL
+          AND fmet.real_flag=0 AND fm.SRRI IS NOT NULL AND fmet.value IS NOT NULL   -- NULL = not computable: nothing to compare
         ORDER BY diferencia DESC, fmet.isin
     """).fetchall()
 
@@ -596,7 +596,7 @@ def build_srri(ws, conn):
     dist = q_srri_distribucion(conn)
     for srri_val, fondos in dist:
         row_idx = ws.max_row + 1
-        ws.cell(row_idx, 1, srri_val).font = _font(bold=True)
+        ws.cell(row_idx, 1, "no calculable" if srri_val is None else srri_val).font = _font(bold=True)
         ws.cell(row_idx, 2, fondos).font   = _font()
         bg, fg = SRRI_COLORS.get(srri_val or 0, ("FFFFFF", "000000"))
         ws.cell(row_idx, 1).fill = _fill(bg)

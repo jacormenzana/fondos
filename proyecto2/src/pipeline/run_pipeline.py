@@ -85,6 +85,7 @@ from shared.config import (
 from shared.db import get_connection, in_transaction, begin_immediate, executemany
 from shared.schema_checks import assert_schema_alignment
 from shared import config as shared_config                    # FND-0243: switch read at run time
+from shared import p2_dq_gate                                 # FND-0438: the data-quality gate at the end of a full run
 from shared.eur_nav import is_excluded as eur_excluded, ATTR as EUR_ATTR   # FND-0243
 from shared.eur_nav import assert_release_coupling                          # FND-0243 D4
 from src.readers.db_readers import (
@@ -106,14 +107,14 @@ from src.calculations.macro_sensitivity import (
     load_macro_factors, compute_macro_sensitivity, vif_options_from_config
 )
 from src.calculations.regime_returns import (
-    load_regime_history, compute_regime_returns, regime_owned_metrics   # FND-0401
+    load_regime_history, compute_regime_returns
 )
 from src.calculations.m2_global_builder import ESTIMATE_REASON_PREFIX, build_m2_global, m2_global_needs_rebuild
 from src.calculations.momentum import compute_momentum, reset_category_returns_cache
 from src.calculations import peer_panel   # FND-0255: per-run peer panel cache (capture, persistence)
 from src.calculations.capture_ratios import compute_capture_ratios
 from src.calculations.persistence import compute_persistence
-from src.calculations.currency_factor import compute_currency_factor
+from src.calculations.currency_factor import compute_currency_factor, fx_series_missing
 from src.utils.validators import validate_nav, validate_nav_stale_flat, validate_nav_unshared_jump, validate_ipc
 from src.utils.time_windows import slice_window
 from src.calculations.rolling_stats import (
@@ -121,7 +122,6 @@ from src.calculations.rolling_stats import (
     compute_category_snapshot,
     compute_alerts,
     compute_timeseries_snapshots,
-    slope_metric_keys,                 # FND-0401
     cat_signals_from_snapshot,
     horizon_rf_rate,                   # FND-0489 D1 (resolve_rf_rate behind it while the switch is OFF)
 )
@@ -137,7 +137,8 @@ from src.writers.metrics_writer import (
     write_timeseries as _write_timeseries,
     prune_timeseries as _prune_timeseries,   # FND-0301
     replace_beta_set as _replace_beta_set,
-    delete_unproduced as _delete_unproduced,   # FND-0401
+    sweep_unproduced as _sweep_unproduced,                 # FND-0438: rows an evaluated family no longer produces
+    sweep_category_signals as _sweep_category_signals,
 )
 
 
@@ -399,6 +400,7 @@ class _FundMetricCtx:
     asset_currency: str | None
     regime_df: pd.DataFrame
     has_macro: bool
+    macro_loaded: bool = True       # the macro factor table itself is available (has_macro also asks for the fund's own history)
 
 
 @dataclass(frozen=True)
@@ -430,9 +432,9 @@ class MetricFamilySpec:
     requires_has_macro: bool = False
     requires_nonempty_regime: bool = False
     writer: Callable[..., int] = _write_metrics
-    # FND-0401: the (metric, real_flag) pairs the family OWNS and only publishes while its sample is large enough. After a run the owned pairs it did not produce are deleted, so a statistic
-    # skipped below its minimum sample does not stay behind from the time the sample was larger. None = the family replaces nothing (every other family).
-    owned: Callable[[], list] | None = None
+    # FND-0438: asked only when the family published nothing for a fund: is the GLOBAL input it reads available? False = an outage, so the fund's stored rows are kept, not swept as "no longer
+    # produced" (None = the family has no global input beyond the gates above).
+    inputs_present: Callable[["_FundMetricCtx"], bool] | None = None
 
 
 _PER_FUND_METRIC_FAMILIES: list[MetricFamilySpec] = [
@@ -457,12 +459,12 @@ _PER_FUND_METRIC_FAMILIES: list[MetricFamilySpec] = [
             ctx.isin, ctx.fund_currency, ctx.hedging_policy, ctx.nav_df, ctx.conn,
             asset_currency=ctx.asset_currency,
         ),
+        inputs_present=lambda ctx: not fx_series_missing(ctx.conn, ctx.fund_currency, ctx.asset_currency),
     ),
     MetricFamilySpec(
         "regime",
         lambda ctx: compute_regime_returns(ctx.nav_df, ctx.regime_df),
         min_obs=REGIME_MIN_NAV_TOTAL, requires_nonempty_regime=True,
-        owned=regime_owned_metrics,
     ),
 ]
 
@@ -493,9 +495,17 @@ def _run_metric_family(
         ctx.conn, ctx.isin, rows, spec.horizon, dry_run,
         algorithm_version=_algo(spec.name), batch_id=RUN_BATCH_ID, metric_version=METRIC_VERSION,
     )
-    if spec.owned is not None:                                  # FND-0401: what the family owns and did not produce today must not stay behind
-        _delete_unproduced(ctx.conn, ctx.isin, spec.horizon, spec.owned(), [(r["metric"], r["real_flag"]) for r in rows], dry_run, metric_version=METRIC_VERSION)
     return written
+
+
+def _family_evaluated(spec: MetricFamilySpec, ctx: _FundMetricCtx, written: int, want_fn: Callable[[str], bool]) -> bool:
+    """Did this run establish what `spec` publishes for the fund, "nothing" included? Only then may the rows it did not rewrite be swept (FND-0438). A gate on the FUND (its history, its nature, its sample) is an
+    answer: the family has nothing to say about it today. A missing GLOBAL input (macro factors, regime history, an FX series) is not: an outage must never delete."""
+    if not want_fn(spec.name):
+        return False
+    if (spec.requires_has_macro and not ctx.macro_loaded) or (spec.requires_nonempty_regime and ctx.regime_df.empty):
+        return False
+    return written > 0 or spec.inputs_present is None or spec.inputs_present(ctx)
 
 
 def _write_metric_alerts(
@@ -945,6 +955,30 @@ _P3_CONSUMED_METRICS: tuple[str, ...] = (
 )
 
 
+def _run_dq_gate(conn, logger) -> bool:
+    """The data-quality gate on the whole stored universe (shared/p2_dq_gate.py, FND-0438), read-only, after the last write and before the matviews. Logs the full result and leaves one p2_pipeline_log row per
+    rule (step DQ_GATE, the rule in `horizon`). Returns False only when the run must fail: mode ENFORCE and a HARD finding, or a gate that could not run (what was not established is not a pass).
+    In SHADOW nothing it finds, and no error of its own, changes the run."""
+    mode = str(shared_config.P2_DQ_GATE_MODE).upper()
+    if mode == "OFF":
+        return True
+    t0 = time.time()
+    try:
+        res = p2_dq_gate.run_gate(conn, mode)
+        conn.rollback()                                          # end the read transaction before the log rows
+        for line in p2_dq_gate.report_lines(res, mode):
+            logger.info(line)
+        logger.info(f"[P2-DQ-GATE] evaluated in {time.time() - t0:.0f}s")
+        for rule in p2_dq_gate.RULES:
+            found = [f"{f.severity} {f.code} {f.n_rows} rows/{f.n_funds} funds: {f.detail}" for f in res.findings if f.rule == rule]
+            _log(conn, None, "DQ_GATE", res.rule_status(rule), rule, (f"mode={mode} " + (" || ".join(found) or "no finding"))[:4000], False)
+        return mode != "ENFORCE" or res.verdict != "FAIL"
+    except Exception as exc:  # noqa: BLE001 -- a defect of the gate must not stop a run in SHADOW
+        conn.rollback()
+        logger.warning(f"[P2-DQ-GATE] mode={mode}: the gate did not run ({type(exc).__name__}: {exc})")
+        return mode != "ENFORCE"
+
+
 def _refresh_gold_matviews(conn, logger) -> bool:
     """Refreshes the BI matviews (gold.mv_*) once, after the last per-ISIN commit (FND-0077).
     Non-fatal by design: a stale BI layer must not fail a P2 run whose metrics are already
@@ -1053,6 +1087,7 @@ def run(
                 + f" fam_seeded={n_family_seeded}")
     defl_skipped  = 0   # v27 pivot: ISINs where rolling_stats.py couldn't build a real series
     ts_pruned_total = 0  # FND-0301: stale rolling rows removed (or, with --dry-run, that WOULD be): reconcile it against the read-only preview
+    rows_swept    = 0    # FND-0438: fund_metrics rows deleted because the run no longer produces them
     total_written = 0
     total         = 0
     conn          = None
@@ -1535,6 +1570,8 @@ def run(
                     continue
 
                 isin_written = 0
+                _evaluated: set = set()     # FND-0438: families whose answer for this fund is known today (what they did not rewrite is swept before the commit)
+                _defl_diag: list[dict] = []
 
                 # EFF-2: single transaction for ALL per-fund writes.
                 # All write helpers (_write_metrics, _write_timeseries,
@@ -1550,6 +1587,7 @@ def run(
 
                 # ---- Since inception ---------------------------------
                 if _wantf("risk"):
+                    _evaluated.add("risk")
                     if horizons_filter is None or "since_inception" in horizons_filter:
                         isin_written += _process_horizon(
                             isin, nav_df, ipc_df, "since_inception", conn, dry_run,
@@ -1617,7 +1655,8 @@ def run(
                 # ---- Horizontes cortos diarios (v24) -----------------
                 if _wantf("short"):
                     nav_daily = load_nav_daily(conn, isin)
-                    if not nav_daily.empty:
+                    if not nav_daily.empty:      # no daily series at all is a missing input: nothing is swept
+                        _evaluated.add("short")
                         for sh_name, sh_days in SHORT_WINDOWS.items():
                             if horizons_filter and sh_name not in horizons_filter:
                                 continue
@@ -1728,16 +1767,22 @@ def run(
                     isin=isin, conn=conn, nav_df=nav_df,
                     fund_nature=fund_nature, fund_currency=fund_currency,
                     hedging_policy=hedging_policy, asset_currency=asset_currency,
-                    regime_df=regime_df, has_macro=_has_macro,
+                    regime_df=regime_df, has_macro=_has_macro, macro_loaded=not macro_df.empty,
                 )
                 for _spec in _PER_FUND_METRIC_FAMILIES:
-                    isin_written += _run_metric_family(_spec, _fund_ctx, dry_run, _wantf)
+                    _n_spec = _run_metric_family(_spec, _fund_ctx, dry_run, _wantf)
+                    isin_written += _n_spec
+                    if _family_evaluated(_spec, _fund_ctx, _n_spec, _wantf):
+                        _evaluated.add(_spec.name)
+                # The macro OLS: evaluated when it ran, or when the fund's own history is too short for it; a fit kept by its quarterly cadence is current, not a leftover.
+                if _ols_ran or (_wantf("macro") and not macro_df.empty and not _has_macro):
+                    _evaluated.add("macro")
 
                 # -- Indicadores rolling (v26 — ROLLING_STATS_ENABLED) --
                 # v28: pctile_self computed here from roll_rows (already in RAM),
                 # eliminating the post-loop full-table read for the self-percentile.
                 if _wantf("rolling") and ROLLING_STATS_ENABLED:
-                    _defl_diag: list[dict] = []
+                    _evaluated.add("rolling")
                     _uncovered: set = set()          # FND-0443: windows the coverage rule rejected; the pruner clears their old rows
                     roll_rows = compute_rolling_rows(
                         isin, nav_df,
@@ -1816,10 +1861,15 @@ def run(
                                 algorithm_version=_algo("rolling"), batch_id=RUN_BATCH_ID,
                                 metric_version=METRIC_VERSION,
                             )
-                        # FND-0401: a slope the run no longer produces (fewer than ROLLING_SLOPE_MIN_OBS points) is removed, not left from the time the window held more
-                        for w_name in sorted(set(fund_ts_df["window"].dropna().unique()) | set(self_by)):
-                            _delete_unproduced(conn, isin, w_name, slope_metric_keys(),
-                                               [(r["metric"], r["real_flag"]) for r in self_by.get(w_name, [])], dry_run, metric_version=METRIC_VERSION)
+
+                # ---- What the evaluated families no longer produce (FND-0438, FND-0401) ----
+                # Same transaction as the writes above. Not on a clipped series (--from-date / --to-date): there a missing window says nothing about the fund.
+                if shared_config.P2_STALE_ROW_SWEEP_ENABLED and not (from_date or to_date):
+                    _n_swept = _sweep_unproduced(conn, isin, _evaluated, RUN_BATCH_ID, dry_run, horizons=horizons_filter,
+                                                 real_available=ipc_df is not None and not _defl_diag)
+                    rows_swept += _n_swept
+                    if _n_swept:
+                        _log(conn, isin, "SWEEP", "OK", None, f"{_n_swept} filas fund_metrics que la ejecucion ya no produce, eliminadas", dry_run)
 
                 # v25: consumir flag RECALCULATE_METRICS (inside per-fund txn)
                 if isin_written > 0 and not dry_run:
@@ -1989,6 +2039,10 @@ def run(
                         f"[ROLLING] {len(cat_sig_rows)} señales de categoria → "
                         f"{n_cat} escritas en fund_metrics"
                     )
+                    if n_cat and shared_config.P2_STALE_ROW_SWEEP_ENABLED:      # FND-0438: a fund of the snapshot whose base statistic is NULL today keeps no old rank
+                        _n_cat_swept = _sweep_category_signals(conn, latest_df["isin"].unique(), RUN_BATCH_ID, dry_run, real_available=ipc_df is not None)
+                        rows_swept += _n_cat_swept
+                        logger.info(f"[ROLLING] {_n_cat_swept} señales de categoria obsoletas eliminadas")
 
                     al_rows  = compute_alerts(cat_df, ALERT_RULES, min_peers=MIN_PEERS)
                     n_alerts = _write_metric_alerts(conn, al_rows, dry_run, logger=logger)
@@ -2011,8 +2065,15 @@ def run(
                 # clear a Postgres-aborted transaction first (transaction-poisoning audit).
                 conn.rollback()
 
+        # FND-0438: the data-quality gate judges the whole store, so it runs once per full run, not for a targeted --isin recalculation.
+        _gate_ok = True
+        if not dry_run and total_written > 0 and not _isins_explicit:
+            _gate_ok = _run_dq_gate(conn, logger)
+        if not _gate_ok:
+            status = "ERROR"
+            logger.critical("[P2-DQ-GATE] ENFORCE: the stored metrics do not pass the gate; matviews NOT refreshed")
         # BI layer: refresh once, after every per-ISIN commit and the rolling engine.
-        if not dry_run and total_written > 0 and not _refresh_gold_matviews(conn, logger):
+        elif not dry_run and total_written > 0 and not _refresh_gold_matviews(conn, logger):
             n_warnings += 1
 
     except Exception as exc:
@@ -2035,7 +2096,7 @@ def run(
         logger.info(
             f"[RUN END] run_id={run_id} status={status} "
             f"processed={n_processed} skipped={n_skipped} errors={n_errors} "
-            f"warnings={n_warnings} defl_skipped={defl_skipped} total_written={total_written} ts_pruned={ts_pruned_total} "
+            f"warnings={n_warnings} defl_skipped={defl_skipped} total_written={total_written} ts_pruned={ts_pruned_total} rows_swept={rows_swept} "
             f"quarantined={n_quarantined} ols_funds={n_ols_funds} cond_guard_funds={n_cond_funds} "
             f"betas_nulled={n_beta_nulled} elapsed={elapsed_total:.0f}s{_fam_summary()}{_ccy_summary()}"
         )
@@ -2059,7 +2120,7 @@ def run(
                             f"run_id={run_id} processed={n_processed} "
                             f"skipped={n_skipped} errors={n_errors} "
                             f"warnings={n_warnings} defl_skipped={defl_skipped} "
-                            f"written={total_written} ts_pruned={ts_pruned_total} quarantined={n_quarantined} "
+                            f"written={total_written} ts_pruned={ts_pruned_total} rows_swept={rows_swept} quarantined={n_quarantined} "
                             f"ols_funds={n_ols_funds} cond_guard_funds={n_cond_funds} "
                             f"betas_nulled={n_beta_nulled} elapsed={elapsed_total:.0f}s{_fam_summary()}{_ccy_summary()}"
                         ),

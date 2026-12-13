@@ -14,9 +14,14 @@ What the 2026-11-08 forensics of the 22 funds with |MAD-Z| >= 50 taught, and wha
 Tiers (a fund is a suspect when any applies): NAV_JUMP (caller-supplied flag), DEVIATION (one adequate-sample metric with |z| >= min_dev), INTEGRITY (>= min_metrics distinct adequate-sample QUANTITIES at
 |z| >= min_dev, where the nominal and real variants of one metric and horizon are one quantity (`quantity_of`); money-market funds excluded, they are structurally extreme on ratio metrics). Correlated
 quantities that differ in name (a Sharpe and a Sortino of one horizon) still count apart: WS3 (FND-0395) refines the unit further. Findings are reduced to FAMILIES (`shared.family_scope`), so three share classes are one suspect.
+
+Groups whose test is not valid are withdrawn (rule b3 of `shared/p2_dq_gate.py`, owner order 2026-12-13): when the MAD of a metric is 0 z is undefined, and when the metric has a closed domain and a value INSIDE it
+can reach the limit, z cannot tell a fault from an ordinary value. On 2026-12-13 two such groups (max_dd_pctile_self at 10 years, MAD 0.005 on a scale of 0 to 1; short_liquidity_flag at 6 months) flagged 512
+funds that were all correct. The withdrawn groups are never silent: `skipped_groups` lists them and `load_suspect_reasons` logs them.
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping, Optional
@@ -26,8 +31,10 @@ import pandas as pd
 
 from shared import config as _cfg
 from shared.family_scope import collapse_flags
+from shared.metric_run_version import current_mask, load_run_tokens
+from shared.p2_dq_gate import MAD_SCALE, invalid_outlier_groups      # modified z = MAD_SCALE * (x - median) / MAD (the definition the audit's OUTLIER_MAD_Z uses)
 
-MAD_SCALE = 0.6745            # modified z = 0.6745 * (x - median) / MAD (the definition the audit's OUTLIER_MAD_Z uses)
+_log = logging.getLogger(__name__)
 KIND_NAV_JUMP, KIND_DEVIATION, KIND_INTEGRITY = "NAV_JUMP", "DEVIATION", "INTEGRITY"
 PANEL_COLUMNS = ("isin", "nature", "metric", "value", "source_rows")
 
@@ -50,8 +57,14 @@ def quantity_of(metric_key) -> str:
     return "|".join(parts[:2]) if len(parts) >= 4 else str(metric_key)
 
 
-def score_panel(panel: pd.DataFrame, small_sample_percentile: Optional[float] = None, small_sample_fraction: Optional[float] = None) -> pd.DataFrame:
-    """The panel (columns PANEL_COLUMNS; one row per fund and metric key, e.g. 'sharpe_slope|rolling_3y|0|v1') plus `z` (universe robust z of the metric, NaN when undefined) and `adequate`
+def skipped_groups(panel: pd.DataFrame, min_dev: Optional[float] = None) -> pd.DataFrame:
+    """The metric groups the outlier test is not valid for (rule b3), with the reason and the numbers behind it: what `score_panel` withdrew. Pure."""
+    return invalid_outlier_groups(panel, _cfg.DATA_SUSPECT_MIN_DEV if min_dev is None else min_dev)
+
+
+def score_panel(panel: pd.DataFrame, small_sample_percentile: Optional[float] = None, small_sample_fraction: Optional[float] = None, min_dev: Optional[float] = None) -> pd.DataFrame:
+    """The panel (columns PANEL_COLUMNS; one row per fund and metric key, e.g. 'sharpe_slope|rolling_3y|0|v1') plus `z` (universe robust z of the metric, NaN when undefined or when the group's test is not
+    valid at the limit `min_dev`: `skipped_groups`) and `adequate`
     (True when the row's `source_rows` is NOT both below the nature's `small_sample_percentile` and below `small_sample_fraction` of the nature's median for that metric; unknown `source_rows` counts as
     adequate: absence of evidence is not a small sample). Pure; the input is not modified."""
     small_sample_percentile = _cfg.DATA_SUSPECT_SMALL_SAMPLE_PERCENTILE if small_sample_percentile is None else small_sample_percentile
@@ -65,7 +78,8 @@ def score_panel(panel: pd.DataFrame, small_sample_percentile: Optional[float] = 
     med = g.transform("median")
     mad = (df["value"] - med).abs().groupby(df["metric"]).transform("median")
     n = g.transform("count")
-    df["z"] = np.where((mad > 0) & (n >= 5), MAD_SCALE * (df["value"] - med) / mad.replace(0, np.nan), np.nan)
+    valid = ~df["metric"].isin(skipped_groups(df, min_dev)["metric"])
+    df["z"] = np.where((mad > 0) & (n >= 5) & valid, MAD_SCALE * (df["value"] - med) / mad.replace(0, np.nan), np.nan)
     sr = df["source_rows"].astype(float)
     gn = sr.groupby([df["metric"], df["nature"]])
     p_lo = gn.transform(lambda s: np.nanpercentile(s, small_sample_percentile) if s.notna().sum() >= 5 else np.nan)
@@ -148,7 +162,7 @@ def exempted_hits(panel: pd.DataFrame, exemptions: Mapping, family_of: Optional[
     """The rows the exemptions withdrew (columns of `score_panel` plus `quantity`): what `find_suspects` would have counted without them. Keeps every exemption visible (no silent exemption). Pure."""
     min_dev = _cfg.DATA_SUSPECT_MIN_DEV if min_dev is None else min_dev
     low_vol_floor = _cfg.DATA_SUSPECT_LOW_VOL_FLOOR if low_vol_floor is None else low_vol_floor
-    scored = score_panel(panel, small_sample_percentile, small_sample_fraction)
+    scored = score_panel(panel, small_sample_percentile, small_sample_fraction, min_dev)
     return _split_hits(scored, min_dev, exemptions, dict(family_of or {}), low_vol_floor)[1]
 
 
@@ -157,7 +171,7 @@ def degenerate_hits(panel: pd.DataFrame, *, min_dev: Optional[float] = None, sma
     """The rows the degenerate-ratio rule withdrew (columns of `score_panel` plus `quantity`): extreme ratios on a near-zero volatility denominator. No silent rule: the report lists them. Pure."""
     min_dev = _cfg.DATA_SUSPECT_MIN_DEV if min_dev is None else min_dev
     low_vol_floor = _cfg.DATA_SUSPECT_LOW_VOL_FLOOR if low_vol_floor is None else low_vol_floor
-    scored = score_panel(panel, small_sample_percentile, small_sample_fraction)
+    scored = score_panel(panel, small_sample_percentile, small_sample_fraction, min_dev)
     return _split_hits(scored, min_dev, None, {}, low_vol_floor)[2]
 
 
@@ -179,7 +193,7 @@ def find_suspects(panel: pd.DataFrame, nav_flags: Optional[Mapping[str, str]] = 
     min_dev = _cfg.DATA_SUSPECT_MIN_DEV if min_dev is None else min_dev
     min_metrics = _cfg.DATA_SUSPECT_MIN_FLAGGED_METRICS if min_metrics is None else min_metrics
     nav_flags, family_of = dict(nav_flags or {}), dict(family_of or {})
-    scored = score_panel(panel, small_sample_percentile, small_sample_fraction)
+    scored = score_panel(panel, small_sample_percentile, small_sample_fraction, min_dev)
     low_vol_floor = _cfg.DATA_SUSPECT_LOW_VOL_FLOOR if low_vol_floor is None else low_vol_floor
     hit, _exempted, _degenerate = _split_hits(scored, min_dev, exemptions, family_of, low_vol_floor)
     per_fund = hit.groupby("isin").agg(n_metrics=("quantity", "nunique"), max_abs_z=("z", lambda s: float(s.abs().max())))   # n_metrics = distinct QUANTITIES, not keys
@@ -205,12 +219,17 @@ def find_suspects(panel: pd.DataFrame, nav_flags: Optional[Mapping[str, str]] = 
 
 
 def load_panel(conn: "psycopg.Connection") -> pd.DataFrame:
-    """The in-universe panel of stored metrics for find_suspects: one row per (fund, metric key 'metric|horizon|real_flag|version'), with `source_rows`. Read-only."""
+    """The in-universe panel of stored metrics for find_suspects: one row per (fund, metric key 'metric|horizon|real_flag|version'), with `source_rows`. Only rows of the last evaluation of their fund and
+    family (`shared/metric_run_version.py`): a leftover is never a deviation, nor part of the median the others are judged against. Read-only."""
     rows = conn.execute(
-        "SELECT m.isin, f.fund_nature, m.metric || '|' || m.horizon || '|' || m.real_flag || '|' || m.metric_version, m.value, m.source_rows "
+        "SELECT m.isin, f.fund_nature, m.metric || '|' || m.horizon || '|' || m.real_flag || '|' || m.metric_version, m.value, m.source_rows, m.algorithm_version "
         "FROM fund_metrics m JOIN fund_master f ON f.isin = m.isin WHERE f.in_current_universe = 1 AND f.fund_nature IS NOT NULL AND m.value IS NOT NULL "
         "AND m.horizon <> ALL(%s)", (list(_cfg.REPORT_ONLY_HORIZONS),)).fetchall()   # FND-0492: report-only horizons are never a selection input
-    return pd.DataFrame([tuple(r) for r in rows], columns=list(PANEL_COLUMNS))
+    df = pd.DataFrame([tuple(r) for r in rows], columns=[*PANEL_COLUMNS, "algorithm_version"])
+    current = current_mask(df, load_run_tokens(conn))
+    if not current.all():
+        _log.info("[DATA_SUSPECT] %d leftover rows of %d funds not read (older than the last evaluation of their family)", int((~current).sum()), df.loc[~current, "isin"].nunique())
+    return df.loc[current, list(PANEL_COLUMNS)].reset_index(drop=True)
 
 
 # ---- consumers: the live scorer, the promotion gate and the point-in-time backtest (FND-0394 phase 2) -----------------------------------------------------------------------
@@ -237,6 +256,9 @@ def load_suspect_reasons(conn: "psycopg.Connection", as_of=None) -> dict:
     panel = load_panel(conn)
     if panel.empty:
         return {}
+    skipped = skipped_groups(panel)
+    if len(skipped):
+        _log.info("[DATA_SUSPECT] outlier test skipped on %d metric groups (rule b3): %s", len(skipped), "; ".join(f"{r.metric} {r.reason}" for r in skipped.itertuples()))
     return reasons_by_isin(find_suspects(panel, None, load_family_map(conn), exemptions=load_effective_exemptions(conn, as_of)))
 
 

@@ -59,10 +59,11 @@ def test_load_fund_metrics_for_scoring_returns_mixed_case_columns(
         CREATE TABLE fund_metrics (
             isin text NOT NULL, metric text NOT NULL, horizon text NOT NULL,
             value double precision, real_flag smallint NOT NULL DEFAULT 0,
-            metric_version text NOT NULL DEFAULT 'v1',
+            metric_version text NOT NULL DEFAULT 'v1', algorithm_version text,
             PRIMARY KEY (isin, metric, horizon, real_flag, metric_version)
         )
     """)
+    conn.execute("CREATE TABLE fund_metric_family_state (isin text, metric_version text, family text, family_token text)")      # FND-0438: no state = no row is judged a leftover
     conn.execute("""
         INSERT INTO fund_master VALUES
         ('X1', 'Fund X', 'Renta Variable', 4, 'Broad', 'Investment Grade', 0.015,

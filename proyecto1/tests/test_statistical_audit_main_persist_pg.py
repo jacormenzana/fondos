@@ -24,7 +24,7 @@ _spec.loader.exec_module(runner)
 
 _TABLES = (
     "fund_master", "fund_cost_schedule", "fund_kiid_metadata", "fund_nav_monthly", "series_inflation", "series_macro", "db_document_catalogue",
-    "fund_metrics", "fund_metric_timeseries", "fund_metric_alerts", "fund_metric_state", "nav_sources", "p2_pipeline_log", "ingestion_log",
+    "fund_metrics", "fund_metric_timeseries", "fund_metric_alerts", "fund_metric_state", "fund_metric_family_state", "nav_sources", "p2_pipeline_log", "ingestion_log",
     "audit_statistic", "audit_finding", "audit_finding_isin", "audit_run", "audit_accepted_finding", "audit_exception_event",
 )
 _AUDIT_TABLES = ("audit_statistic", "audit_finding", "audit_finding_isin", "audit_run")
@@ -186,3 +186,16 @@ def test_main_persists_a_full_complete_run_and_a_rerun_replaces_it(monkeypatch, 
 
     assert _run_main(monkeypatch, audit_db, domain, run_id) == 0
     assert _stored(audit_db, run_id) == first                       # the same run id replaces its rows, it never adds to them
+
+
+def test_the_p2_audit_counts_a_leftover_row_and_does_not_judge_it(audit_db):
+    """FND-0438 audit 1: a row older than the last evaluation of its fund and family is what rule c2 of the P2 gate reports; here it would be a hard finding on a number P2 no longer publishes."""
+    isin = ISINS[1]
+    audit_db.execute("UPDATE fund_metrics SET algorithm_version = '20200102' WHERE isin = %s", (isin,))              # the seed's 'E2E' is not a version
+    audit_db.execute("UPDATE fund_metrics SET value = 0.7, algorithm_version = '20200101' WHERE isin = %s AND metric = 'max_dd' AND horizon = 'since_inception'", (isin,))
+    n = audit_db.execute("SELECT count(*) FROM fund_metrics WHERE isin = %s AND metric = 'max_dd' AND horizon = 'since_inception'", (isin,)).fetchone()[0]
+    offenders = lambda run: {i for f in run.findings if f["rule_id"] == "MAX_DD_RANGE" for i in f["violating_isins"]}   # noqa: E731
+    assert isin in offenders(runner.run_p2_audit(audit_db))                  # no state row: not judged a leftover, so the audit reads it
+    audit_db.execute("INSERT INTO fund_metric_family_state (isin, metric_version, family, input_hash, family_token, calculated_at) VALUES (%s, 'v1', 'risk', 'h', '20200102', current_date)", (isin,))
+    run = runner.run_p2_audit(audit_db)
+    assert run.populations["leftover_rows_not_read"] == n and isin not in offenders(run) and DEFECT_ISIN in offenders(run)

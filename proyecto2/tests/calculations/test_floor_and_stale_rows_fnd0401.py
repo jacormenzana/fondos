@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """FND-0401 (2026-11-08): a minimum sample for the rolling slope, and no stale statistic left behind by a family that skips one.
 
-R-7: imports only rolling_stats, regime_returns and metrics_writer's pure helper (no pipeline, no DB; the real deletion is in test_metrics_writer_pg.py).
+R-7: imports only rolling_stats, regime_returns and metrics_writer's pure helper (no pipeline, no DB; the real deletion is in test_stale_sweep_fnd0438_pg.py).
 Evidence behind it (FND-0393 forensics of the 22 funds with |MAD-Z| >= 50): 11 were `sharpe_slope|rolling_3y` published on 3-7 observations where the nature's norm is 36; and 1,870 of the 1,891 funds
 with fewer than REGIME_MIN_OBS expansion months still carried a return_ann_expansion computed when the regime held more months.
 """
@@ -19,10 +19,11 @@ import pandas as pd
 
 from shared import config
 from src.calculations.regime_returns import (
-    CRISIS_STAT_NAMES, MIN_OBS_REGIME, REGIME_STAT_BASES, _REGIME_SUFFIX, compute_regime_returns, regime_owned_metrics,
+    CRISIS_STAT_NAMES, MIN_OBS_REGIME, REGIME_STAT_BASES, _REGIME_SUFFIX, compute_regime_returns,
 )
 from src.calculations.rolling_stats import compute_timeseries_snapshots, slope_metric_keys
-from src.writers.metrics_writer import unproduced_pairs
+from shared.p2_dq_gate import family_of
+from src.writers.metrics_writer import stale_keys
 
 
 def _ts(n, metric="sharpe", real_flag=0, window="rolling_3y", isin="A1"):
@@ -64,14 +65,7 @@ def test_the_slope_keys_are_the_ones_the_function_publishes():
     assert produced == set(slope_metric_keys())
 
 
-# ------------------------------------------------------------------------------------------ what a family owns and may not leave behind
-def test_the_regime_family_owns_exactly_its_per_regime_statistics_and_the_crisis_scores():
-    owned = regime_owned_metrics()
-    assert len(owned) == len(_REGIME_SUFFIX) * len(REGIME_STAT_BASES) + len(CRISIS_STAT_NAMES) == 37
-    assert ("return_ann_expansion", 0) in owned and ("max_dd_shock_energetico", 0) in owned and ("crisis_stress_score_ttr", 0) in owned
-    assert not any(m.startswith("n_obs_") or m == "regime_coverage_ratio" for m, _ in owned)          # written on every run: never deleted
-
-
+# ------------------------------------------------------------------------------------------ what a family no longer produces must go
 def _nav(n=120):
     rng = np.random.default_rng(42)
     return pd.DataFrame({"date": pd.date_range("2015-01-31", periods=n, freq="ME"), "nav": 100.0 * np.cumprod(1 + rng.normal(0.005, 0.02, n))})
@@ -83,38 +77,20 @@ def _regime_df(counts, n=120):
     return pd.DataFrame({"regime": labels[:n]}, index=pd.date_range("2015-01-31", periods=n, freq="ME"))
 
 
-def test_what_a_run_produces_is_inside_what_the_family_owns_plus_what_it_always_writes():
+def test_what_a_run_produces_belongs_to_the_regime_family_in_the_registry():
     regimes = list(_REGIME_SUFFIX)
-    counts = {regimes[0]: 40, regimes[1]: 30, regimes[2]: MIN_OBS_REGIME - 1}                       # one regime below the floor
-    out = compute_regime_returns(_nav(), _regime_df(counts))
-    produced = {(m, rf) for m, _, rf in out}
-    always = {(m, rf) for m, rf in produced if m.startswith("n_obs_") or m == "regime_coverage_ratio"}
-    assert produced - always <= set(regime_owned_metrics())                                          # nothing is published that the family does not own
+    out = compute_regime_returns(_nav(), _regime_df({regimes[0]: 40, regimes[1]: 30, regimes[2]: MIN_OBS_REGIME - 1}))          # one regime below the floor
+    assert out and {family_of(m) for m, _, _ in out} == {"regime"}                                    # an unregistered name would never be swept
+    assert {family_of(f"{b}_{s}") for b in REGIME_STAT_BASES for s in _REGIME_SUFFIX.values()} | {family_of(n) for n in CRISIS_STAT_NAMES} == {"regime"}
 
 
 def test_a_regime_below_the_floor_leaves_its_statistics_in_the_stale_set_and_only_those():
     regimes = list(_REGIME_SUFFIX)
-    below = regimes[2]
-    counts = {regimes[0]: 60, regimes[1]: 40, below: MIN_OBS_REGIME - 1}
-    out = compute_regime_returns(_nav(), _regime_df(counts))
-    stale = unproduced_pairs(regime_owned_metrics(), [(m, rf) for m, _, rf in out])
+    below, covered = regimes[2], regimes[0]
+    before = compute_regime_returns(_nav(), _regime_df({covered: 60, regimes[1]: 30, below: 30}))      # the regime used to hold 30 months
+    today = {(m, rf) for m, _, rf in compute_regime_returns(_nav(), _regime_df({covered: 60, regimes[1]: 40, below: MIN_OBS_REGIME - 1}))}
+    not_rewritten = [(m, "since_inception", rf, "v1") for m, _, rf in before if (m, rf) not in today]
+    stale = {k[0] for k in stale_keys(not_rewritten, {"regime"})}
     suffix = _REGIME_SUFFIX[below]
-    assert (f"return_ann_{suffix}", 0) in stale and (f"vol_ann_{suffix}", 0) in stale                # the regime that dropped under 12 months: its old rows must go
-    covered = _REGIME_SUFFIX[regimes[0]]
-    assert (f"return_ann_{covered}", 0) not in stale                                                 # a covered regime keeps its rows
-    assert ("n_obs_" + suffix, 0) not in stale                                                       # n_obs is always rewritten, never owned
-
-
-def test_unproduced_pairs_is_sorted_deduplicated_and_keyed_by_real_flag():
-    assert unproduced_pairs([("b", 0), ("a", 0), ("a", 1), ("a", 0)], [("a", 0)]) == [("a", 1), ("b", 0)]
-    assert unproduced_pairs([("a", 0)], [("a", 0), ("z", 1)]) == []
-    assert unproduced_pairs([], [("a", 0)]) == []
-
-
-# ------------------------------------------------------------------------------------------ the wiring
-def test_the_pipeline_deletes_what_the_regime_family_and_the_slope_block_no_longer_produce():
-    src = (_ROOT / "proyecto2" / "src" / "pipeline" / "run_pipeline.py").read_text(encoding="utf-8")
-    assert "owned=regime_owned_metrics," in src                                                      # only the regime family declares ownership
-    assert src.count("owned=") == 1 and src.count("_delete_unproduced(") == 2                        # the family runner and the slope block
-    assert src.index("spec.writer(") < src.index("spec.owned()")                                     # delete AFTER the write of today's rows
-    assert "slope_metric_keys()" in src
+    assert {f"return_ann_{suffix}", f"vol_ann_{suffix}"} <= stale                                     # the regime that dropped under 12 months: its old rows must go
+    assert not any(m.endswith(_REGIME_SUFFIX[covered]) for m in stale) and f"n_obs_{suffix}" not in stale

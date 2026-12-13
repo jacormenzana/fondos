@@ -2,7 +2,9 @@
 fund_metric_timeseries. get_metric_spec() resolves any metric name (§2 scope,
 auditStatisticalDataDistributionP2Metrics.md — 111 metrics in production) to
 a MetricSpec via explicit overrides, then a beta_*/n_obs_* prefix rule, then
-a regime-suffix rule, then a conservative default.
+the kind declared in the P2 metric registry (shared/p2_dq_gate.REGISTRY, FND-0438:
+a rank or a fraction is bounded_unit, also when it has no override here), then a
+regime-suffix rule, then a conservative default.
 
 Regime-suffixed variants of the 5 curated metrics (return_ann_<regime>, etc.)
 inherit their base metric's statistical type but are marked
@@ -16,6 +18,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from typing import Literal
+
+from shared.p2_dq_gate import KIND_FRACTION, metric_def
 
 StatisticalType = Literal[
     "continuous_positive", "continuous_signed", "bounded_unit",
@@ -39,6 +43,8 @@ class MetricSpec:
 _DEFAULT_CONTINUOUS_SIGNED = MetricSpec(
     "*", "continuous_signed", True, True, True, 30, 1e-6, ("GLOBAL", "PEER"),
 )
+
+_DEFAULT_FRACTION = MetricSpec("*", "bounded_unit", True, False, True, 30, 1e-6, ("GLOBAL",))
 
 METRIC_OVERRIDES: dict[str, MetricSpec] = {
     "vol_ann": MetricSpec("vol_ann", "continuous_positive", True, True, True, 30, 1e-6, ("GLOBAL", "PEER")),
@@ -93,6 +99,10 @@ def get_metric_spec(metric: str) -> MetricSpec:
     for prefix, spec in _PREFIX_RULES:
         if metric.startswith(prefix):
             return spec
+
+    registered = metric_def(metric)                     # before the regime rule: 'vol_ann_pctile_self' starts with a base metric and is a fraction
+    if registered is not None and registered.kind == KIND_FRACTION:
+        return replace(_DEFAULT_FRACTION, metric=metric)
 
     for base in _REGIME_METRIC_BASES:
         if metric != base and metric.startswith(base + "_"):

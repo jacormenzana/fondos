@@ -93,7 +93,7 @@ IQR fence (1.5×) and MAD robust-z (> 3.5; extremes > 5).
 |---|---|
 | `max_dd ∈ [−1, 0]` | Drawdown sign or scale error |
 | `vol_ann ≥ 0`, `srri_volatility ≥ 0` | Negative dispersion — impossible |
-| `srri_nav ∈ {0, 1, 2, 3, 4, 5, 6, 7}` (integer) | Bucket out of range |
+| `srri_nav ∈ {1, 2, 3, 4, 5, 6, 7}` (integer) or NULL (not computable; never 0) | Bucket out of range |
 | `pct_positive_months + pct_negative_months ≤ 1` | Month-share overflow |
 | `vol_ann > 0` when `return_ann ≠ 0` (horizon > 1m) | ~~Frozen/flat NAV → Sharpe/Sortino → ∞~~ **Corrected (2026-09-15):** this form is not a true invariant — a flat *nonzero* periodic return legitimately produces `vol_ann == 0` without a frozen NAV. Replaced by `FROZEN_NAV_ZERO_VOL`: `not (vol_ann == 0 and periodic_return_variance > 0.0001)`, `periodic_return_variance` derived directly from `fund_nav_monthly` (never from `vol_ann` itself, which would make the check circular). |
 | `sortino ≥ sharpe` (same group; downside ⊆ total vol) | ~~Downside-dev defect~~ **Corrected (2026-09-13):** the unconditional form is false whenever excess return is negative. Replaced by `SORTINO_VS_SHARPE_UP` (`sortino >= sharpe` when `excess_return > 0`) and `SORTINO_VS_SHARPE_DOWN` (`sortino <= sharpe` when `excess_return < 0`), both `PLAUSIBILITY` not `HARD_INVARIANT`. |
@@ -120,7 +120,7 @@ IQR fence (1.5×) and MAD robust-z (> 3.5; extremes > 5).
 | `max_dd` | −1.0 – 0 |
 | `return_ann` | ≈ −0.9 – 3.0 |
 | `sharpe`, `sortino` | ≈ −10 – 10 |
-| `srri_nav` | 0 – 7 |
+| `srri_nav` | 1 – 7 |
 | `upside_capture`, `downside_capture`, `capture_ratio` | −5 – 5 |
 | `macro_r2` | 0 – 1 |
 | `beta_*` | Family-specific; VIF > 10 pruned to NULL by design |

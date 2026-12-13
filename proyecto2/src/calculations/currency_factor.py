@@ -149,6 +149,20 @@ def eur_view_currencies(fund_currency: str | None, asset_currency: str | None) -
     return class_ccy, class_ccy
 
 
+def fx_series_missing(conn, fund_currency: str | None, asset_currency: str | None) -> bool:
+    """True when the fund has a currency exposure P2 knows how to measure and the exchange-rate series behind it is absent: an outage of the input, not a fund without exposure. The caller then keeps the
+    stored rows instead of deleting them as no longer produced (FND-0438)."""
+    asset_ccy, class_ccy = eur_view_currencies(fund_currency, asset_currency)
+    if not config.FX_CONTRIBUTION_EUR_VIEW_ENABLED or config.EUR_NAV_CONVERSION_ENABLED:
+        class_ccy = None                                          # only the exposure currency is read
+    for ccy in {asset_ccy, class_ccy} - {None}:
+        if ccy in _FX_INDICATORS:
+            s = load_fx_eur_divisa(conn, ccy)
+            if s is None or s.empty:
+                return True
+    return False
+
+
 def eur_view_decomposition(r_total, r_fx_asset, r_fx_class=None) -> dict:
     """Annual FX contribution seen by a EUR investor, from aligned monthly LOG returns.
 

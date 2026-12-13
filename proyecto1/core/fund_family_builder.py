@@ -59,11 +59,11 @@ sys.path.insert(0, str(_ROOT))
 
 try:
     from proyecto1.core.classify_utils import (  # BL-64e DRY (P#11); FND-0244: the family arbitration reuses the one classifier
-        RFC_INCOMPATIBLE_FAMILIES, detect_nature_from_kiid, resolve_nature_evidence,
+        RFC_INCOMPATIBLE_FAMILIES, detect_nature_from_kiid, realised_vol_band, resolve_nature_evidence,
     )
     from proyecto1.core.benchmark_normalizer import merge_benchmark_sources
 except ImportError:
-    from core.classify_utils import RFC_INCOMPATIBLE_FAMILIES, detect_nature_from_kiid, resolve_nature_evidence
+    from core.classify_utils import RFC_INCOMPATIBLE_FAMILIES, detect_nature_from_kiid, realised_vol_band, resolve_nature_evidence
     from core.benchmark_normalizer import merge_benchmark_sources
 
 try:
@@ -501,7 +501,7 @@ def _load_family_evidence(conn, members: list[dict]) -> list[dict]:
     bmk = merge_benchmark_sources(conn.execute(
         f"SELECT ISIN, source, asset_class, benchmark_role, benchmark_name, confidence FROM fund_benchmarks "
         f"WHERE source IN ('MORNINGSTAR','KIID') AND ISIN IN ({ph})", isins).fetchall())
-    band = {r[0]: int(round(float(r[1]))) for r in conn.execute(
+    band = {r[0]: realised_vol_band(r[1]) for r in conn.execute(
         f"SELECT ISIN, value FROM fund_metrics WHERE metric = 'srri_nav' AND horizon = 'since_inception' AND real_flag = 0 "
         f"AND value IS NOT NULL AND ISIN IN ({ph})", isins).fetchall()}
     out = []

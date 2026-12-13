@@ -28,7 +28,7 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-CODE_VERSION = "pit-2"                       # bump when a PIT calculation changes (forces a cache miss); pit-2 2026-11-29: t-local variance centre
+CODE_VERSION = "pit-3"                       # bump when a PIT calculation changes (forces a cache miss); pit-2 2026-11-29: t-local variance centre; pit-3 2026-12-13: an uncomputable srri_nav is NaN, not 0
 DEFAULT_MAX_BYTES = 2 * 1024 ** 3            # 2 GiB
 
 

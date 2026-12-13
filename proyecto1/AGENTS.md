@@ -36,7 +36,7 @@ Each block exposes `classify_fund(name, kiid_text, ...)` and `get_universe_isins
 > split are never arbitrated. Any change to a nature rule: measure old-vs-new over the whole universe first.
 
 **Which source may set an attribute** (KIID primary; DB factsheet, Morningstar and P2 realised are secondary; divergences at `INFO`; ARB-1 and the
-`srri_nav` veto are registered exceptions `EXC-NAT-ARB1` / `EXC-NAT-SRRI-NAV`): `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`. A new read of a non-KIID
+`srri_nav` veto (read only through `classify_utils.realised_vol_band`: 1-7, or None = unknown, never clamped) are registered exceptions `EXC-NAT-ARB1` / `EXC-NAT-SRRI-NAV`): `doc/reglas/NORMAS_FUENTES_EVIDENCIA.md`. A new read of a non-KIID
 source in P1 is declared in `shared/source_policy.py`, or `tests/test_source_policy.py` fails.
 
 ### KIID_Status state machine

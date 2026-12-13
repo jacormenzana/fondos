@@ -72,6 +72,9 @@ INGESTION_ALLOWLIST: dict = {
     "shared/factsheet_evidence/store.py::<module>": ("metadata", "SQL constant of the framework's edition reader (load_editions, claimed by its policies)"),
     # catalogues that only NAME srri_nav / the tables (a P2 metric, schema checks, owner tool registry)
     "shared/data_suspect.py::<module>": ("metadata", "P2 metric name"),
+    "shared/p2_dq_gate.py::<module>": ("metadata", "P2 metric registry: domain, sample and NULL meaning of srri_nav (FND-0438)"),
+    "shared/p2_dq_gate.py::_build_registry": ("metadata", "P2 metric registry"),
+    "shared/p2_dq_gate.py::check_presence": ("audit_only", "P2 data-quality gate: srri_nav against its own volatility, read-only"),
     "shared/data_suspect.py::pit_panel": ("metadata", "P2 metric panel of the PIT frame"),
     "shared/metric_labels.py::legend_lines": ("metadata", "P2 metric legend"),
     "shared/owner_vault.py::wanted_by": ("metadata", "owner migration registry lookup"),

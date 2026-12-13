@@ -112,6 +112,7 @@ proyecto2/
       test_metric_state_scoped_run_fnd0144.py
       test_min_nav_rows_clear_fnd0168.py
       test_nav_data_freshness_delta_20260927.py
+      test_p2_run_e2e_fnd0438_pg.py
       test_refresh_matviews_and_update_isin.py
       test_rolling_prune_wiring_fnd0301.py
       test_run_pipeline_writes_pg.py
@@ -142,6 +143,8 @@ proyecto2/
       test_validate_nav_unshared_jump_fnd0392.py
     writers/
       test_metrics_writer_pg.py
+      test_stale_sweep_fnd0438.py
+      test_stale_sweep_fnd0438_pg.py
 ```
 <!-- AUTO:END p2-module-map -->
 
@@ -210,10 +213,22 @@ quarantines like any `validate_nav` failure. The thresholds are not calibrated o
 (`control.audit_statistic`, population `INVARIANT`, `shared/statistical_audit/applicability.py`), so a clean rule leaves a trace; `shared/family_scope.py` reduces per-ISIN flags to per-family ones.
 
 **Minimum sample before publishing (FND-0401):** a regime statistic (return_ann / vol_ann / sharpe / sortino / max_dd of a regime, the two `crisis_stress_score_*`) is published only when the fund has `REGIME_MIN_OBS` (12) months in that regime, and a rolling slope
-(`sharpe_slope`, `return_ann_slope`) only from `ROLLING_SLOPE_MIN_OBS` (12) points. A family run now DELETES the owned statistics it did not produce (`metrics_writer.delete_unproduced`; the owned set is `regime_returns.regime_owned_metrics()`), so a fund that falls below the floor
+(`sharpe_slope`, `return_ann_slope`) only from `ROLLING_SLOPE_MIN_OBS` (12) points. A statistic a run stops producing is DELETED by the stale-row sweep (next paragraph), so a fund that falls below the floor
 loses the old row instead of keeping it. A fund served from the cache keeps its rows until its inputs change; the one-shot catch-up is `scripts/mig/fondos/clean_stale_metric_rows.py` (dry run by default, `--apply` is owner-only). Raising the regime floor (24 would leave 2 of the 22 extreme
 funds) is a policy decision, not a default. Read-only investigation tools: `scripts/audit/nav/nav_forensics.py` (verdict per extreme fund), `scripts/audit/nav/fund_dossier.py` (one fund: anomalous rows with a STALE_REGIME / SMALL_SLOPE / SMALL_SAMPLE flag, calendar returns, downside drill-down),
 `scripts/audit/p3/nature_move_impact.py` (simulates a `Fund_Nature` change through the P3 builder without writing).
+
+**Stale-row sweep (FND-0438, `P2_STALE_ROW_SWEEP_ENABLED` ON, replaces FND-0401's partial deletion):** P2 upserts, so a row a family no longer produces (a currency contribution of a fund that became hedged, a percentile on fewer than 12 points, a crisis window the NAV
+does not fill) used to keep its old value. At the end of each recomputed fund, inside its transaction, `metrics_writer.sweep_unproduced` deletes every `fund_metrics` row with another `batch_id` whose family the run EVALUATED (the owner family comes from the registry in `shared/p2_dq_gate.py`);
+`sweep_category_signals` does the same for `*_pctile_cat` / `*_zscore_cat` after the category snapshot. Never deleted: a family that did not run, or whose GLOBAL input is missing (no macro factors, regime history, FX series, daily NAV or CPI: an outage is not an answer, `run_pipeline._family_evaluated`),
+an unregistered metric, anything in a `--from-date` / `--to-date` run. `rows_swept=` in RUN_SUMMARY, one `SWEEP` row per fund in `p2_pipeline_log`. Rows of funds served from the cache: one-shot `scripts/mig/fondos/clean_srri_zero_and_leftover_rows.py` (dry run by default, `--apply` is owner-only).
+
+**Data-quality gate (FND-0438, `shared/p2_dq_gate.py`, `P2_DQ_GATE_MODE` = `OFF` | `SHADOW` | `ENFORCE`, ships `SHADOW`):** after the last write of a full run (not of a targeted `--isin` one) and before the matview refresh, the declarative registry (family, kind, domain, minimum sample and NULL meaning of every metric; the
+audit's bounds and the suspicion predicate read the same one) is checked against the stored universe. Rules: `a` domain, `b1` / `b2` one repeated value on >= 10 % of a continuous or >= 25 % of a rank group, `b3` groups whose robust outlier test is not valid, `c1` presence against the NAV history and SRRI against
+volatility, `c2` row version against the last evaluation of its family. `a`, `c1`, `c2` are HARD. SHADOW logs everything (step `DQ_GATE`, one row per rule) and changes nothing; ENFORCE + a HARD finding = status ERROR and no matview refresh. Read-only by hand: `python -m shared.p2_dq_gate`.
+A new metric must be registered there, or the gate warns and the sweep ignores it.
+
+**`srri_nav` is 1-7 or NULL (FND-0438):** NULL = not computable (fewer than 13 NAV, or a volatility above 500 %). It was 0 until 2026-12-13, which P1 read as the lowest volatility band and P3 as the lowest risk.
 
 **Volatility floor for the ratios (FND-0405, `RATIO_VOL_FLOOR_ENABLED` ON, `RATIO_MIN_VOL_ANN` = 0.001, `shared/ratio_floor.py`):** P2 does not publish a Sharpe, a per-regime Sharpe or a `ret_vol_simple` whose own annualised volatility is below 0.1% a year (`returns.sharpe_ratio`,
 `sharpe_ratio_from_returns`, `ret_vol_simple`, `rolling_stats._roll_sharpe`): arithmetic on a near-zero denominator (a Sharpe of -66 on a 0.37% volatility). The ratio is NaN, which the writer stores as a NULL row (`value = excluded.value`, never a stale value). Same number as the Sortino's guard on the downside

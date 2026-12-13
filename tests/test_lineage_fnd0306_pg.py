@@ -41,7 +41,7 @@ def test_a_recompute_of_a_scenario_fund_moves_the_scoped_digest_and_one_outside_
 def test_a_deletion_without_a_new_stamp_is_seen(pg_conn):
     _seed(pg_conn)
     before = ln.compute(pg_conn, ["IE0001"])
-    pg_conn.execute("DELETE FROM fund_metrics WHERE isin = 'IE0001' AND metric = 'm0_20261112'")   # what delete_unproduced does
+    pg_conn.execute("DELETE FROM fund_metrics WHERE isin = 'IE0001' AND metric = 'm0_20261112'")   # what sweep_unproduced does
     state, detail = ln.verdict(before, ln.compute(pg_conn, ["IE0001"]))
     assert state == ln.MISMATCH and "rows 5 -> 4" in detail
 

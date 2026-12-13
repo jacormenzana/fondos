@@ -268,7 +268,7 @@ def test_data_suspect_excludes_through_the_scorers_own_filter_and_an_exemption_l
     cmp = base.merge(got, on=["as_of", "isin", "subportfolio"], suffixes=("_base", "_ds"))
     assert (cmp["eligible_base"] | ~cmp["eligible_ds"]).all()                  # the rule only ever REMOVES eligibility
     import shared.data_suspect as ds
-    quantities = {f"{m}|since_inception" for m in ds.PIT_METRICS}
+    quantities = {f"{m}|since_inception" for m in (*ds.PIT_METRICS, "vol_ann")}      # at a bar of 3 only the open-domain metrics can flag (FND-0438 rule b3), the volatility among them
     lifted, _ = _run(world, data_suspect={"family_of": {}, "exemptions": {i: quantities for i in hit["isin"].unique()}})
     still = lifted[lifted["exclusion_reason"].fillna("").str.startswith("data_suspect:") & lifted["isin"].isin(hit["isin"].unique())]
     assert len(still) < len(hit)                                               # a verified-genuine exemption (today's registry) stops counting in the past too

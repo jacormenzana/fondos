@@ -1131,6 +1131,15 @@ ROLLING_WINDOW_COVERAGE_TOLERANCE_DAYS: int = 35
 # census that day: 446,655 rows in 1,148 funds, exported to out/audit/fnd0443_export_20261127/rows_to_delete.parquet. The audit rule TIMESERIES_WINDOW_COVERAGE
 # runs while this is ON. Rollback = False stops further deletions; deleted rows come back only from the export.
 ROLLING_UNCOVERED_PRUNE_ENABLED: bool = True
+# FND-0438 audit 1 (owner order 2026-12-13): a fund P2 recomputes keeps no fund_metrics row that the run did not produce, for every family (metrics_writer.sweep_unproduced inside the per-fund
+# transaction, sweep_category_signals after the category snapshot). Measured that day: 5,402 leftovers in 761 recomputed funds, 345 of them read by the P3 scorer. A family whose GLOBAL input is missing
+# (no CPI, no macro factors, no FX series, no regime history, no daily NAV) is not swept: an outage never deletes. Rollback = False stops the deletions; a deleted row comes back with a recompute.
+P2_STALE_ROW_SWEEP_ENABLED: bool = True
+# The deterministic data-quality gate at the end of a full P2 run, before the matviews (shared/p2_dq_gate.py: rules a, b1, b2, b3, c1, c2). OFF = not run. SHADOW = the whole result goes to the log and to
+# p2_pipeline_log (step DQ_GATE), the run is not affected. ENFORCE = a HARD finding (a, c1, c2) fails the run: status ERROR and no matview refresh. b1 / b2 / b3 never fail a run.
+P2_DQ_GATE_MODE: str = "SHADOW"
+P2_DQ_MASS_CONTINUOUS: float = 0.10       # b1: measured 2026-12-13 on 279 continuous groups: p99 2.9 %, maximum 8.9 %
+P2_DQ_MASS_FRACTION: float = 0.25         # b2: ranks and fractions; the legitimate groups are named in p2_dq_gate.MASS_ALLOWLIST
 
 # FND-0426 (selection-quality package I): the `ytd` horizon documented in SCHEMA_REFERENCE had no producer. `returns.ytd_return` is the cumulative (never annualized)
 # nominal and real return since the last NAV on or before the prior Dec 31, which must lie within YTD_BASE_MAX_STALENESS_BDAYS business days of it (else no row); a fund

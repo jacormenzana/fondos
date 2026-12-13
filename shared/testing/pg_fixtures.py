@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from pathlib import Path
 from typing import Iterator
 
 import pytest
@@ -237,3 +238,37 @@ def pg_app_conn(pg_conn: "psycopg.Connection") -> "psycopg.Connection":
     built their own toy schema (SQLite retirement, FND-0102)."""
     pg_conn.execute("SET search_path = gold, silver, bronze, control, public")
     return pg_conn
+
+
+_DDL_DIR = Path(__file__).resolve().parents[2] / "db" / "pg"
+_DDL_FILES = ("00_roles_schemas", "10_bronze", "20_silver", "30_gold", "35_control", "40_matviews")
+
+
+@pytest.fixture()
+def pg_fresh_db(monkeypatch) -> Iterator["psycopg.Connection"]:
+    """A whole database of its own, built from the real db/pg DDL and dropped at teardown, for a test that runs a pipeline end to end: the pipeline opens its own connections and commits, so neither a savepoint nor
+    a private schema isolates it. FONDOS_PG_DSN points at it for the test and the backlog and owner DSNs are removed, so nothing the code opens can reach another database. Yields an autocommit connection with the
+    application's search_path, for the seeds and the checks."""
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+    dsn = _require_pg()
+    name = f"fondos_e2e_{uuid.uuid4().hex[:10]}"
+    with psycopg.connect(dsn, autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{name}"')
+    own_dsn = make_conninfo(**{**conninfo_to_dict(dsn), "dbname": name})
+    conn = None
+    try:
+        with psycopg.connect(own_dsn, autocommit=True) as ddl:
+            for stem in _DDL_FILES:
+                ddl.execute((_DDL_DIR / f"{stem}.sql").read_text(encoding="utf-8"))
+        monkeypatch.setenv("FONDOS_PG_DSN", own_dsn)
+        monkeypatch.setenv("FONDOS_DB_BACKEND", "postgres")
+        for var in ("FONDOS_BACKLOG_PG_DSN", "FONDOS_BACKLOG_PG_DSN_AGENT", "FONDOS_BACKLOG_PG_DSN_HUMAN", "FONDOS_PG_DSN_OWNER"):
+            monkeypatch.delenv(var, raising=False)
+        conn = psycopg.connect(own_dsn, autocommit=True)
+        conn.execute("SET search_path = gold, silver, bronze, control, public")
+        yield conn
+    finally:
+        if conn is not None and not conn.closed:
+            conn.close()
+        with psycopg.connect(dsn, autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')

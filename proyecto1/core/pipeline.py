@@ -220,6 +220,7 @@ from core.classify_utils import (
     propagate_nature_to_restantes_type_family,              # BL-62
     resolve_nature_vote,                                    # OPT-B: nature-first vote (superseded)
     resolve_nature_evidence,                                # OPT-B3: evidence-weighted classifier
+    realised_vol_band,                                      # OPT-B3: stored srri_nav -> band 1-7, None = unknown
     _NATURE_TO_BLOCK,                                       # OPT-B: nature → block routing (R-1)
     detect_fx_share_class_mismatch,                         # BL-44-FX
     detect_asset_currency_from_name,                        # BL-44-FX / Asset_Currency
@@ -1178,8 +1179,9 @@ def run_block(
                 f"AND real_flag=0 AND value IS NOT NULL"
             ).fetchall()
         for _si, _sv in _srri_rows:
-            if _sv is not None:
-                _srri_nav_by_isin[_si] = max(1, min(7, int(_sv)))
+            _band = realised_vol_band(_sv)        # None = unknown (NULL or out of range): the fund is absent from the map, never band 1
+            if _band is not None:
+                _srri_nav_by_isin[_si] = _band
     except Exception as _srri_err:
         print(f"[WARN] OPT-B3: no se pudo cargar srri_nav: {_srri_err}")
 

@@ -5,7 +5,7 @@ Metrics lineage fingerprint (FND-0306, scope items 2 and 5): WHICH stored P2 met
 
 The fund_metrics writer (proyecto2/src/writers/metrics_writer.py) stamps every row it writes or rewrites with the run's algorithm_version and a unique
 batch_id (an upsert always re-stamps), so the distinct (algorithm_version, batch_id) pairs of a fund say which runs produced its stored rows. A pair
-alone cannot see a DELETION (replace_beta_set, delete_unproduced and an owner clean-up remove rows without re-stamping the others), so the digest also
+alone cannot see a DELETION (replace_beta_set, the P2 stale-row sweep and an owner clean-up remove rows without re-stamping the others), so the digest also
 takes the ROW COUNT of each (fund, pair). Measured on the live store 2026-11-13: 1,608,730 rows, 3,707 funds, 0 NULL stamps, 831 rows of 190 old or
 retired funds carrying the sentinel PRE_V26_UNKNOWN.
 

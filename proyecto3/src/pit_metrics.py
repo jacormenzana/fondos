@@ -21,7 +21,7 @@ truncation point (P#11: same maths, no divergent copy -- the test, not this file
   * max_dd     = min over the expanding drawdown vs running max
   * *_real     = same on NAV deflated by IPC as of t (deflation.deflate_nav: backward as-of on
     shared.deflation_alignment.cpi_lookup_dates, i.e. the NAV's own month-end with FND-0241)
-  * srri_nav   = ESMA bucket of vol_ann (srri.compute_srri: needs 13 NAV, 0 if vol > 5.0)
+  * srri_nav   = ESMA bucket of vol_ann (srri.compute_srri: needs 13 NAV; NaN = not computable, also if vol > 5.0)
 
 Dates: P2 works on the RAW NAV dates (most funds report mid/late month, not month-end) and aligns IPC
 by backward as-of on that raw date and rf on the month-end of it; this module does the same with
@@ -94,7 +94,7 @@ def _srri_tables():
     srri = load_p2_calc("srri")
     edges = np.array([t for t, _ in srri._SRRI_THRESHOLDS], dtype=float)
     buckets = np.array([b for _, b in srri._SRRI_THRESHOLDS], dtype=float)
-    return edges, buckets, 5.0                      # 5.0 = srri.compute_srri's _VOL_SANITY_CAP (local there)
+    return edges, buckets, srri._VOL_SANITY_CAP
 
 
 METRICS = ("max_dd", "return_ann", "vol_ann", "sharpe", "return_ann_real", "max_dd_real", "srri_nav", "n_obs")
@@ -221,13 +221,13 @@ def _fund_expanding(x: np.ndarray, rf_t: np.ndarray, ipc_t: "np.ndarray | None",
 
             edges, buckets, cap = _srri_tables()
             vol_full = out["vol_ann"]
-            srri = np.zeros(m)
+            srri = np.full(m, np.nan)                          # unknown until 13 NAV, as P2 stores it (NULL)
             valid = (n >= 13) & np.isfinite(vol_full) & (vol_full <= cap)
             idx = np.searchsorted(edges, vol_full[valid], side="right") - 1
             srri[valid] = buckets[np.clip(idx, 0, len(buckets) - 1)]
             out["srri_nav"] = srri
         else:
-            out["srri_nav"] = np.zeros(m)
+            out["srri_nav"] = np.full(m, np.nan)
 
         if ipc_t is not None:
             y = x / ipc_t                                      # deflated NAV up to a constant (base cancels)

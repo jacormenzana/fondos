@@ -147,6 +147,7 @@ from shared.statistical_audit.catalog_invariants import COST_INVARIANTS, P2_INVA
 from shared.statistical_audit.catalog_metric_bounds import METRIC_BOUNDS, get_metric_bound
 from shared.statistical_audit.catalog_retired import RETIRED_RULES
 from shared.statistical_audit.catalog_metrics import get_metric_spec
+from shared.metric_run_version import current_mask, load_run_tokens
 from shared.statistical_audit.catalog_pairs import COST_PAIRS, P2_PAIRS
 from shared.statistical_audit.comparisons import compare_pairs
 from shared.statistical_audit.distributions import (
@@ -617,7 +618,7 @@ def run_cost_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = Non
 
 _P2_METRICS_QUERY = """
     SELECT fm.ISIN, fm.metric, fm.horizon, fm.value, fm.real_flag, fm.metric_version,
-           fm.batch_id, m.Fund_Nature, fm.source_rows
+           fm.batch_id, m.Fund_Nature, fm.source_rows, fm.algorithm_version
     FROM fund_metrics fm
     JOIN fund_master m ON m.ISIN = fm.ISIN
     WHERE m.In_Current_Universe = 1
@@ -1190,7 +1191,7 @@ def _periodic_return_variance(conn: "psycopg.Connection", isins: list[str]) -> p
 
 
 _P2_METRICS_COLS = (
-    "isin", "metric", "horizon", "value", "real_flag", "metric_version", "batch_id", "Fund_Nature", "source_rows",
+    "isin", "metric", "horizon", "value", "real_flag", "metric_version", "batch_id", "Fund_Nature", "source_rows", "algorithm_version",
 )
 
 
@@ -1629,11 +1630,16 @@ def run_p2_audit(conn: "psycopg.Connection", isins: Sequence[str] | None = None)
     metrics_filter, metrics_params = _isin_filter(conn, isins, "fm.ISIN")
     metrics_query = _P2_METRICS_QUERY.replace("{isin_filter}", metrics_filter)
     long_df = _restore_case(build_population(conn, metrics_query, metrics_params), _P2_METRICS_COLS)
+    # FND-0438 audit 1: the audit judges what P2 last evaluated. A leftover row (older than the last evaluation of its fund and family) is counted, never judged: it belongs to rule c2 of
+    # shared/p2_dq_gate.py, and inside a group it would move the distribution the current rows are measured against.
+    current = current_mask(long_df, load_run_tokens(conn))
+    leftovers = int((~current).sum())
+    long_df = long_df[current].drop(columns="algorithm_version").reset_index(drop=True)
 
     run = AuditRun(domain="p2_metrics")
     run.universe_size = int(long_df["isin"].nunique())
     universe = _universe_isins(conn)
-    run.populations = {"universe": len(universe), "with_metrics": run.universe_size}
+    run.populations = {"universe": len(universe), "with_metrics": run.universe_size, "leftover_rows_not_read": leftovers}
 
     # FND-0137 Section B: run at initialization so the boundaries are visible in every report,
     # independent of whether anything below trips on them.

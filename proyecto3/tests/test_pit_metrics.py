@@ -140,7 +140,7 @@ def _oracle(nav: pd.Series, ipc, rf, lag=0) -> dict:
             "sharpe": returns.sharpe_ratio(sub_s, _p2_rate(sub.index, d, rf)),
             "return_ann_real": returns.annualized_return(real),
             "max_dd_real": drawdown.max_drawdown(drawdown.compute_drawdown(real)),
-            "srri_nav": float(srri_res["srri"]),
+            "srri_nav": np.nan if srri_res["srri"] is None else float(srri_res["srri"]),          # FND-0438: not computable = NaN, as P2's NULL
         }
     return out
 
@@ -217,12 +217,12 @@ def test_ipc_lag_uses_the_ipc_published_by_t_not_the_one_of_t(panel):
 
 def test_srri_gates_young_funds_and_anomalous_volatility(panel):
     res = expanding_risk_metrics(panel, _ipc(), _rf())
-    young = res["srri_nav"]["YOUNG"].dropna()
-    assert (young.iloc[:12] == 0).all() and young.iloc[12] > 0       # needs 13 NAV
+    young = res["srri_nav"]["YOUNG"][res["n_obs"]["YOUNG"] > 0]
+    assert young.iloc[:12].isna().all() and young.iloc[12] > 0       # needs 13 NAV; before that the class is unknown, not 0
     wild_vol = res["vol_ann"]["WILD"].dropna()
     assert (wild_vol > 5.0).any()
     flagged = res["srri_nav"]["WILD"][res["vol_ann"]["WILD"] > 5.0]
-    assert (flagged == 0).all()                                      # ANOMALOUS_VOL -> 0
+    assert len(flagged) and flagged.isna().all()                     # ANOMALOUS_VOL -> unknown
 
 
 def test_without_ipc_real_metrics_are_nan_and_nominal_remain(panel):

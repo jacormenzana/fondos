@@ -35,8 +35,9 @@ def _world(conn, schema):
     conn.execute("""CREATE TABLE fund_master (isin text PRIMARY KEY, fund_name text, fund_nature text, srri smallint, investment_focus text,
                     credit_quality text, ongoing_charge_recurrent double precision, srri_quality_flag text, fund_family_id text,
                     in_current_universe smallint, entry_fee_pct double precision, exit_fee_pct double precision)""")      # the fee columns the loader reads since FND-0436 (NULL = unknown)
+    conn.execute("CREATE TABLE fund_metric_family_state (isin text, metric_version text, family text, family_token text)")      # FND-0438: no state = no row is judged a leftover
     conn.execute("""CREATE TABLE fund_metrics (isin text NOT NULL, metric text NOT NULL, horizon text NOT NULL, value double precision,
-                    real_flag smallint NOT NULL DEFAULT 0, metric_version text NOT NULL DEFAULT 'v1',
+                    real_flag smallint NOT NULL DEFAULT 0, metric_version text NOT NULL DEFAULT 'v1', algorithm_version text,
                     PRIMARY KEY (isin, metric, horizon, real_flag, metric_version))""")
     conn.execute("CREATE TABLE fund_kiid_metadata (isin text PRIMARY KEY, kiid_status text)")
     for k, isin in enumerate(ISINS):

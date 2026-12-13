@@ -41,7 +41,7 @@ def test_a_rewrite_by_a_new_run_changes_the_digest():
 
 
 def test_a_deletion_that_leaves_the_other_stamps_alone_changes_the_digest():
-    """replace_beta_set / delete_unproduced remove rows without re-stamping the rest: only the row count sees it."""
+    """replace_beta_set / sweep_unproduced remove rows without re-stamping the rest: only the row count sees it."""
     fewer = _rows()
     fewer[1] = ("IE0001", "20261112.20261019", RUN_B, 399)
     assert ln.fingerprint(fewer).sha256 != ln.fingerprint(_rows()).sha256

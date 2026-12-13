@@ -39,6 +39,7 @@ Filtros duros:
     max_drawdown < límite_sub    excluir (riesgo de ruina)
     return_ann real < límite_sub excluir (destruye patrimonio real)
     srri_nav > 5 en Defensiva    excluir
+    srri_nav desconocido (NULL) en Defensiva    excluir (FND-0438: desconocido no es riesgo minimo)
     Credit_Quality=High Yield en Defensiva  excluir (v17)
 
 Cambios v17:
@@ -83,7 +84,9 @@ from shared.config import (
 )
 from shared.db import executemany
 from shared.doc_eligibility import wrong_doc_reasons
+from shared.metric_run_version import is_current, load_run_tokens   # FND-0438: a leftover row (older than the last P2 evaluation of its family) is never scored
 from shared.nav_continuity import gap_reason
+from shared.p2_dq_gate import family_of
 
 
 # ============================================================
@@ -339,15 +342,26 @@ def load_fund_metrics_for_scoring(
 
     ph = "%s"
     rows = []
+    tokens = load_run_tokens(conn)          # FND-0438 audit 1: {(isin, family): version of its last evaluation}; a row older than that is a leftover and is never scored
+    leftovers: set = set()
+
+    def _add(result, metric: str, col: str) -> None:
+        """Append the current rows of one metric under the frame column `col`; a leftover is counted, not read."""
+        family = family_of(metric)
+        for isin, value, version in result:
+            if is_current(version, tokens.get((isin, family))):
+                rows.append({"isin": isin, "metric": col, "value": float(value)})
+            else:
+                leftovers.add((isin, metric))
+
     for metric, horizon, real_flag in metrics_needed:
         result = conn.execute(f"""
-            SELECT isin, value
+            SELECT isin, value, algorithm_version
             FROM fund_metrics
             WHERE metric={ph} AND horizon={ph} AND real_flag={ph}
               AND value IS NOT NULL
         """, (metric, horizon, real_flag)).fetchall()
-        for isin, value in result:
-            rows.append({"isin": isin, "metric": metric, "value": float(value)})
+        _add(result, metric, metric)
 
     # -- v24: métricas de horizonte corto (metric_version='d1') ---------------
     # Leemos short_max_drawdown (rolling_6m), short_vol_adj (rolling_3m) y
@@ -365,7 +379,7 @@ def load_fund_metrics_for_scoring(
         ]
     for metric, horizon, real_flag in short_metrics:
         result = conn.execute(f"""
-            SELECT isin, value
+            SELECT isin, value, algorithm_version
             FROM fund_metrics
             WHERE metric={ph} AND horizon={ph} AND real_flag={ph}
               AND metric_version={ph}
@@ -373,20 +387,20 @@ def load_fund_metrics_for_scoring(
         """, (metric, horizon, real_flag, METRIC_VERSION_SHORT)).fetchall()
         # Suffix horizon so rolling_3m / rolling_6m don't collide
         col = f"{metric}__{horizon}" if "rolling" in horizon else metric
-        for isin, value in result:
-            rows.append({"isin": isin, "metric": col, "value": float(value)})
+        _add(result, metric, col)
 
     # -- Package L step F: the P2 metrics of the levers that are ON (none while they ship OFF: the query list and the frame are then exactly what they were) -------------
     for metric, horizon, real_flag in lever_metric_requests(RL.LeverConfig.from_config()):
         result = conn.execute(f"""
-            SELECT isin, value
+            SELECT isin, value, algorithm_version
             FROM fund_metrics
             WHERE metric={ph} AND horizon={ph} AND real_flag={ph}
               AND value IS NOT NULL
         """, (metric, horizon, real_flag)).fetchall()
-        for isin, value in result:
-            rows.append({"isin": isin, "metric": f"{metric}__{horizon}", "value": float(value)})
+        _add(result, metric, f"{metric}__{horizon}")
 
+    if leftovers:
+        print(f"[SCORER] {len(leftovers)} stored metrics of {len({i for i, _ in leftovers})} funds not read: older than the last P2 evaluation of their family")
     if not rows:
         return pd.DataFrame()
 
@@ -812,6 +826,12 @@ def compute_regime_multiplier(
 # Filtros duros  (v17 — añade Credit_Quality para Defensiva)
 # ============================================================
 
+def srri_unknown(value):
+    """True where a realised risk class says nothing: NULL / NaN, or below 1 (the 0 that P2 stored for "not computable" until 2026-12-13). A scalar or a Series. Pure."""
+    v = pd.to_numeric(value, errors="coerce")
+    return ~(v >= 1) if isinstance(v, pd.Series) else not (v is not None and v >= 1)
+
+
 def check_hard_filters(
     row: pd.Series,
     subportfolio: str,
@@ -823,7 +843,7 @@ def check_hard_filters(
     v17: Credit_Quality='High Yield' excluido de Defensiva.
     FND-0251 (Commit B, FUND_DATA_ELIGIBILITY_ENABLED, OFF por defecto): antes que nada, un fondo con NAV mensual
     mas antiguo que P3_FUND_NAV_MAX_AGE_DAYS o con un residual de auditoria aceptado vigente no es elegible.
-    Las columnas ausentes (frames point-in-time) o NaN no excluyen: fail-open, como el resto de filtros.
+    Las columnas ausentes (frames point-in-time) o NaN no excluyen: fail-open, como el resto de filtros salvo el SRRI de Defensiva (NaN excluye, FND-0438).
     FND-0323 D1 (P3_WRONG_DOC_EXCLUSION_ENABLED, OFF por defecto): un fondo con KIID_Status = WRONG_DOC no tiene documento valido y no es
     elegible; es lo primero que se comprueba. El mismo texto de motivo lo usa el backtest PIT (shared/doc_eligibility.py).
     """
@@ -874,9 +894,14 @@ def check_hard_filters(
             return f"return_ann_real={ret:.3f} < {ret_limit} ({subportfolio})"
 
     if subportfolio == "Defensiva":
-        srri = row.get("srri_nav", np.nan)
-        if not np.isnan(srri) and srri > MAX_SRRI_DEFENSIVE:
-            return f"srri={int(srri)} > {MAX_SRRI_DEFENSIVE} para Defensiva"
+        # FND-0438: an unknown realised risk class is not a low one. NULL (P2 could not compute it: fewer than 13 NAV, or a corrupt volatility) excludes from the sub-portfolio the cap protects.
+        # Only an ABSENT column (a frame that does not carry the metric) is not judged.
+        if "srri_nav" in row.index:
+            srri = row["srri_nav"]
+            if srri_unknown(srri):
+                return "srri desconocido (no calculable) para Defensiva"
+            if srri > MAX_SRRI_DEFENSIVE:
+                return f"srri={int(srri)} > {MAX_SRRI_DEFENSIVE} para Defensiva"
 
         # v17: High Yield incompatible con Defensiva por riesgo crediticio
         cq = row.get("Credit_Quality")

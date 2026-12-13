@@ -13,9 +13,7 @@ texts). --stop-on-error: a per-fund exception fails the test with its traceback.
 """
 from __future__ import annotations
 
-import os
 import sys
-import uuid
 from datetime import date
 from pathlib import Path
 
@@ -26,10 +24,8 @@ for _p in (_ROOT, _ROOT / "proyecto1"):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-psycopg = pytest.importorskip("psycopg")
-from psycopg.conninfo import conninfo_to_dict, make_conninfo  # noqa: E402
+pytest.importorskip("psycopg")
 
-DDL_FILES = ("00_roles_schemas", "10_bronze", "20_silver", "30_gold", "35_control", "40_matviews")
 FAMILY = "FAM_E2E_0325"
 A = "LU9032500011"          # EUR class hedged to EUR
 B = "LU9032500029"          # USD class, unhedged: its factsheet is the one the fallback reads
@@ -53,31 +49,8 @@ KIID_TEXT = (_KIID * 4)[:6000]
 
 
 @pytest.fixture()
-def e2e_conn(monkeypatch):
-    dsn = os.environ.get("FONDOS_TEST_PG_DSN")
-    if not dsn:
-        pytest.skip("FONDOS_TEST_PG_DSN not set: run through scripts/gov/delivery/run_pg_tests.py")
-    name = f"fondos_e2e_{uuid.uuid4().hex[:10]}"
-    with psycopg.connect(dsn, autocommit=True) as admin:
-        admin.execute(f'CREATE DATABASE "{name}"')
-    e2e_dsn = make_conninfo(**{**conninfo_to_dict(dsn), "dbname": name})
-    conn = None
-    try:
-        with psycopg.connect(e2e_dsn, autocommit=True) as ddl:
-            for stem in DDL_FILES:
-                ddl.execute((_ROOT / "db" / "pg" / f"{stem}.sql").read_text(encoding="utf-8"))
-        monkeypatch.setenv("FONDOS_PG_DSN", e2e_dsn)
-        monkeypatch.setenv("FONDOS_DB_BACKEND", "postgres")
-        for var in ("FONDOS_BACKLOG_PG_DSN", "FONDOS_BACKLOG_PG_DSN_AGENT", "FONDOS_BACKLOG_PG_DSN_HUMAN", "FONDOS_PG_DSN_OWNER"):
-            monkeypatch.delenv(var, raising=False)
-        conn = psycopg.connect(e2e_dsn, autocommit=True)             # seeds and reads; the pass opens its own connection (the CLI's get_connection)
-        conn.execute("SET search_path = gold, silver, bronze, control, public")
-        yield conn
-    finally:
-        if conn is not None and not conn.closed:
-            conn.close()
-        with psycopg.connect(dsn, autocommit=True) as admin:
-            admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+def e2e_conn(pg_fresh_db):
+    return pg_fresh_db                       # shared/testing/pg_fixtures.py: its own database, the pass opens its own connection to it
 
 
 def _seed(conn):

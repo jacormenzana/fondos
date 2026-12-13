@@ -14,7 +14,7 @@ _PKG_DIR = Path(__file__).resolve().parent
 
 
 def _rule_files() -> list[Path]:
-    return sorted(_PKG_DIR.glob("catalog_*.py")) + [_PKG_DIR / "tolerances.py"]
+    return sorted(_PKG_DIR.glob("catalog_*.py")) + [_PKG_DIR / "tolerances.py", _PKG_DIR.parent / "p2_dq_gate.py"]      # the P2 metric registry the catalogs read (FND-0438)
 
 
 def compute_catalog_version() -> str:
