@@ -590,9 +590,15 @@ P3_DATA_HOLD_ENABLED: bool = True
 # IE00008TZ2E8 (owner order 2026-12-05, FND-0402 log 3492): held in Defensiva in PRODUCTION with Credit_Quality 'Investment Grade', which derive_credit_quality
 # infers from the nature and name only; DB's factsheet prints 81.4% of its rated weight at BB+ or below, so the Defensiva High Yield filter cannot catch it.
 # Release = delete the entry once FND-0402 has its verdict (credit evidence rule, old-vs-new measured).
+# IE00BDZRWZ54 and IE00BDZRXR46 (owner order 2026-12-14, FND-0497 log 3900): the two Neuberger Short Duration EM Debt classes that a small investor can buy, stored 'Investment Grade' by default.
+# DB's factsheet shows 49% high yield in the rated part, but the factsheet tier rejects the edition (printed rows add to 75.3%, floor 80%), so the High Yield filter cannot catch them. Same release rule.
 P3_DATA_HOLDS: dict = {
     "IE00008TZ2E8": {"ap": "FND-0402", "since": "2026-12-05", "until": "2027-03-05",
                      "reason": "Credit_Quality 'Investment Grade' is nature/name-derived; DB factsheet shows 81% high-yield ratings; under review in FND-0402"},
+    "IE00BDZRWZ54": {"ap": "FND-0402", "since": "2026-12-14", "until": "2027-03-14",
+                     "reason": "Credit_Quality 'Investment Grade' is a default; DB factsheet shows 49% high yield in the rated part, in an edition the factsheet tier rejects; audit FND-0497"},
+    "IE00BDZRXR46": {"ap": "FND-0402", "since": "2026-12-14", "until": "2027-03-14",
+                     "reason": "Credit_Quality 'Investment Grade' is a default; DB factsheet shows 49% high yield in the rated part, in an edition the factsheet tier rejects; audit FND-0497"},
 }
 # Days before a hold's 'until' from which the P3 build, the promotion and the P1+P2 cycle report print it (shared.data_hold.attention_lines; FND-0402 plan v3.2 S0a), and a lapsed
 # entry still listed is printed until it is deleted. Informative only: a hold never renews by itself (renewal = a commit that moves 'until', at most HOLD_MAX_DAYS).
