@@ -276,6 +276,9 @@ def suite_runs(plan: dict, root: Path) -> list:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):         # a test's output may hold any character (pytest's own decoding puts U+FFFD for a bad byte): a cp1252 pipe must never crash the run
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=0, help="default: first free port from 5437")
     ap.add_argument("--image", default="postgres:15")

@@ -71,3 +71,20 @@ def test_the_recorded_per_file_seconds_are_read_when_present_and_ignored_when_mi
     (tmp_path / "out" / "audit").mkdir(parents=True)
     (tmp_path / "out" / "audit" / "test_durations.json").write_text('{"per_file_seconds": {"tests\\\\a.py": 3.5, "tests/b.py": 1}}', encoding="utf-8")
     assert rp.load_durations(tmp_path) == {"tests/a.py": 3.5, "tests/b.py": 1.0}
+
+
+def test_a_shard_output_with_any_character_never_crashes_a_cp1252_console():
+    # 2026-12-15: a shard's text held U+FFFD and print() to a cp1252 pipe raised UnicodeEncodeError, killing the receipt after shard 1.
+    import os
+    import subprocess
+    code = ("import importlib.util, sys\n"
+            f"spec = importlib.util.spec_from_file_location('rp', {str(_ROOT / 'scripts' / 'gov' / 'delivery' / 'run_pg_tests.py')!r})\n"
+            "rp = importlib.util.module_from_spec(spec); spec.loader.exec_module(rp)\n"
+            "sys.argv = ['run_pg_tests.py', '--help']\n"
+            "try:\n    rp.main()\nexcept SystemExit:\n    pass\n"
+            "print('shard text \\ufffd \\u2192 end', flush=True)\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+    env["PYTHONIOENCODING"] = "cp1252"
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert r.returncode == 0, r.stderr.decode("utf-8", "replace")[-800:]
+    assert b"shard text \\ufffd \\u2192 end" in r.stdout
