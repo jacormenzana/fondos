@@ -6,7 +6,8 @@ reads both attributes) would keep the old attributes after the owner's flip, and
 from shared import config
 from src.utils.family_versions import ALL_FAMILIES, current_family_hashes, flag_families
 
-P1_FX_FLAGS = ("ASSET_CURRENCY_CLASS_TAIL_ENABLED", "ASSET_CURRENCY_FACTSHEET_ENABLED", "HEDGING_CLASS_TOKEN_ENABLED")
+P1_FX_FLAGS = ("ASSET_CURRENCY_CLASS_TAIL_ENABLED", "ASSET_CURRENCY_FACTSHEET_ENABLED", "HEDGING_CLASS_TOKEN_ENABLED",
+               "ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED", "ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED")   # + FND-0325 fixes (a), (b) of 2026-12-15
 
 
 def test_the_p1_fx_switches_are_bundle_flags_of_the_fx_family_only():

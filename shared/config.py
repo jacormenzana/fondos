@@ -1074,6 +1074,17 @@ ASSET_CURRENCY_CLASS_TAIL_ENABLED: bool = True
 ASSET_CURRENCY_FACTSHEET_ENABLED: bool = True
 ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE: float = 0.70
 ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS: int = 1      # owner 2026-12-08 (decision 4): min_consecutive_editions = 1
+# FND-0325 fixes of 2026-12-15 (owner order: built OFF; ON only with his sign-off AND a new freeze exception on FND-0438). Measured on the 2026-12-15 FX audit
+# (return signature + sibling test as truth, out/audit/fnd0325_fx_fixes/; classify_utils.acy_factsheet_coherent holds the numbers):
+# (a) COHERENCE: a factsheet value the fund's own geography edition contradicts is not written and a stored factsheet one is cleared: EUR printed for an
+#     equity fund with < EUR_MIN_EUROPE of its geography in Europe (the class currency: Fundsmith), or a non-European currency printed for a non-equity fund
+#     with >= FOREIGN_MAX_EUROPE in Europe (hedged inside: Helium LU1112771503). DQ INFO ACY_FACTSHEET_INCOHERENT.
+# (b) NULL_POLICY: a class with Hedging_Policy NULL and no hedge token or abbreviation (classify_utils.ACY_HEDGE_ABBREV_RX) reads its OWN currency edition,
+#     only with a geography edition, and its fill always passes the check of (a) even while (a) is OFF.
+ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED: bool = False
+ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED: bool = False
+ASSET_CURRENCY_FACTSHEET_EUR_MIN_EUROPE: float = 0.40
+ASSET_CURRENCY_FACTSHEET_FOREIGN_MAX_EUROPE: float = 0.60
 # FND-0456 (2026-11-28), two switches, both OFF by owner order until the R6 verdict on FND-0438:
 # - P1_DQ_SIGNAL_DETAIL_ROWS_ENABLED: P1 writes the two quality signals it now loses as fund_data_quality_issues rows: a low-confidence nature
 #   (today only an ingestion_log row) and the SRRI LOW_CONFLICT base level (today a WARN flag with no detail row). It moves Data_Quality_Flag
@@ -1289,6 +1300,7 @@ P2_BUNDLE_FLAGS: tuple = ("MACRO_VIF_ITERATIVE_ENABLED", "MACRO_FACTOR_CLEAN_ENA
                           # read fund_master, so without these the stored fx_contribution_ann would keep the old attributes after the owner's flip and P3's
                           # fx_view_canary would refuse. While they are OFF nothing changes; ON stales the fx family only (utils/family_versions.FLAG_FAMILIES).
                           "ASSET_CURRENCY_CLASS_TAIL_ENABLED", "ASSET_CURRENCY_FACTSHEET_ENABLED", "HEDGING_CLASS_TOKEN_ENABLED",
+                          "ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED", "ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED",   # FND-0325 fixes (a), (b)
                           "CLOSED_MONTH_12M_ENABLED",   # FND-0492 A1: the report-only trailing_12m_closed horizon of the risk family
                           "TRAILING_WINDOW_CLOSED_MONTH_ENABLED")   # FND-0438 2b: the closed-month window of the risk, rolling and momentum families
 # FND-0240: annualise a NAV window over its INTERVALS (N points span N - 1 periods) instead of its points. OFF = the stored

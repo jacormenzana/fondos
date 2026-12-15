@@ -33,7 +33,8 @@ def test_on_with_the_owner_parameters():
     assert cfg.ASSET_CURRENCY_FACTSHEET_ENABLED is True               # owner order 2026-12-12
     assert cfg.ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE == 0.70            # D of the S3 pre-registration
     assert cfg.ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS == 1               # owner decision 4
-    assert m1.acy_factsheet_params() == PARAMS
+    assert {k: v for k, v in m1.acy_factsheet_params().items() if k in PARAMS} == PARAMS
+    assert m1.acy_factsheet_params()["coherence"] is False and m1.acy_factsheet_params()["null_policy"] is False   # FND-0325 fixes (a), (b): OFF
 
 
 def test_registry_declares_the_live_fallback():

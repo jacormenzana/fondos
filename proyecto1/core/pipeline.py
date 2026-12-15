@@ -245,6 +245,7 @@ from core.classify_utils import (
     resolve_credit_quality_factsheet,                       # FND-0402 S3: the DB factsheet tier (behind its switch)
     resolve_geography_factsheet,                            # FND-0442 Q2b: the DB factsheet Geography tier (behind its switch)
     resolve_asset_currency_factsheet,                       # FND-0325 S4: the DB factsheet Asset_Currency fallback (behind its switch)
+    ACY_DQ_INCOHERENT,                                      # FND-0325 fix (a): a factsheet value the fund's geography contradicts
     CQ_SOURCE_KEY,                                          # FND-0402 S1: private record key of the Credit_Quality source
 )
 try:
@@ -394,7 +395,10 @@ def _acy_factsheet_context(conn):
     from core import source_m1 as _m1
     ctx = _m1.load_acy_factsheet_context(conn)
     ctx["inputs"] = _m1.acy_factsheet_inputs                # the class the fallback reads for a fund (one definition, shared with the replay)
-    print(f"[ACY-FACTSHEET] ON: {len(ctx['editions'])} currency editions, {len(ctx['usable'])} usable, {len(ctx['families'])} families loaded")
+    ctx["guard"] = _m1.acy_factsheet_guard                  # FND-0325 fix (a): the geography coherence check (a no-op while both switches are OFF)
+    print(f"[ACY-FACTSHEET] ON: {len(ctx['editions'])} currency editions, {len(ctx['usable'])} usable, {len(ctx['families'])} families loaded; "
+          f"coherence={'ON' if ctx['params'].get('coherence') else 'OFF'} null_policy={'ON' if ctx['params'].get('null_policy') else 'OFF'}"
+          + (f", {len(ctx['europe'])} geography editions" if ctx.get("europe") is not None else ""))
     return ctx
 
 
@@ -3478,6 +3482,15 @@ def run_block(
                 _acy_v, _acy_s, _acy_dq = resolve_asset_currency_factsheet(
                     fund_master_record.get("Asset_Currency"), None, editions=_acy_eds, edition_isin=_acy_pick,
                     stored_value=_acy_st[0], stored_source=_acy_st[1], kiid_status=kiid_meta.get("KIID_Status"), params=_acy_fs["params"])
+                if _acy_s == "factsheet" and _acy_v:
+                    # FND-0325 fix (a) (ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED, and always on a fix (b) read): a value the fund's geography contradicts
+                    # is not written, and a stored factsheet value it contradicts is cleared (the writer overwrites, like the S2 retraction)
+                    _acy_ok, _acy_why = _acy_fs["guard"](isin, _acy_v, eff.get("Fund_Nature", fund_master_record), _acy_pick, _acy_fs)
+                    if not _acy_ok:
+                        _acy_dq = (ACY_DQ_INCOHERENT, "INFERRED", "INFO", f"Asset_Currency factsheet value {_acy_v!r} of {_acy_pick} not used: {_acy_why}")
+                        if _acy_st[1] == "factsheet":
+                            fund_master_record["_asset_currency_cleared"] = True
+                        _acy_v = None
                 if _acy_s == "factsheet" and _acy_v:
                     fund_master_record["Asset_Currency"] = _acy_from_factsheet = _acy_v
                     fund_master_record.pop("_asset_currency_cleared", None)

@@ -4346,15 +4346,60 @@ def resolve_asset_currency_factsheet(value, source, *, editions, edition_isin=No
     return resolve(asset_currency_tier(int(params.get("min_editions", 1))), case).triple
 
 
-def pick_acy_edition_class(isin: str, family_classes, usable_isins) -> Optional[str]:
+def pick_acy_edition_class(isin: str, family_classes, usable_isins, *, own=None) -> Optional[str]:
     """The class whose currency breakdown the fallback reads for `isin`: an UNHEDGED class of its family (stored 'Unhedged', no hedge token in its name) with
     a usable edition, the fund itself first, then the lowest ISIN. `family_classes` = [(isin, hedging_policy, fund_name)] of the family (the fund included).
-    None when the family has no such class. Pure."""
+    FND-0325 fix (b) (ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED): `own` = (hedging_policy, fund_name) of the fund itself; when given, a fund whose policy is
+    NULL and whose name carries no hedge token nor hedge abbreviation (acy_null_policy_class_ok) reads its own usable edition, ahead of the family.
+    None when there is no such class. Pure."""
+    if own is not None and isin in usable_isins and acy_null_policy_class_ok(own[0], own[1]):
+        return isin
     ok = sorted(i for i, hp, name in family_classes
                 if hp == "Unhedged" and not detect_hedged_class_currency_from_name(name) and i in usable_isins)
     if not ok:
         return None
     return isin if isin in ok else ok[0]
+
+
+# ── FND-0325 fixes (a) and (b) (owner order 2026-12-15, built OFF; measured in out/audit/fnd0325_fx_fixes/) ───────────────────────────────────────────────
+# A hedge abbreviation the class-token detector does not read ("HED.E2", "HE.B", "EUH", "AH1", "A EH", "ANH EUR", "IEURHDG"): on the 2,297 in-universe EUR classes
+# of the 2026-12-15 FX audit it hit 466 names, 197 of them decided by the sibling test, all 197 HEDGED (0 UNHEDGED). Used ONLY to keep a NULL-policy class from
+# reading its own edition (fix b): it never sets Hedging_Policy. R-5: EURHDG may follow a class letter ("IEURHDG"), so it has its own left-open branch.
+ACY_HEDGE_ABBREV_RX = re.compile(r"(?:^|[^A-Z0-9])(?:HE|HED|HDG|HGD|HEDG|HEDGED|EUH|EURH|EURHDG|EUHDG|EH|AH|ANH)(?=[^A-Z]|$)|[A-Z]?EURHDG(?=[^A-Z]|$)")
+# Currencies whose home is Europe (the factsheet geography's 'Europe' region): a printed GBP / CHF / SEK ... is legitimately non-EUR for a European portfolio.
+ACY_EUROPEAN_CURRENCIES = frozenset({"EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "ISK"})
+ACY_DQ_INCOHERENT = "ACY_FACTSHEET_INCOHERENT"
+
+
+def acy_null_policy_class_ok(hedging_policy, fund_name) -> bool:
+    """FND-0325 fix (b): may a class whose Hedging_Policy is NULL read its OWN currency edition? Only with no hedge token (detect_hedged_class_currency_from_name)
+    and no hedge abbreviation (ACY_HEDGE_ABBREV_RX) in its name. Pure."""
+    if hedging_policy is not None:
+        return False
+    name = (fund_name or "").upper()
+    return not detect_hedged_class_currency_from_name(fund_name or "") and not ACY_HEDGE_ABBREV_RX.search(name)
+
+
+def acy_factsheet_coherent(value, nature, europe_share, *, eur_min_europe: float, foreign_max_europe: float) -> "tuple[bool, str]":
+    """FND-0325 fix (a): is a factsheet Asset_Currency value coherent with the fund's own geography edition? (ok, why). Two contradictions, measured on the
+    2026-12-15 FX audit (return signature + sibling test as truth, out/audit/fnd0325_fx_fixes/measure_europe.py):
+      - EUR printed for an EQUITY fund with less than `eur_min_europe` of its geography in Europe: the section printed the class currency (Fundsmith
+        LU0690374029: Euro 100 %, North America 78 %). At 0.40: 13 right rejections, 2 wrong, 17 undecided; no right rejection exists in other natures
+        (euro bonds of foreign issuers are legitimately EUR), so they are never rejected.
+      - a non-European currency printed for a NON-EQUITY fund with at least `foreign_max_europe` in Europe: hedged inside (Helium LU1112771503: USD 99.6 %,
+        Europe 69 %, return signature E -0.08). At 0.60: 3 right, 0 wrong; equity is never rejected (7 wrong rejections: real-estate and index classes).
+    A missing geography (europe_share None) or a value that is neither (MCY, a European currency) is coherent: nothing to compare. Pure."""
+    if not value or europe_share is None:
+        return True, ""
+    if value == "EUR":
+        if nature == "Renta Variable" and europe_share < eur_min_europe:
+            return False, f"EUR printed for an equity fund with {europe_share:.0%} of its geography in Europe (< {eur_min_europe:.0%}): the class currency"
+        return True, ""
+    if value in ACY_EUROPEAN_CURRENCIES or value == ASSET_CURRENCY_MULTI:
+        return True, ""
+    if nature != "Renta Variable" and europe_share >= foreign_max_europe:
+        return False, f"{value} printed for a non-equity fund with {europe_share:.0%} of its geography in Europe (>= {foreign_max_europe:.0%}): hedged inside"
+    return True, ""
 
 
 def detect_fx_share_class_mismatch(

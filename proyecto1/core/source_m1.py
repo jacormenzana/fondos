@@ -48,10 +48,10 @@ from shared.factsheet_evidence import measures as ms
 from shared.factsheet_evidence.store import load_editions
 
 try:                                   # the pipeline's layout first (proyecto1/ on sys.path): one copy of classify_utils per process
-    from core.classify_utils import (_acy_usable, _geo_usable, factsheet_currency_iso, factsheet_hedge_marker, pick_acy_edition_class,
+    from core.classify_utils import (_acy_usable, _geo_usable, acy_factsheet_coherent, factsheet_currency_iso, factsheet_hedge_marker, pick_acy_edition_class,
                                      resolve_credit_quality_factsheet)
 except ImportError:
-    from proyecto1.core.classify_utils import (_acy_usable, _geo_usable, factsheet_currency_iso, factsheet_hedge_marker, pick_acy_edition_class,
+    from proyecto1.core.classify_utils import (_acy_usable, _geo_usable, acy_factsheet_coherent, factsheet_currency_iso, factsheet_hedge_marker, pick_acy_edition_class,
                                                resolve_credit_quality_factsheet)
 
 FX_SWITCH = "FACTSHEET_M1_FX_ENABLED"
@@ -686,7 +686,12 @@ def acy_factsheet_params() -> dict:
     """The Asset_Currency fallback's parameters (FND-0325 S4), read at call time from shared.config."""
     from shared import config as _cfg
     return {"single_share": float(_cfg.ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE), "min_known_share": float(ACY_MIN_KNOWN_SHARE),
-            "min_editions": int(_cfg.ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS)}
+            "min_editions": int(_cfg.ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS),
+            # FND-0325 fixes (a) / (b), both OFF by default (owner order 2026-12-15): (b) always runs its fills through the guard of (a)
+            "coherence": bool(getattr(_cfg, "ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED", False)),
+            "null_policy": bool(getattr(_cfg, "ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED", False)),
+            "eur_min_europe": float(getattr(_cfg, "ASSET_CURRENCY_FACTSHEET_EUR_MIN_EUROPE", 0.40)),
+            "foreign_max_europe": float(getattr(_cfg, "ASSET_CURRENCY_FACTSHEET_FOREIGN_MAX_EUROPE", 0.60))}
 
 
 _Q_ACY_CLASSES = "SELECT isin, fund_family_id, hedging_policy, fund_name, asset_currency, asset_currency_source FROM fund_master"
@@ -705,22 +710,45 @@ def load_acy_factsheet_context(conn, params: Optional[dict] = None) -> dict:
             m["as_of"], m["data_as_of"] = e["as_of"], e.get("data_as_of")
             out.append(m)
         editions[isin] = out
-    families, family_of, stored = {}, {}, {}
+    families, family_of, stored, own = {}, {}, {}, {}
     for isin, fam, hp, name, acy, src in conn.execute(_Q_ACY_CLASSES).fetchall():
+        own[isin] = (hp, name)
         if fam is not None:
             families.setdefault(fam, []).append((isin, hp, name))
             family_of[isin] = fam
         if acy:
             stored[isin] = (acy, src)
     usable = {i for i, eds in editions.items() if eds and _acy_usable(eds[0], params)}
-    return {"editions": editions, "families": families, "family_of": family_of, "stored": stored, "usable": usable, "params": params}
+    europe = None
+    if params.get("coherence") or params.get("null_policy"):        # FND-0325 (a) / (b): the Europe share of each fund's latest valid geography edition
+        europe = {i: float((e.get("region_shares") or {}).get("Europe", 0.0))
+                  for i, e in load_geo_context(conn)["geography"].items() if e and e.get("valid")}
+    return {"editions": editions, "families": families, "family_of": family_of, "stored": stored, "usable": usable, "params": params, "own": own,
+            "europe": europe}
 
 
 def acy_factsheet_inputs(isin: str, ctx: dict) -> tuple:
-    """(edition_isin, editions) the fallback reads for `isin`: an unhedged class of its family (classify_utils.pick_acy_edition_class)."""
+    """(edition_isin, editions) the fallback reads for `isin`: an unhedged class of its family (classify_utils.pick_acy_edition_class); with FND-0325 fix (b)
+    ON, a NULL-policy fund with no hedge token or abbreviation reads its own edition first (only with a geography to check it against: fix (a) runs on it)."""
     fam = ctx["family_of"].get(isin)
-    pick = pick_acy_edition_class(isin, ctx["families"].get(fam, ()), ctx["usable"]) if fam is not None else None
+    own = None
+    if (ctx.get("params") or {}).get("null_policy") and isin in (ctx.get("europe") or {}):
+        own = (ctx.get("own") or {}).get(isin)
+    pick = pick_acy_edition_class(isin, ctx["families"].get(fam, ()) if fam is not None else (), ctx["usable"], own=own)
     return pick, (ctx["editions"].get(pick, []) if pick else [])
+
+
+def acy_factsheet_guard(isin: str, value, nature, edition_isin, ctx: dict) -> "tuple[bool, str]":
+    """FND-0325 fix (a): (ok, why) of a factsheet Asset_Currency value against the geography of the fund (else of the class it read). Runs when the coherence
+    switch is ON, and always on a fill read from a NULL-policy class (fix b). A fund with no valid geography edition is never rejected."""
+    p = ctx["params"]
+    own = (ctx.get("own") or {}).get(edition_isin) if edition_isin else None
+    null_read = own is not None and own[0] is None
+    if not (p.get("coherence") or (p.get("null_policy") and null_read)):
+        return True, ""
+    europe = ctx.get("europe") or {}
+    share = europe.get(isin, europe.get(edition_isin))
+    return acy_factsheet_coherent(value, nature, share, eur_min_europe=p["eur_min_europe"], foreign_max_europe=p["foreign_max_europe"])
 
 
 def load_geo_context(conn, isins=None, today: Optional[date] = None) -> dict:

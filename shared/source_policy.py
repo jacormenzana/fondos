@@ -219,14 +219,20 @@ POLICIES: tuple = (
                       "asset currency); the factsheet fallback (FND-0325 S4) acts only where the primary gives nothing, reading the currency breakdown of "
                       "an UNHEDGED class of the family (top share >= ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE -> that code, else MCY); M1 vs the currency "
                       "breakdown is built but its materiality stays uncalibrated (never emits) until the name detector stops returning the class currency "
-                      "(FND-0484 record)",
+                      "(FND-0484 record); FND-0325 fixes of 2026-12-15, OFF: (a) a factsheet value the fund's own factsheet GEOGRAPHY contradicts is not "
+                      "written (ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED), (b) a NULL-policy class with no hedge token or abbreviation reads its own "
+                      "edition, always through (a) (ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED)",
         code_sources=(f"{_CU}::detect_asset_currency_from_kiid_text", f"{_CU}::detect_asset_currency_from_name", f"{_CU}::derive_asset_currency_source",
                       f"{_CU}::decide_asset_currency_retraction", f"{_SM1}::fx_judgements",
                       f"{_SM1}::asset_currency_distance", f"{_CU}::resolve_asset_currency_factsheet", f"{_CU}::pick_acy_edition_class",
-                      f"{_SM1}::acy_factsheet_inputs"),
-        feeders=_FX_LOADERS + _ACY_FS_LOADERS + (f"{_PL}::_fx_m1_issues", f"{_PL}::run_block"), loaders=_FX_LOADERS + _ACY_FS_LOADERS,
+                      f"{_SM1}::acy_factsheet_inputs", f"{_SM1}::acy_factsheet_guard", f"{_CU}::acy_factsheet_coherent",
+                      f"{_CU}::acy_null_policy_class_ok"),
+        feeders=_FX_LOADERS + _ACY_FS_LOADERS + (f"{_SM1}::load_geo_context", f"{_PL}::_fx_m1_issues", f"{_PL}::run_block"),
+        loaders=_FX_LOADERS + _ACY_FS_LOADERS + (f"{_SM1}::load_geo_context",),
         controls=("config:FACTSHEET_M1_FX_ENABLED", "config:ASSET_CURRENCY_FACTSHEET_ENABLED", "config:ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE",
-                  "config:ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS"), columns=("asset_currency",)),
+                  "config:ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS", "config:ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED",
+                  "config:ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED", "config:ASSET_CURRENCY_FACTSHEET_EUR_MIN_EUROPE",
+                  "config:ASSET_CURRENCY_FACTSHEET_FOREIGN_MAX_EUROPE"), columns=("asset_currency",)),
     SourcePolicy(
         attribute="Fund_Nature", semantics="DECLARED", primary=("kiid_text", "fund_name", "kiid_benchmark"),
         secondary_sources=("morningstar", "p2_realized", "factsheet_db"), allowed_states=(), source_column=None,
