@@ -1,10 +1,17 @@
 # Package: P3 report audit (DRAFT b20261130015713), ticket FND-0492
 
-One page, rewritten in place (never amended). Last rewrite: 2026-12-12 22:00, exit metric MEASURED (section 1, "Exit"); package delivery = the full receipt, then FND-0492 closes. Plan: Revision 4, approved 2026-12-12 (owner).
+One page, rewritten in place (never amended). Last rewrite: 2026-12-15 (status check, read-only). **Package CLOSED:** FND-0492 closed 2026-12-12 23:04 as `CODE_FIX`, release `R2026.12-P3-REPORT-AUDIT`, full receipt PASS on `c9f685a` (logs 3787, 3788). Plan: Revision 4, approved 2026-12-12 (owner).
+
+**Status 2026-12-15 (read first).**
+- **Code and data are complete for every item due now.** The 14 package commits are on `origin/master`. The live metrics were recomputed at 2026-12-13 03:01 (CALC_VERSION `20261213`): `trailing_12m_closed` for 3,688 funds, `trailing_1m/3m/6m_closed` for 3,708.
+- **Phase 2b is DELIVERED, not post-R6.** The owner ruled on 12-12 (FND-0438 log 3789), after this package closed, that R6 runs on the corrected model. `TRAILING_WINDOW_CLOSED_MONTH_ENABLED` has been ON since `3c52c70` (12-13, CALC `20261213`). Every trailing window (rolling_Ny, momentum, PIT) runs over closed months, and the T3 1/3/6-month columns exist (`14e3c64`).
+- **No report shows the later changes yet.** The newest report is the 12-12 21:55 one (`b20261212145027`, MATCH). `report_integrity.py --verify` on 12-15: MATCH 2, UNSEALED 38. Report changes committed after it: `27355f8` (YTD / 12M headers say EUR), `8acc18d` (the Acceso DB threshold), `1923d2b` (one manager rule), `14e3c64` (T3 columns), `b3922a6` (exit-terms rule). The January model (`5ab651b`: class access, fee-aware class, 15 % house cap) is not in any report either.
+- **First complete report:** the January DRAFT report. `P3_monthlyDraft.bat` writes it by itself, around 2027-01-05, after the 31 December prices. No manual regeneration is needed.
+- **Promotion freeze:** extended to **2027-06-30** under FND-0438 (`76269ad`). Section 1 below still says 2027-05-31, the value when the package closed.
 
 **Exit metric.** (1) The cover shows the backtest net of fees against the matched pool, at real fees (FND-0438 D1) or labelled PROVISIONAL. (2) 0 invariant violations on the regenerated report. (3) PRODUCTION FX <= 30 % (0.8 swap) or an owner-ruled exception (0.7). Time box: 3 sessions (S1 Phase 0, S2 Phase 1a + D5 draft, S3 Phase 2a + exit measurement).
 
-## 1. State (read first)
+## 1. State at closure (2026-12-12)
 - **Exit, measured 2026-12-12 22:00** on the sealed report of `cartera_shock_energetico_202612_b20261212145027` (regenerated 21:55 after the owner's P2 run, batch `P2-20261212_155322-55d7a6`):
   1. **Met (PROVISIONAL, owner-accepted):** the cover shows the chained PIT backtest net of the flat 25 bp rotation cost against the costed pool: portfolio 3.77 %/yr, Sharpe 0.66, MaxDD -10.0 %; pool 3.50 %/yr, Sharpe 0.62, MaxDD -12.2 %; Sharpe difference +0.04 (90 % CI -0.13 to +0.18). Also 12M closed gross 7.94 % (100 % of invested weight) and net est. 6.03 % PROVISIONAL (51 % of invested weight; 11 of 30 classes not sold at DB).
   2. **Met:** the generator raised nothing (invariants, FND-0428 reconciliation and `[GATE:REPORT_WINDOW_SPAN]` all passed; the file was written and sealed, `report_integrity.py --verify` MATCH). Independent re-check: 30/30 held funds have a stored `trailing_12m_closed` row matching the closed-month recomputation, all windows end 2026-11, 0 span problems.
@@ -70,21 +77,22 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 22:00, ex
 
 ## 2. Owner actions (cmd.exe, repo root)
 1. Done: the quarantined report was regenerated and sealed (MATCH).
-2. Done 12-12: the S3 P2 run (15:53-16:01, 3,708 funds, 0 errors) and the sealed report (21:55, MATCH). Still open: revert `.claude/settings.local.json` (`git checkout -- .claude/settings.local.json`); it does not affect the receipt (a clean clone of the commit) but it blocks a promotion (`GATE:CODE`).
+2. Done 12-12: the S3 P2 run (15:53-16:01, 3,708 funds, 0 errors) and the sealed report (21:55, MATCH). **Still open on 12-15:** revert `.claude/settings.local.json` (`git checkout -- .claude/settings.local.json`). It does not affect the receipt (a clean clone of the commit), but it blocks a promotion (`GATE:CODE`). It can wait: the freeze refuses every promotion until 2027-06-30. Due before the July promotion.
 3. Done 12-12: flip `6995ff6` (full receipt PASS, 9,530), P1 -> P2 -> P3. DRAFT `cartera_shock_energetico_202612_b20261212145027`; promotion refused (freeze, no sealed report, `GATE:CODE` on the owner's modified `.claude/settings.local.json`). The real build ran without `--no-shadow` (only the 12:58 dry run had it): see 0.3.
-4. 0.0 (not blocking): the fees actually paid at DB (custody/platform, entry/exit, retrocessions) on FND-0438.
+4. 0.0 (not blocking): the fees actually paid at DB (custody/platform, entry/exit, retrocessions) on FND-0438. **Owner date: 2027-01-31** (FND-0438 log 3910). Until then every net figure stays PROVISIONAL. Once they are logged, `NET_ESTIMATE_DB_CUSTODY_ANNUAL` relabels the figures with one report rerun.
 5. Done: 0.7 ruled Option B (exception).
 6. D5: done and confirmed (no open point).
-7. **After closure:** rotate the `backlog_writer` password in PostgreSQL (it was printed in a test trace on 12-12); masking credentials in error traces is FND-0480's scope.
+7. ~~After closure: rotate the `backlog_writer` password.~~ **Stopped by the owner on 2026-12-14** (FND-0438 logs 3917, 3918): the password stays. Masking credentials in test output is FND-0480: its test part is batch 0b item 1, its `shared` part is batch 1.
 
 ## 3. Next (agent)
 | # | Item | Depends on |
 |---|---|---|
 | 0.3 | **done** (FND-0438 log 3769): FX 30.0 % (12-08 DRAFTs 39.0 %, PRODUCTION 33.5 %); access 19/30; overlap 26/30 and 24/30 with the 12-08 DRAFTs, 20/30 with PRODUCTION; 0 group breaches; 1 suspected tracker pair. December's R6 row is now this build (no `--no-shadow`); agent reading: keep it (post-flip universe, normal later build under the reading rule; append-only) | — |
 | 0.7 / 0.8 | **ruled** Option B (log 3771); the swap table stays on log 3770 for reference | — |
-| C6 | survivorship margin for D5 (830 retired 2022-2026 vs survivors by nature, read-only) | before R6 |
-| Close | checks done 12-12 22:00 (section 1, "Exit"); record rewritten; the ONE full receipt (`delivery_attest.py --scope full`) on this commit, then close FND-0492 | receipt PASS |
-| 2b | `trailing_window` unification (rolling_Ny, momentum, PIT), CALC bump, timeseries + PIT re-baseline, T3 windows | post-R6 (owner order 12-12) |
+| C6 | survivorship margin for D5: moved to **FND-0499** (measured 0.11 %/yr and 0.06 pt of drawdown; READY_FOR_DEPLOY). Committed under `scripts/audit/p3/` in batch 0b item 2 (`out/audit/backlog_tiers_20261214/HANDOFF_BATCH_0B.md`) | after the 12-25 cycle |
+| Close | **done**: receipt PASS `c9f685a`, FND-0492 CLOSED 2026-12-12 23:04 (`R2026.12-P3-REPORT-AUDIT`) | — |
+| 2b | **done**: ON since `3c52c70` (CALC `20261213`, owner ruling FND-0438 log 3789), recomputed 12-13 03:01; T3 1/3/6-month columns in `14e3c64` | — |
+| Jan report | Check the January DRAFT report, the first one with every change: `report_integrity.py --verify` MATCH, no `[GATE:REPORT_INVARIANT]` / `[GATE:REPORT_WINDOW_SPAN]` refusal, EUR headers, T3 columns, Acceso DB threshold, warning block | ~2027-01-05 |
 
 ## 4. Deviations from the plan (recorded)
 - The seal logic is a small module, `proyecto3/src/report_seal.py`, shared by the generator, the gate and the CLI, so the promotion command does not import the report module. The plan's inventory named the gate and the CLI, not the module.
@@ -97,3 +105,18 @@ One page, rewritten in place (never amended). Last rewrite: 2026-12-12 22:00, ex
 - S3: the PROVISIONAL label sits in the net column's header and on the cover lines, not in each cell (a cell holds a number); setting `NET_ESTIMATE_DB_CUSTODY_ANNUAL` relabels both.
 - S3: the cover's backtest line uses the PIT engine's flat 25 bp per side on the realised rotation, labelled PROVISIONAL; owner ruling 12-12: accepted for exit metric (1). The per-fund fee imputation (plan 2a (b)) is deferred to the FND-0438 cost study once the real DB fees (D1) are logged.
 - S3: the span gate shares the `REPORT_RECONCILIATION_ENABLED` switch with the FND-0428 reconciliation gate (no new switch).
+- After closure (12-12/13, FND-0438 log 3789): the owner ruled that R6 runs on the corrected model. Phase 2b, kept post-R6 in S3, was therefore delivered under FND-0438 (`14e3c64` shipped OFF, `3c52c70` ON with CALC `20261213`). The promotion freeze moved from 2027-05-31 to 2027-06-30 (`76269ad`).
+
+## 5. Audit items still open (12-15; none blocks a report)
+| Item | Where it stands | Owner of the work | When |
+|---|---|---|---|
+| Net figures PROVISIONAL; per-fund fees in the backtest (2a (b)) | Waiting for the real DB fees (D1) | owner, then FND-0438 cost study | D1 by 2027-01-31 |
+| A2: one sub-fund held through two classes (DWS pair) | Shown in the warning block; the `fund_family_id` repair is not done | FND-0444 (IN_PROGRESS) | after R6 |
+| A2b: US index overlap; LU0474966164 stored as `Activo` | Shown in the warning block; no cap | FND-0437 (DEFERRED), FND-0494 (OPEN) | after R6 |
+| T2: 4_Rotacion sheet empty | `ROTATION_COST_GATE_ENABLED=False` | FND-0158 (BLOCKED) | after R6 |
+| G4: look-through credit | Owner ruling: FND-0402 waits as a whole | FND-0402 (BLOCKED) | July 2027 |
+| Currency-effect column for YTD / 12M ("fix 2" of the IE00B8JDQ960 case) | Not built; deferred until after FND-0492, no code yet | FND-0471 (IN_PROGRESS) | not scheduled |
+| T1 NAV chart, G3 portfolio risk metrics, R2 typed cells, T4 VIX / China rate | Partial or optional; "later" in the plan | none | not scheduled |
+| N2: PRODUCTION 33.5 % non-EUR | Owner exception (0.7 Option B); review 2027-01-31 | FND-0325 | single promotion after R6 |
+| X3, B1, N7 (Shock target, alpha, regime whipsaw) | R6 governance (D5, FND-0429) | FND-0438 | R6 verdict |
+| Doc drift: `SCHEMA_REFERENCE.md` lists Geography in Spanish (stored in English) | Not fixed | none | not scheduled |
