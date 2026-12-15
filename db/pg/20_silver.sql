@@ -448,6 +448,39 @@ END $$;
 -- END fund_factsheet_holding
 
 -- -----------------------------------------------------------------------------
+-- silver.fund_universe_exit — FND-0500: when and why a fund left the universe (or came back). Append-only: the pipeline
+-- role may INSERT and SELECT only, so a fund that returns gets a RETURN row and keeps its EXIT history (never an UPDATE or a
+-- DELETE). reason: the owner's closed list (ruling 2026-12-15, FND-0438 log 3926); UNKNOWN is valid and a reason is never
+-- guessed. backfilled = a past exit dated afterwards from its last NAV date, not seen when it happened. One row per
+-- (isin, event, event_date): a re-run of the same day writes nothing new. Applied by the owner with
+-- scripts/mig/fondos/migrate_fund_universe_exit.py (dry run by default); written by P1 later (the writer is not part of the table).
+-- -----------------------------------------------------------------------------
+-- BEGIN fund_universe_exit
+CREATE TABLE IF NOT EXISTS silver.fund_universe_exit (
+    exit_id          bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    isin             varchar(12) NOT NULL,
+    event            text        NOT NULL CHECK (event IN ('EXIT','RETURN')),
+    event_date       date        NOT NULL,             -- the day membership changed (or, backfilled, the last NAV date)
+    last_nav_date    date,                             -- the newest NAV the fund had then; NULL = none loaded
+    reason           text        CHECK (reason IN ('NAV_QUARANTINE','REMOVED_FROM_MASTER','WRONG_DOC','MERGED','LIQUIDATED','UNKNOWN')),
+    evidence_source  text        NOT NULL,             -- where the reason was read (a table, a document, the master list); 'backfill' for a dated past exit
+    backfilled       boolean     NOT NULL DEFAULT false,
+    recorded_at      timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT fund_universe_exit_reason_ck CHECK ((event = 'EXIT') = (reason IS NOT NULL)),   -- an exit always has a reason (UNKNOWN included); a return has none
+    CONSTRAINT fund_universe_exit_once UNIQUE (isin, event, event_date)
+);
+CREATE INDEX IF NOT EXISTS ix_fue_isin ON silver.fund_universe_exit (isin, event_date DESC);
+GRANT SELECT, INSERT ON silver.fund_universe_exit TO fondos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON silver.fund_universe_exit FROM fondos_app;   -- the schema's default privileges grant them (00_roles_schemas.sql)
+GRANT SELECT ON silver.fund_universe_exit TO superset_ro;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fondos_ro') THEN
+        EXECUTE 'GRANT SELECT ON silver.fund_universe_exit TO fondos_ro';
+    END IF;
+END $$;
+-- END fund_universe_exit
+
+-- -----------------------------------------------------------------------------
 -- Superset label view — plain VIEW, not a matview (3,726 rows; materializing adds a refresh
 -- dependency for no gain). See plan §P4 "Views ported".
 -- -----------------------------------------------------------------------------

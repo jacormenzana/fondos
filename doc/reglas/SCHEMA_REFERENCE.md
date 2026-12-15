@@ -515,6 +515,27 @@ posiciones conserva las guardadas.
 
 ---
 
+## TABLA 8: salidas del universo (FND-0500)
+
+### `silver.fund_universe_exit` — cuándo y por qué un fondo salió del universo (o volvió)
+
+**Clave primaria:** `exit_id` (identidad); única `(isin, event, event_date)`. **Solo inserción:** `fondos_app` tiene SELECT e INSERT, nunca UPDATE ni DELETE, así que un
+fondo que vuelve recibe una fila `RETURN` y conserva su historia de salidas. Migración: `scripts/mig/fondos/migrate_fund_universe_exit.py` (dry run por defecto, la aplica
+el propietario). Lectura BI: `superset_ro` sí. Vacía hasta que P1 la escriba; el DRAFT de enero no la lee.
+
+| Columna | Tipo | Nota |
+|---------|------|------|
+| isin | VARCHAR(12) | |
+| event | TEXT | `EXIT` \| `RETURN` |
+| event_date | DATE | Día en que cambió la pertenencia (en una salida pasada reconstruida, la fecha del último NAV) |
+| last_nav_date | DATE | Último NAV que tenía el fondo entonces; NULL = ninguno cargado |
+| reason | TEXT | Lista cerrada del propietario (2026-12-15): `NAV_QUARANTINE` \| `REMOVED_FROM_MASTER` \| `WRONG_DOC` \| `MERGED` \| `LIQUIDATED` \| `UNKNOWN`. Obligatoria en `EXIT` (UNKNOWN vale; nunca se adivina), NULL en `RETURN` |
+| evidence_source | TEXT | Dónde se leyó el motivo; `backfill` en una salida pasada |
+| backfilled | BOOLEAN | Salida pasada fechada a posteriori, no vista cuando ocurrió |
+| recorded_at | TIMESTAMPTZ | Cuándo se escribió la fila |
+
+---
+
 ## RELACIONES ENTRE TABLAS
 
 ```
