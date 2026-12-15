@@ -5,7 +5,10 @@
     python c6_haircut.py --plumbing      at most 40 ISINs; counts, dates and coverage only, prints NO gap
     python c6_haircut.py --materiality   the haircut that would change C2 / C2b on the January baseline (no gap used)
     python c6_haircut.py --full          the measurement; writes results/
-Loss = survivors minus retired, as a fraction (positive = the retired funds did worse)."""
+Loss = survivors minus retired, as a fraction (positive = the retired funds did worse).
+
+The frozen evidence (inputs/ with manifest.json, results/) lives in --evidence-dir, by default out/audit/fnd0499_c6 (git-ignored); --results-dir
+writes the --full output elsewhere, e.g. to re-derive the logged SHA-256 without overwriting them. Neither option changes a figure."""
 from __future__ import annotations
 
 import argparse
@@ -17,9 +20,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-HERE = Path(__file__).resolve().parent
-ROOT = next(p for p in HERE.parents if (p / "AGENTS.md").exists())
+ROOT = Path(__file__).resolve().parents[3]                                                  # scripts/audit/p3/<me>.py (scripts/AGENTS.md)
 sys.path.insert(0, str(ROOT))
+EVIDENCE = ROOT / "out" / "audit" / "fnd0499_c6"                                            # the frozen inputs of FND-0499 (--evidence-dir)
+RESULTS = EVIDENCE / "results"                                                              # where --full writes (--results-dir)
 from proyecto3.src.backtest_inference import drawdown_probability                          # noqa: E402
 from proyecto3.src.pit_backtest import forward_returns, pool_weights, series_stats         # noqa: E402
 from scripts.audit.p3.survivorship_scenarios import bisect, charge                         # noqa: E402
@@ -169,22 +173,22 @@ def haircut_buyable(w: dict, lam: dict, g: float, floor=True) -> float:
 
 # ---------------------------------------------------------------------------------------------------------------- inputs
 def load_inputs() -> "tuple[Panel, pd.DataFrame, pd.DataFrame]":
-    man = json.loads((HERE / "inputs/manifest.json").read_text())
+    man = json.loads((EVIDENCE / "inputs/manifest.json").read_text())
     for f, h in man.items():
-        check(hashlib.sha256((HERE / "inputs" / f).read_bytes()).hexdigest() == h, f"hash of {f}")
-    fmap = pd.read_csv(HERE / "inputs/fund_map.csv", index_col="isin", parse_dates=["first_nav", "last_nav"])
-    nav = pd.read_parquet(HERE / "inputs/nav.parquet")
-    scores = pd.read_parquet(HERE / "inputs/scores_long.parquet")
+        check(hashlib.sha256((EVIDENCE / "inputs" / f).read_bytes()).hexdigest() == h, f"hash of {f}")
+    fmap = pd.read_csv(EVIDENCE / "inputs/fund_map.csv", index_col="isin", parse_dates=["first_nav", "last_nav"])
+    nav = pd.read_parquet(EVIDENCE / "inputs/nav.parquet")
+    scores = pd.read_parquet(EVIDENCE / "inputs/scores_long.parquet")
     scores["as_of"] = pd.to_datetime(scores["as_of"])
     return Panel(nav, fmap, scores, as_of="2026-12-13"), scores, nav
 
 
 def nature_weights(p: Panel, scores: pd.DataFrame) -> dict:
-    w = pd.read_parquet(HERE / "inputs/manager_rule_weights.parquet")
+    w = pd.read_parquet(EVIDENCE / "inputs/manager_rule_weights.parquet")
     w["date"] = pd.to_datetime(w["date"])
     w = w[w["date"].between("2022-01-01", "2026-11-30")].assign(nat=lambda x: x["isin"].map(p.map["nat"]))
     m = w.groupby(["date", "nat"])["weight"].sum().unstack().fillna(0.0)
-    hist = pd.read_parquet(HERE / "inputs/regime_hist.parquet").sort_index()
+    hist = pd.read_parquet(EVIDENCE / "inputs/regime_hist.parquet").sort_index()
     W = pool_weights(scores, hist, pd.DatetimeIndex(sorted(m.index)))
     q = W.T.groupby(p.map["nat"].reindex(W.columns)).sum().T
     check(len(m) == 59 and len(q) == 59, f"59 months of weights, got {len(m)} / {len(q)}")
@@ -206,7 +210,7 @@ def buyable_isins(p: Panel, isins) -> list:
 
 
 def baseline() -> pd.DataFrame:
-    t = pd.read_csv(HERE / "inputs/pit_backtest_table.csv", parse_dates=["date"]).set_index("date")
+    t = pd.read_csv(EVIDENCE / "inputs/pit_backtest_table.csv", parse_dates=["date"]).set_index("date")
     return t[t["net_turnover_1m"].notna()]
 
 
@@ -298,8 +302,8 @@ def summarise(u: pd.DataFrame) -> dict:
 
 def full() -> None:
     p, scores, nav = load_inputs()
-    out = HERE / "results"
-    out.mkdir(exist_ok=True)
+    out = RESULTS
+    out.mkdir(parents=True, exist_ok=True)
     lit, buy = rates(p, False), rates(p, True)
     check(lit == PREREG_LIT and buy == PREREG_BUY, "closure counts differ from the pre-registration")
     W = nature_weights(p, scores)
@@ -399,8 +403,8 @@ def full() -> None:
     from proyecto3.src.backtest_report import pool_costed
     t, mat = baseline(), materiality()
     r, cash = t["net_turnover_1m"], t["cash_ret_1m"]
-    hist = pd.read_parquet(HERE / "inputs/regime_hist.parquet").sort_index()
-    pool = pool_costed(scores, hist, nav, pd.read_parquet(HERE / "inputs/rate.parquet"), pd.DatetimeIndex(t.index), MAX_STALE)["net_1m"].reindex(r.index)
+    hist = pd.read_parquet(EVIDENCE / "inputs/regime_hist.parquet").sort_index()
+    pool = pool_costed(scores, hist, nav, pd.read_parquet(EVIDENCE / "inputs/rate.parquet"), pd.DatetimeIndex(t.index), MAX_STALE)["net_1m"].reindex(r.index)
     sh = lambda x: series_stats(x, cash)["sharpe"]                                          # noqa: E731
     H = res["haircut"]
     hr, hd = H["ret_model"]["binding"], H["dd_model"]["binding"]
@@ -435,7 +439,11 @@ if __name__ == "__main__":
     g = a.add_mutually_exclusive_group(required=True)
     for f in ("self-test", "plumbing", "materiality", "full"):
         g.add_argument(f"--{f}", action="store_true")
+    a.add_argument("--evidence-dir", type=Path, default=EVIDENCE, help=f"folder with inputs/ (manifest.json) and results/ (default {EVIDENCE})")
+    a.add_argument("--results-dir", type=Path, default=None, help="where --full writes (default <evidence-dir>/results)")
     a = a.parse_args()
+    EVIDENCE = a.evidence_dir.resolve()
+    RESULTS = (a.results_dir or EVIDENCE / "results").resolve()
     if a.self_test:
         self_test()
     elif a.plumbing:
