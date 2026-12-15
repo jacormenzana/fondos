@@ -339,10 +339,10 @@ def test_the_close_is_loaded_once_the_gates_nav_p10_reaches_it(nav, stale):
     assert bool(got) is stale and all(r.startswith("close:") for r in got)
 
 
-@pytest.mark.parametrize("day, want", [(1, True), (3, True), (4, False), (24, False)])
-def test_the_build_waits_for_the_close_only_until_its_last_retry_day(day, want):
-    assert M.close_waits(date(2026, 12, day)) is want
-    assert M.CLOSE_WAIT_DAYS + 1 == M.judge_day(date(2026, 11, 26)).day
+def test_the_close_wait_is_the_owners_seven_days_and_no_longer_the_retry_days():
+    assert M.CLOSE_WAIT_DAYS == 7                                           # owner ruling 2026-12-14 (FND-0438 log 3915)
+    assert M.BUILD_RETRY_DAYS + 1 == M.judge_day(date(2026, 11, 26)).day   # judge_day keeps its own value
+    assert not hasattr(M, "close_waits")                                    # no day on which the build gives up and builds on older prices
 
 
 @pytest.mark.parametrize("nav, want", [(date(2026, 11, 26), 0), (date(2026, 11, 30), M.EXIT_NOTHING_TO_DO)])
@@ -372,16 +372,22 @@ def test_build_waits_adds_the_p2_rule_to_the_close(monkeypatch):
 @pytest.mark.parametrize("day, captured, close, stale, want", [
     (2, False, ["close"], [], []),                      # B3's normal wait: never a warning
     (3, False, [], [], []),                             # day 3, close loaded: nothing late yet
-    (3, False, ["close"], [], ["prices are still not loaded"]),
-    (4, False, [], [], ["no DRAFT this month on day 4"]),
+    (3, False, ["close"], [], []),                      # day 3 is inside the owner's 7-day wait (2026-12-14)
+    (4, False, [], [], []),
+    (6, False, ["close"], [], []),
+    (7, False, ["close"], [], ["the build still waits on day 7"]),
+    (8, False, ["close"], [], ["no DRAFT this month on day 8 (normally built on day 2): the build keeps refusing"]),
+    (15, False, ["close"], [], ["keeps refusing until the closed month's prices"]),     # every day, until the prices are loaded
+    (20, False, ["close"], [], ["no DRAFT this month on day 20 (normally built on day 2): the build keeps refusing"]),
+    (8, False, [], [], ["no DRAFT this month on day 8 (normally built on day 2): FondosP3MonthlyDraft missed or failed"]),
     (15, False, [], [], ["no DRAFT this month on day 15"]),
-    (4, True, [], [], []),
+    (8, True, [], [], []),
     (28, True, [], ["nav_p10 old"], []),                # the window's early days retry by themselves
     (29, True, [], ["nav_p10 old"], ["would still fail the next build's gate"]),
     (30, True, [], [], []),
 ])
 def test_overdue_fires_only_at_the_deadlines(day, captured, close, stale, want):
-    got = M.overdue_reasons(date(2026, 11, day) if day > 4 else date(2026, 12, day), captured, stale, close)
+    got = M.overdue_reasons(date(2026, 11, day) if day >= 25 else date(2026, 12, day), captured, stale, close)
     assert len(got) == len(want) and all(w in g for w, g in zip(want, got)), got
 
 

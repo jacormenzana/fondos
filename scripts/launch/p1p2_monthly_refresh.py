@@ -24,7 +24,8 @@ FND-0452: while THIS month still has no DRAFT (a missed or failed build), the ta
 Month-end close (reliability plan B3, owner decision 2026-12-03): the window ends before the month does, so the DRAFT of day 1 was built on prices 3 trading days
 old (12-01: 11-25/26). While this month has no DRAFT, the data is also stale until the closed month's last business day is loaded (`close_reasons`: the gate's
 own nav_p10 on or after that day); the source publishes it one business day later (40/40 at T+3 in the 2026-12-03 probe, FND-0448 log 3386). The monthly build
-waits for it (p3_monthly_draft.py `close_wait`) on days 1..CLOSE_WAIT_DAYS, then builds with what is loaded.
+waits for it (p3_monthly_draft.py `close_wait`) and never builds on older prices (owner ruling 2026-12-14, FND-0438 log 3915: the January DRAFT must not be built
+on prices of about 30 December): a normal wait on days 1..CLOSE_WAIT_DAYS, then it keeps refusing with a daily alert (`overdue_reasons`) until they are loaded.
 """
 from __future__ import annotations
 
@@ -46,7 +47,8 @@ BUILD_RETRY_DAYS = 3       # the monthly build (FondosP3MonthlyDraft) fires dail
 EXIT_NOTHING_TO_DO = 3
 EXIT_STILL_STALE = 6
 ALERT_LAST_DAYS = 2        # the owner's alerting rule (2026-11-28): a STALE alerts on the last 2 days of the month, or while the month has no DRAFT
-CLOSE_WAIT_DAYS = BUILD_RETRY_DAYS   # B3: the build waits for the closed month's prices on days 1..3 and builds on its last retry day (4) whatever is loaded
+CLOSE_WAIT_DAYS = 7        # owner ruling 2026-12-14 (FND-0438 log 3915): days 1..7 are the normal wait for the closed month's prices (a holiday and a weekend after
+                           # the close: 31 Dec 2026 loads about 5 Jan); from day 8 the build still refuses and the alert repeats daily. Not BUILD_RETRY_DAYS (judge_day).
 CHECKS = ("nav_p10", "harvest")
 DB_DOWN_RCS = (104, 106)   # the launcher's RC_PREFLIGHT (database still down after the wake) and RC_ENV_BLOCKED (driver blocked)
 ATTENTION = "[ATENCION] [MONTHLY]"
@@ -108,7 +110,7 @@ def plan_day(today: date, captured: bool) -> "date | None":
 
 def closing_day(today: date) -> date:
     """The last business day (Monday-Friday) of the month before `today`'s: the close this month's DRAFT is built on. Market holidays are not modelled:
-    a close the source never prints keeps the build waiting only until its last retry day (CLOSE_WAIT_DAYS)."""
+    a close the source never prints keeps the build waiting, with the daily alert from day CLOSE_WAIT_DAYS + 1 (the owner then builds by hand)."""
     d = today.replace(day=1) - timedelta(days=1)
     while d.weekday() >= 5:
         d -= timedelta(days=1)
@@ -123,22 +125,18 @@ def close_reasons(newest: dict, today: date) -> list:
     return [f"close: nav_p10 newest={d} is before {close}, the last business day of the closed month"]
 
 
-def close_waits(today: date) -> bool:
-    """Does this month's build still wait for the close today? Days 1..CLOSE_WAIT_DAYS; on the last retry day it builds with what is loaded."""
-    return today.day <= CLOSE_WAIT_DAYS
-
-
 def overdue_reasons(today: date, captured: bool, stale: list, close: list) -> list:
     """What is overdue today (the local missed-run check, owner choice 2026-12-04: nothing leaves the machine). Deadlines only, never a normal wait:
-    no DRAFT on or after the build's last retry day (day CLOSE_WAIT_DAYS + 1; B3 normally builds on day 2); on day CLOSE_WAIT_DAYS the closed month's
-    prices still missing (`close`: tomorrow's build runs on older prices); on the last ALERT_LAST_DAYS days of the month, data that would still fail
-    the next build's gate (`stale`)."""
+    no DRAFT after the normal wait (every day from day CLOSE_WAIT_DAYS + 1; B3 normally builds on day 2), with what the build still waits for
+    (`close`: build_waits) or, when it waits for nothing, a missed or failed task; on day CLOSE_WAIT_DAYS the build still waiting (`close`); on the last
+    ALERT_LAST_DAYS days of the month, data that would still fail the next build's gate (`stale`)."""
     out = []
     if not captured and today.day > CLOSE_WAIT_DAYS:
-        out.append(f"no DRAFT this month on day {today.day} (normally built on day 2; day {CLOSE_WAIT_DAYS + 1} is the last retry): "
-                   f"FondosP3MonthlyDraft missed or failed")
+        why = (f"the build keeps refusing until the closed month's prices and a full P2 run after them are loaded ({'; '.join(close)})" if close
+               else "FondosP3MonthlyDraft missed or failed")
+        out.append(f"no DRAFT this month on day {today.day} (normally built on day 2): {why}")
     if not captured and today.day == CLOSE_WAIT_DAYS and close:
-        out.append(f"the closed month's prices are still not loaded on day {today.day}: tomorrow's build will use older prices ({'; '.join(close)})")
+        out.append(f"the build still waits on day {today.day}; from tomorrow this alert repeats daily until it can build ({'; '.join(close)})")
     if in_window(today) and month_end_near(today) and stale:
         out.append(f"the data would still fail the next build's gate near month end: FondosP1P2MonthlyRefresh missed or failed ({'; '.join(stale)})")
     return out
@@ -196,14 +194,14 @@ def overdue_lines(conn, now: datetime) -> list:
     today = now.astimezone().date()
     captured = draft_captured(conn, now)
     want_stale = in_window(today) and month_end_near(today)
-    want_close = not captured and today.day == CLOSE_WAIT_DAYS
+    want_close = not captured and today.day >= CLOSE_WAIT_DAYS
     stale, close = [], []
     if want_stale or want_close:
         newest = newest_dates(conn, today)
         if want_stale:
             stale = stale_reasons(newest, P3_FRESHNESS_MAX_AGE_DAYS, judge_day(today)) + p2_reasons(*p2_stamps(conn))
         if want_close:
-            close = close_reasons(newest, today)
+            close = close_reasons(newest, today) + p2_reasons(*p2_stamps(conn))     # = build_waits, on the dates already read
     return overdue_reasons(today, captured, stale, close)
 
 

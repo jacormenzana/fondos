@@ -20,9 +20,10 @@ counted row); the task ends with EXIT_GAVE_UP so the failure stays visible, and 
 evidence (a persisted p2 audit newer than the build, the gate's own rule) and its draft report: whichever is missing is retried ALONE, without a build.
 
 Month-end close (reliability plan B3, owner decision 2026-12-03): while the month has no DRAFT, `status` waits (EXIT_WAIT_CLOSE, the build's own "stale inputs"
-code, retried tomorrow) on days 1..CLOSE_WAIT_DAYS until the closed month's prices and a full P2 run after them are loaded (p1p2_monthly_refresh.build_waits:
-one rule for both tasks). The refresh loads them on the evening of day 1 (the source lags one business day), so the DRAFT is built on day 2 at 09:00 on real
-month-end prices instead of on day 1 on prices of about the 25th. From the build's last retry day it builds with what is loaded.
+code, retried tomorrow) until the closed month's prices and a full P2 run after them are loaded (p1p2_monthly_refresh.build_waits: one rule for both tasks).
+The refresh loads them on the evening of day 1 (the source lags one business day), so the DRAFT is built on day 2 at 09:00 on real month-end prices instead
+of on day 1 on prices of about the 25th. It never builds on older prices (owner ruling 2026-12-14, FND-0438 log 3915): after CLOSE_WAIT_DAYS it still
+waits, and the refresh's missed-run check alerts every day.
 """
 from __future__ import annotations
 
@@ -168,13 +169,13 @@ def stream_attempts(conn, now: datetime) -> int:
 
 
 def close_wait(conn, now: datetime) -> list:
-    """Why the month's build waits today (B3): empty from the last retry day on, else p1p2_monthly_refresh.build_waits (the refresh's own rule, P#11)."""
+    """Why the month's build waits today (B3): p1p2_monthly_refresh.build_waits (the refresh's own rule, P#11), on every day of the month."""
     here = str(Path(__file__).resolve().parent)
     if here not in sys.path:
         sys.path.insert(0, here)
     import p1p2_monthly_refresh as refresh
     today = now.astimezone().date()                    # the local calendar day the task fires on, as the refresh reads it
-    return refresh.build_waits(conn, today) if refresh.close_waits(today) else []
+    return refresh.build_waits(conn, today)
 
 
 def _state(conn, now: datetime) -> "tuple[str, list, list]":

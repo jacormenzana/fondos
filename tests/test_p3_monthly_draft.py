@@ -324,9 +324,9 @@ def test_the_wait_only_holds_a_missing_draft_never_a_stream_rebuild_or_a_followu
     assert M.main(["status"]) == M.EXIT_NEEDS_REPORT
 
 
-def test_close_wait_uses_the_refresh_rule_and_stops_on_the_last_retry_day(monkeypatch):
+def test_close_wait_uses_the_refresh_rule_on_every_day_and_never_gives_up(monkeypatch):
     import p1p2_monthly_refresh as R
     monkeypatch.setattr(R, "build_waits", lambda conn, today: [f"waits {today}"])
-    for day, want in ((1, True), (3, True), (4, False), (15, False)):
+    for day, want in ((1, True), (3, True), (4, True), (7, True), (8, True), (15, True), (31, True)):   # owner ruling 2026-12-14: never on older prices
         got = M.close_wait(None, datetime(2026, 12, day, 12, 0, tzinfo=timezone.utc))
         assert bool(got) is want, day
