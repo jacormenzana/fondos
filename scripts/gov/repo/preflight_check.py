@@ -219,6 +219,8 @@ def verdict(report: dict, audit_max_age_days: float = 3.0) -> dict:
         cautions.append("launcher cycle lock present (proyecto1/log/fondos_cycle.lock)")
     for line in report.get("monthly_overdue") or []:
         cautions.append(f"MONTHLY OVERDUE: {line}")
+    for line in report.get("backup") or []:
+        cautions.append(f"BACKUP OVERDUE: {line.split(BACKUP_PREFIX, 1)[-1].strip()}")
     db = report.get("db", {})
     if not db.get("error"):
         if db.get("lifecycle_installed") and not db.get("production"):
@@ -262,7 +264,22 @@ def read_monthly_overdue(run=_run) -> list:
     text = run([sys.executable, "-X", "utf8", str(ROOT / "scripts" / "launch" / "p1p2_monthly_refresh.py"), "overdue", "--task", "preflight"], 90)
     if text is None:
         return ["the monthly missed-run check did not run"]
-    return [ln.split(MONTHLY_ATTENTION, 1)[1].strip() for ln in text.splitlines() if ln.startswith(MONTHLY_ATTENTION)]
+    lines = [ln.split(MONTHLY_ATTENTION, 1)[1].strip() for ln in text.splitlines() if ln.startswith(MONTHLY_ATTENTION)]
+    return [ln for ln in lines if not ln.startswith(BACKUP_PREFIX)]          # FND-0488: the backup line has its own section (read_backup), never twice
+
+
+BACKUP_PREFIX = "BACKUP:"                      # shared/backup_status.ATTENTION_PREFIX (kept equal by a test)
+
+
+def read_backup(now: Optional[datetime] = None) -> list:
+    """FND-0488: is the newest verified copy on the external disk D: overdue? File-based (shared/backup_status.py), so it is read even with --no-db.
+    [] = fresh; otherwise the lines to raise. Never raises."""
+    try:
+        sys.path.insert(0, str(ROOT))
+        from shared.backup_status import attention_lines
+        return attention_lines(now or datetime.now(timezone.utc))
+    except Exception as exc:                                   # noqa: BLE001 -- report, do not crash the checker
+        return [f"{BACKUP_PREFIX} the off-box backup check could not run ({type(exc).__name__})"]
 
 
 def read_driver(lookback_hours: float = CI_LOOKBACK_HOURS) -> dict:
@@ -563,6 +580,7 @@ def build_report(args) -> dict:
         "processes": read_processes(),
         "db": {"error": "skipped"} if args.no_db else read_db(),
         "monthly_overdue": [] if args.no_db else read_monthly_overdue(),
+        "backup": read_backup(),
         "memory": read_memory(args.memory_dir, args.recent_hours),
         "backlog": {"error": "skipped", "new": [], "since_hours": args.since_hours} if args.no_db else read_backlog(args.since_hours),
         "calc_version": code_calc_version(src.read_text(encoding="utf-8", errors="replace")) if src.exists() else None,
@@ -644,6 +662,8 @@ def render(r: dict) -> str:
     if iam_line(b.get("iam")):
         L.append("      " + iam_line(b["iam"]))
     L += ["      " + line for line in binding_lines((b.get("iam") or {}).get("binding_audit"))]
+    if "backup" in r:
+        L.append("[6] off-box backup: " + ("OVERDUE" if r["backup"] else "a verified copy on D: within the limit"))
     v = r["verdict"]
     L.append(f"VERDICT: {v['level']}")
     L += [f"  CAUTION: {c}" for c in v["cautions"]] + [f"  note: {n}" for n in v["notes"]]

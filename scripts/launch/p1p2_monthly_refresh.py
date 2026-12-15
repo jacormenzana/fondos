@@ -220,9 +220,19 @@ def notify(text: str, runner=None, user: "str | None" = None) -> bool:
         return False
 
 
-def run_overdue(task: str, rc: int, do_notify: bool, connect, now: datetime, runner=None) -> list:
+def backup_lines(now: datetime) -> list:
+    """FND-0488: the off-box backup check (shared/backup_status.py, file-based, so it runs even when the database does not answer). Never raises."""
+    try:
+        from shared.backup_status import attention_lines
+        return attention_lines(now)
+    except Exception as exc:                           # noqa: BLE001 -- a check that cannot run is reported, never crashes the task
+        return [f"BACKUP: the off-box backup check could not run ({type(exc).__name__})"]
+
+
+def run_overdue(task: str, rc: int, do_notify: bool, connect, now: datetime, runner=None, backup_check=None) -> list:
     """The local missed-run check of one monthly task run (or of the session preflight): print each overdue item, and with `do_notify` raise one
-    message box. A database the task could not reach (RC 104 / 106) is itself the warning: no second connection is tried. Never raises."""
+    message box. A database the task could not reach (RC 104 / 106) is itself the warning: no second connection is tried. The off-box backup
+    check (FND-0488) is added in every case: the monthly tasks fire daily, so a missed Saturday copy is said within a day. Never raises."""
     if rc in DB_DOWN_RCS:
         lines = [f"{task}: the live database did not answer (RC {rc}); the monthly build and refresh cannot run until it does"]
     else:
@@ -234,6 +244,7 @@ def run_overdue(task: str, rc: int, do_notify: bool, connect, now: datetime, run
                 conn.close()
         except (Exception, SystemExit) as exc:         # noqa: BLE001 -- a check that cannot run is reported, never crashes the task
             lines = [f"{task}: the monthly check could not read the database ({type(exc).__name__})"]
+    lines = list(lines) + list((backup_check or backup_lines)(now))
     for ln in lines:
         print(f"{ATTENTION} {ln}")
     if not lines:

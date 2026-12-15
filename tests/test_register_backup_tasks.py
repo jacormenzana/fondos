@@ -5,6 +5,8 @@ Before 2026-10-17 the only logical dump was step (2) of backup_offbox.sh, after 
 Since 2026-11-14 (owner order): the dump task is the ROTATING, cycle-aware script (only the two newest dates are kept), and every task repeats hourly so a run
 deferred by a work cycle happens in the first free hour. These tests pin that: dropping the rotating task, putting back the direct dump (keep 7), or letting
 the off-box task dump again must be a deliberate change.
+FND-0488 (2026-12-15): the file carries the schedule the owner registered on 2026-11-14 (weekly, Saturday 14:48 base / 14:54 off-box / 15:20 rotating,
+when D: is connected) plus the hourly retry the registered tasks had lost.
 """
 import re
 from pathlib import Path
@@ -16,10 +18,10 @@ ROTATING, BASE, OFFBOX = "Fondos PG backup (rotating)", "Fondos PG basebackup+pr
 def _tasks() -> dict:
     text = SCRIPT.read_text(encoding="utf-8")
     out = {}
-    pat = (r"@\{\s*Name\s*=\s*'([^']+)';\s*Days\s*=\s*(\d+);\s*At\s*=\s*'(\d\d:\d\d)';\s*RepeatMin\s*=\s*(\d+);\s*ForHours\s*=\s*(\d+);\s*"
+    pat = (r"@\{\s*Name\s*=\s*'([^']+)';\s*Day\s*=\s*'([A-Za-z]+)';\s*At\s*=\s*'(\d\d:\d\d)';\s*RepeatMin\s*=\s*(\d+);\s*ForHours\s*=\s*(\d+);\s*"
            r"Args\s*=\s*\"((?:[^\"]|\"\")*)\"\s*\}")
     for m in re.finditer(pat, text):
-        out[m.group(1)] = {"days": int(m.group(2)), "at": m.group(3), "repeat_min": int(m.group(4)), "for_hours": int(m.group(5)),
+        out[m.group(1)] = {"day": m.group(2), "at": m.group(3), "repeat_min": int(m.group(4)), "for_hours": int(m.group(5)),
                            "args": m.group(6).replace('""', '"')}
     return out
 
@@ -36,15 +38,24 @@ def test_the_old_direct_dump_task_is_removed_on_register_so_two_tasks_never_dump
 
 def test_the_dump_task_is_the_rotating_script_and_does_not_touch_the_external_disk_itself():
     t = _tasks()[ROTATING]
-    assert t["days"] == 1 and t["args"].endswith("backup_rotating.sh")
+    assert t["args"].endswith("backup_rotating.sh")
     assert "/mnt/d" not in t["args"] and "offbox" not in t["args"] and "backup_live_pg.sh" not in t["args"]
 
 
-def test_the_offbox_copy_does_not_take_its_own_dump_and_runs_after_the_dump_task():
+def test_the_offbox_copy_does_not_take_its_own_dump_and_runs_after_the_base_backup():
+    # The rotating task copies its own dump set to D: (SHA-256 verified), so the off-box task copies only the PITR set: what it must follow is the base backup.
     tasks = _tasks()
-    off, dump = tasks[OFFBOX], tasks[ROTATING]
+    off, base = tasks[OFFBOX], tasks[BASE]
     assert "--no-dump" in off["args"] and "--mirror-prune" in off["args"]
-    assert dump["at"] < off["at"], "the copy must find a fresh dump set"
+    assert base["at"] < off["at"], "the PITR copy must find the week's base backup"
+    assert "--no-dump" not in tasks[ROTATING]["args"] and "backup_offbox.sh" not in tasks[ROTATING]["args"]
+
+
+def test_the_schedule_is_the_owners_weekly_saturday_run_when_d_is_connected():
+    tasks = _tasks()
+    assert {n: (t["day"], t["at"]) for n, t in tasks.items()} == {BASE: ("Saturday", "14:48"), OFFBOX: ("Saturday", "14:54"), ROTATING: ("Saturday", "15:20")}
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "New-ScheduledTaskTrigger -Weekly -WeeksInterval 1 -DaysOfWeek $t.Day -At $t.At" in text and "-Daily" not in text.split("$tasks = @(")[1]
 
 
 def test_every_task_repeats_hourly_so_a_run_deferred_by_a_cycle_happens_by_itself():

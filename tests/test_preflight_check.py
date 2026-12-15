@@ -7,6 +7,7 @@ import posixpath
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -391,3 +392,31 @@ def test_the_monthly_check_is_read_from_a_process_never_imported():
     sys.path.insert(0, str(ROOT / "scripts" / "launch"))
     import p1p2_monthly_refresh as refresh
     assert refresh.ATTENTION == pf.MONTHLY_ATTENTION
+
+
+# ---------------- FND-0488: the off-box backup ----------------
+
+def test_a_copy_on_d_older_than_eight_days_shows_in_the_preflight(tmp_path, monkeypatch):
+    """Batch 0b item 3, done when: a copy older than 8 days shows in the pre-flight (CAUTION, its own section), and a fresh one says nothing."""
+    (tmp_path / "offbox_copy.log").write_text("=== [2026-12-05 14:55:28] OFFBOX BACKUP OK\n", encoding="utf-8")
+    monkeypatch.setenv("FONDOS_BACKUP_LOG_DIR", str(tmp_path))
+    late = pf.read_backup(datetime(2026, 12, 15, 9, 0))
+    assert len(late) == 1 and "9.8 days old" in late[0]
+    r = _report(backup=late)
+    r["verdict"] = pf.verdict(r)
+    assert r["verdict"]["level"] == "CAUTION" and r["verdict"]["cautions"][0].startswith("BACKUP OVERDUE: the newest verified copy on the external disk D:")
+    assert "[6] off-box backup: OVERDUE" in pf.render(r)
+    fresh = _report(backup=pf.read_backup(datetime(2026, 12, 6, 9, 0)))
+    fresh["verdict"] = pf.verdict(fresh)
+    assert fresh["verdict"]["level"] == "CLEAR" and "[6] off-box backup: a verified copy on D: within the limit" in pf.render(fresh)
+
+
+def test_the_backup_line_is_not_repeated_through_the_monthly_check():
+    out = "\n".join([pf.MONTHLY_ATTENTION + " no DRAFT this month on day 5", pf.MONTHLY_ATTENTION + " BACKUP: the newest verified copy is 9.0 days old"])
+    assert pf.read_monthly_overdue(run=lambda cmd, timeout: out) == ["no DRAFT this month on day 5"]
+
+
+def test_the_backup_reader_never_raises(monkeypatch):
+    import shared.backup_status as bs
+    monkeypatch.setattr(bs, "attention_lines", lambda now: (_ for _ in ()).throw(OSError("disk")))
+    assert pf.read_backup() == [f"{pf.BACKUP_PREFIX} the off-box backup check could not run (OSError)"]

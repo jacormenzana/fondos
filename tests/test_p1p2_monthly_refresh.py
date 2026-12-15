@@ -22,6 +22,12 @@ LAUNCH = ROOT / "scripts" / "launch"
 LIMITS = {"nav_p10": 14, "harvest": 45, "macro_market": 45, "macro_release": 100}
 
 
+@pytest.fixture(autouse=True)
+def _no_real_backup_logs(monkeypatch):
+    """FND-0488: run_overdue also reads this PC's backup logs; the tests of the monthly lines must not depend on when D: was last connected."""
+    monkeypatch.setattr(M, "backup_lines", lambda now: [])
+
+
 # --------------------------------------------------------------------------------------------------------------------------------------- pure
 @pytest.mark.parametrize("day, want", [(1, False), (24, False), (25, True), (28, True), (30, True)])
 def test_the_window_opens_on_day_25_and_runs_to_the_end_of_the_month(day, want):
@@ -429,6 +435,30 @@ def test_a_check_that_cannot_connect_or_show_its_box_still_ends_quietly():
         raise FileNotFoundError("msg")
     got = M.run_overdue("X", 0, True, connect, datetime(2026, 12, 2, tzinfo=timezone.utc), runner=runner)
     assert len(got) == 1 and "ConnectionError" in got[0]
+
+
+def test_an_overdue_offbox_copy_joins_the_daily_message_box_even_with_the_database_down(monkeypatch):
+    """FND-0488: the monthly tasks fire daily, so the off-box copy check rides on their message box; it is file-based, so a dead database does not hide it."""
+    monkeypatch.setattr(M, "overdue_lines", lambda conn, now: [])
+    sent = []
+    runner = lambda cmd, **kw: sent.append(cmd) or type("R", (), {"returncode": 0})()
+    late = lambda now: ["BACKUP: the newest verified copy on the external disk D: is 10.0 days old"]
+    now = datetime(2026, 12, 15, 9, tzinfo=timezone.utc)
+    conn = _ClosingConn()
+    got = M.run_overdue("P1P2_MONTHLY_REFRESH", 0, True, lambda: conn, now, runner=runner, backup_check=late)
+    assert got == [] + late(now) and len(sent) == 1 and "BACKUP:" in sent[0][2]
+    got = M.run_overdue("P1P2_MONTHLY_REFRESH", 104, False, lambda: conn, now, runner=runner, backup_check=late)
+    assert len(got) == 2 and "RC 104" in got[0] and got[1].startswith("BACKUP:")
+    sent.clear()
+    assert M.run_overdue("X", 0, True, lambda: conn, now, runner=runner, backup_check=lambda now: []) == [] and not sent
+
+
+def test_the_default_backup_check_never_raises(monkeypatch):
+    import shared.backup_status as bs
+    monkeypatch.undo()                                                          # the real backup_lines, without the autouse stub
+    monkeypatch.setattr(bs, "attention_lines", lambda now: (_ for _ in ()).throw(OSError("disk")))
+    got = M.backup_lines(datetime(2026, 12, 15, tzinfo=timezone.utc))
+    assert len(got) == 1 and got[0].startswith("BACKUP:") and "OSError" in got[0]
 
 
 def test_the_overdue_check_is_wired_into_both_launchers_never_with_check():
