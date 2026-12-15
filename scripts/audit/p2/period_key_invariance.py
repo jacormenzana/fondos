@@ -24,7 +24,6 @@ family that is predicted invariant and is not becomes an `[ATENCION]` line in th
 """
 import argparse
 import json
-import os
 import sys
 import time
 import warnings
@@ -36,11 +35,8 @@ warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "proyecto2"))
-from shared.config import load_env_file
-
-for _k, _v in load_env_file(str(ROOT / ".env")).items():
-    os.environ.setdefault(_k, _v)
-
+# Importing shared.config loads .env (or FONDOS_ENV_FILE) once, never under pytest (shared/config.py::_autoload_env_file). FND-0480: this module used to
+# load the real .env by itself as well; imported by the cycle report's main() in a test, it put the live backlog DSN back into the test process.
 from shared.config import REPORT_DIRS                                      # noqa: E402  (after the sys.path bootstrap)
 
 #: Artifacts go under the governed report tree (FND-0270), one stamped folder per run -- never next to the script.

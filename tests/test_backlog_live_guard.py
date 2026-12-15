@@ -188,9 +188,30 @@ def test_a_malformed_agent_default_is_a_hard_fail(bad):
 
 
 def test_the_test_suite_neither_sees_the_live_backlog_nor_the_agent_default():
-    assert os.environ.get("FONDOS_BACKLOG_PG_DSN") is None or os.environ.get("FONDOS_TESTS_ALLOW_LIVE_BACKLOG")
-    assert os.environ.get("FONDOS_BACKLOG_PG_DSN_HUMAN") is None or os.environ.get("FONDOS_TESTS_ALLOW_LIVE_BACKLOG")
-    assert os.environ.get("FONDOS_AGENT_ACTOR") is None
+    # FND-0480: only NAMES reach the assertion, never a value. Asserting on os.environ.get(<DSN>) made pytest print the live connection string,
+    # password included, the day another test put it back into the process (2026-12-12, 2026-12-15).
+    allowed = bool(os.environ.get("FONDOS_TESTS_ALLOW_LIVE_BACKLOG"))
+    visible = sorted(name for name in ("FONDOS_BACKLOG_PG_DSN", "FONDOS_BACKLOG_PG_DSN_HUMAN") if os.environ.get(name))
+    assert allowed or not visible, f"live backlog connection strings visible to the tests: {visible}"
+    agent_default = "FONDOS_AGENT_ACTOR" in os.environ
+    assert not agent_default, "FONDOS_AGENT_ACTOR is visible to the tests"
+
+
+def test_only_shared_config_loads_the_env_file():
+    """FND-0480: .env is loaded in one place, shared/config.py, which honours FONDOS_ENV_FILE and never runs under pytest. A module that loads it
+    by itself (scripts/audit/p2/period_key_invariance.py did, at import) puts the live connection strings back into a test process."""
+    import re
+    root = Path(__file__).resolve().parents[1]
+    call = re.compile(r"\bload_env_file\s*\(")
+    offenders = []
+    for top in ("shared", "scripts", "proyecto1", "proyecto2", "proyecto3"):
+        for path in (root / top).rglob("*.py"):
+            rel = path.relative_to(root).as_posix()
+            if rel == "shared/config.py" or "/tests/" in f"/{rel}":
+                continue
+            if call.search(path.read_text(encoding="utf-8", errors="replace")):
+                offenders.append(rel)
+    assert not offenders, f"modules that load .env by themselves (import shared.config instead): {offenders}"
 
 
 # --- the command-line writers: exit code 1 before touching anything (a real process, non-interactive, not under pytest) -------------------------------------------------------------

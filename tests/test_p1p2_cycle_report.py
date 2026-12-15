@@ -11,13 +11,27 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from datetime import date
 from pathlib import Path
+
+import pytest
 
 _SPEC = importlib.util.spec_from_file_location(
     "p1p2_cycle_report", Path(__file__).resolve().parent.parent / "scripts" / "launch" / "p1p2_cycle_report.py")
 cr = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(cr)
+
+
+@pytest.fixture(autouse=True)
+def _restore_environment():
+    """FND-0480: main() imports helpers lazily; whatever one of them writes into os.environ must not outlive the test (one once put the live
+    backlog connection string back into the test process, and a later test printed it)."""
+    saved = dict(os.environ)
+    yield
+    for name in set(os.environ) - set(saved):
+        del os.environ[name]
+    os.environ.update(saved)
 
 
 def _report(**over):
