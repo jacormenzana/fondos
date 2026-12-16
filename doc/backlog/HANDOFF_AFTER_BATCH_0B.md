@@ -33,7 +33,16 @@ Sealed folders (`git rev-parse --short=12 HEAD:<folder>`):
 A different hash means a sealed folder changed after 12-16: stop and report it. Universe after batch 0b: 3,775 funds / 2,942 in the universe
 (`out/audit/backlog_tiers_20261214/universe_snapshots/universe_after_batch0b_20261215_2256.csv`, identical to the 12-15 snapshot).
 
-## 3. Sat 2026-12-19 (the owner connects D: before 14:48)
+## 3. Sat 2026-12-19 (the owner connects D: before 14:48): DONE EARLY on 2026-12-16
+**Done on 2026-12-16 (FND-0488 log 3982).** The owner re-registered the tasks, and Task Scheduler caught up the missed 14:48 start with D: connected.
+- Off-box copy: `OFFBOX BACKUP OK`.
+- Rotating dump: `RESULT: OK`, with SHA-256 match.
+- Failover kit in `D:\desarrollo\fondos\db\backups\failover\`: 111 files, `SHA256SUMS.txt` verified.
+- Pre-flight `[6]` is clean, with no `BACKUP:` line.
+- FND-0488 is READY_FOR_DEPLOY with close condition 271 (`tests_pass` 7596fa8).
+
+What is left for 12-19: confirm that the Saturday runs fire unattended, by reading the three task logs after 15:30 (a run may skip the base backup as not due). The original steps follow, for the record.
+
 1. After 15:30 read the three task logs: the off-box copy must say `OFFBOX BACKUP OK` with a matching SHA-256.
 2. Copy to `D:\desarrollo\fondos\db\backups\failover\` (create it): `doc/operativos/FAILOVER_CHECKLIST.md`,
    `out/audit/backlog_tiers_20261214/batch0b/restore6_compare.py` (and the other `restore6_*` scripts and outputs, 49 MB), and the baseline run
@@ -61,7 +70,7 @@ The owner handles `.claude/settings.local.json` (modified) and the root `SKILL.m
 ## 6. Dates
 | Date | Owner | Agent |
 |---|---|---|
-| Sat 12-19 < 14:48 | Connect D: | Section 3 |
+| Sat 12-19 < 14:48 | Connect D: (optional: section 3 done 12-16) | Read the Saturday task logs only |
 | 12-23 18:00 | — | Code cut-off |
 | 12-25 | Cycle runs by itself | Section 5 after it; FND-0504 condition 266: the P2 report's `.gate.json` says VERIFICADO; FND-0501 log 3980 audit of the 10 currency-label classes |
 | ~Tue 01-05 | January DRAFT builds by itself once the 31 Dec prices and a P2 run after them are loaded (refuses and alerts daily from day 8) | Seal check before; then the monthly archive (dump + backtest + copy to D:) |
