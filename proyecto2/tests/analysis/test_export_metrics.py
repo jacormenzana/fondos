@@ -458,7 +458,7 @@ class TestBuilders:
         assert "β M2 Global" not in headers
         col = {h: v for h, v in zip(headers, data)}
         assert col["β Oro"] == 0.123 and col["β DXY"] == 0.456 and col["β CLI EU"] == 0.789
-        assert col["N obs"] == 77 and col["Sc. Oil +25%"] == 0.02 and col["Sc. HY +300bp"] == -0.03
+        assert col["N obs"] == 77 and col["Escenario petróleo +25%"] == 0.02 and col["Escenario HY +300 pb"] == -0.03
 
     @pytest.mark.parametrize("builder, query", [
         ("build_srri",          "q_srri_vs_kiid"),
@@ -557,10 +557,11 @@ def _block_isins(ws):
     """(ISIN with a ranking position, {ISIN: reason} of the unranked block) of a ranking sheet."""
     ranked, unranked = [], {}
     for row in ws.iter_rows(values_only=True):
-        if isinstance(row[0], int) and isinstance(row[1], str):
-            ranked.append(row[1])
-        elif isinstance(row[0], str) and isinstance(row[1], str) and em._ISIN_RE.match(row[1]):
-            unranked[row[1]] = row[0]
+        isin = row[em.RANK_OFFSET - 1]
+        if isinstance(row[0], int) and isinstance(isin, str):
+            ranked.append(isin)
+        elif isinstance(row[0], str) and isinstance(isin, str) and em._ISIN_RE.match(isin):
+            unranked[isin] = row[0]
     return ranked, unranked
 
 
@@ -594,14 +595,14 @@ class TestReportContent:
                     assert sheet == em.PRESERVATION_SHEET, (sheet, c.header)
         wb, facts = _workbook(_content_conn())
         f = facts["3_Rentabilidad"]
-        headers = [wb["3_Rentabilidad"].cell(f.header_row, c).value for c in range(1, 15)]
+        headers = [wb["3_Rentabilidad"].cell(f.header_row, c).value for c in range(1, em._rank_width(f.cols) + 1)]
         assert "Rent. anual % (nom.)" in headers and not any("real" in str(h) for h in headers)
         pres = facts[em.PRESERVATION_SHEET]
-        pres_headers = [wb[em.PRESERVATION_SHEET].cell(pres.header_row, c).value for c in range(1, 13)]
+        pres_headers = [wb[em.PRESERVATION_SHEET].cell(pres.header_row, c).value for c in range(1, em._rank_width(pres.cols) + 1)]
         assert "Rent. anual % (nom.)" in pres_headers and "Rent. anual % (real IPC)" in pres_headers
         ws = wb["3_Rentabilidad"]
         i_ret = headers.index("Rent. anual % (nom.)") + 1
-        row_long = next(r for r in f.ranked_rows if ws.cell(r, 2).value == LONG)
+        row_long = next(r for r in f.ranked_rows if ws.cell(r, em.RANK_OFFSET).value == LONG)
         assert ws.cell(row_long, i_ret).value == pytest.approx(8.0)          # nominal 0.08, not the real 0.05
 
     def test_short_history_and_stale_nav_have_no_ranking_position(self):
@@ -617,8 +618,8 @@ class TestReportContent:
         """R6: the cell holds the stored value times its scale; rounding is only the number format."""
         wb, facts = _workbook(_content_conn())
         ws, f = wb["3_Rentabilidad"], facts["3_Rentabilidad"]
-        col = 2 + next(i for i, c in enumerate(f.cols) if c is em.C_SHARPE)
-        row = next(r for r in f.ranked_rows if ws.cell(r, 2).value == LONG)
+        col = em.RANK_OFFSET + next(i for i, c in enumerate(f.cols) if c is em.C_SHARPE)
+        row = next(r for r in f.ranked_rows if ws.cell(r, em.RANK_OFFSET).value == LONG)
         assert ws.cell(row, col).value == _SHARPE
         assert ws.cell(row, col).number_format == "0.00"
 
@@ -653,7 +654,7 @@ class TestReportGate:
         conn = _content_conn()
         wb, facts = _workbook(conn)
         ws, f = wb["3_Rentabilidad"], facts["3_Rentabilidad"]
-        col = 2 + next(i for i, c in enumerate(f.cols) if c is em.C_SHARPE)
+        col = em.RANK_OFFSET + next(i for i, c in enumerate(f.cols) if c is em.C_SHARPE)
         ws.cell(f.ranked_rows[0], col).value = 9.99
         verdict, st = self._verdict(wb, conn, facts)
         assert verdict == em.UNVERIFIED and st["RECONCILIATION"] == "FAIL"
@@ -661,7 +662,7 @@ class TestReportGate:
     def test_injected_out_of_universe_isin_fails(self):
         conn = _content_conn()
         wb, facts = _workbook(conn)
-        wb["4_Riesgo"].cell(facts["4_Riesgo"].ranked_rows[0], 2).value = OUT
+        wb["4_Riesgo"].cell(facts["4_Riesgo"].ranked_rows[0], em.RANK_OFFSET).value = OUT
         verdict, st = self._verdict(wb, conn, facts)
         assert verdict == em.UNVERIFIED and st["UNIVERSE"] == "FAIL"
 
@@ -686,7 +687,7 @@ class TestReportGate:
         conn = _content_conn()
         wb, facts = _workbook(conn)
         ws, f = wb["3_Rentabilidad"], facts["3_Rentabilidad"]
-        col = 2 + next(i for i, c in enumerate(f.cols) if c.src == "meses")
+        col = em.RANK_OFFSET + next(i for i, c in enumerate(f.cols) if c.src == "meses")
         ws.cell(f.ranked_rows[0], col).value = 5
         verdict, st = self._verdict(wb, conn, facts)
         assert verdict == em.UNVERIFIED and st["HISTORY"] == "FAIL"
@@ -765,8 +766,8 @@ class TestSlice2:
         st = {c["code"]: c["status"] for c in em.run_report_gate(wb, conn, facts, _TODAY, "s")["checks"]}
         assert st["CRISIS_INVARIANT"] == "PASS"
         f = facts["6_Crisis"]
-        col = 2 + [c.label for c in f.cols].index("Rent. acum. % 2022 (nom.)")
-        row = next(r for r in f.data_rows if wb["6_Crisis"].cell(r, 2).value == LONG)
+        col = em.RANK_OFFSET + [c.label for c in f.cols].index("Rent. acum. % 2022 (nom.)")
+        row = next(r for r in f.data_rows if wb["6_Crisis"].cell(r, em.RANK_OFFSET).value == LONG)
         wb["6_Crisis"].cell(row, col).value = -90.0                     # below the window's max drawdown
         st = {c["code"]: c["status"] for c in em.run_report_gate(wb, conn, facts, _TODAY, "s")["checks"]}
         assert st["CRISIS_INVARIANT"] == "FAIL"
@@ -794,3 +795,32 @@ class TestSlice2:
         assert state["lineage_token"].startswith("v1:") and state["lineage"]["funds"] == 4     # universe only
         cover = [c.value for c in openpyxl.load_workbook(xlsx)["0_Portada"]["A"]]
         assert "ESTADO DE LOS DATOS" in cover and "Huella de linaje (FND-0306)" in cover
+
+
+# ============================================================
+# FND-0504 slice 3 (report part) -- rank within Fund_Nature (R14), one language (R13)
+# ============================================================
+
+class TestSlice3:
+    def test_nature_positions(self):
+        assert em.nature_positions(["A", "B", "A", "A", "C"]) == [
+            (1, 3, 100.0), (1, 1, None), (2, 3, 50.0), (3, 3, 0.0), (1, 1, None)]
+
+    def test_ranking_has_nature_position_and_gate_checks_it(self):
+        conn = _content_conn()
+        wb, facts = _workbook(conn)
+        ws, f = wb["3_Rentabilidad"], facts["3_Rentabilidad"]
+        got = {ws.cell(r, em.RANK_OFFSET).value: (ws.cell(r, 2).value, ws.cell(r, 3).value) for r in f.ranked_rows}
+        assert got == {LONG: (1, None), OLD: (1, None)}                   # different natures: first of one each
+        st = {c["code"]: c["status"] for c in em.run_report_gate(wb, conn, facts, _TODAY, "s")["checks"]}
+        assert st["RANK_WITHIN_NATURE"] == "PASS"
+        ws.cell(f.ranked_rows[0], 2).value = 7
+        st = {c["code"]: c["status"] for c in em.run_report_gate(wb, conn, facts, _TODAY, "s")["checks"]}
+        assert st["RANK_WITHIN_NATURE"] == "FAIL"
+
+    def test_headers_are_spanish(self):
+        """R13: no English labels left in the generated headers (P#8: one language per column set)."""
+        english = ("slope", "%ile", "Z-score", "Sc. ", "Oil", "Ret%", "TTR", "MDD", "rolling")
+        for sheet, cols in em.SHEET_COLS.items():
+            for c in cols:
+                assert not any(w in c.label for w in english), (sheet, c.label)

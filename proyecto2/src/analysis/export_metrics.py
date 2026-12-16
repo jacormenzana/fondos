@@ -210,18 +210,18 @@ _MACRO_BETAS = [
     ("β rate CN", "beta_rate_cn"), ("β M3", "beta_m3_yoy"),
     ("β IPC ES", "beta_ipc_es"), ("β IPC EU", "beta_ipc_eu"), ("β IPC US", "beta_ipc_us"),
     ("β IPC JP", "beta_ipc_jp"), ("β IPC CN", "beta_ipc_cn"),
-    ("β Oil", "beta_oil"), ("β Cobre", "beta_copper"),
+    ("β Petróleo", "beta_oil"), ("β Cobre", "beta_copper"),
     ("β CLI EU", "beta_cli_eu"), ("β CLI US", "beta_cli_us"), ("β DXY", "beta_dxy"), ("β Oro", "beta_gold"),
     ("β Spread HY", "beta_spread_hy"), ("β Spread IG", "beta_spread_ig"), ("β VIX", "beta_vix"),
     ("β Term Spread", "beta_term_spread"),
     ("β EUR/JPY", "beta_eur_jpy"), ("β EUR/GBP", "beta_eur_gbp"), ("β EUR/CNY", "beta_eur_cny"),
 ]
-MACRO_COLS = ([C_ISIN, C_NAME, C_NATURE, _m("R2 macro", "macro_r2", fmt="0.000"),
+MACRO_COLS = ([C_ISIN, C_NAME, C_NATURE, _m("R² macro", "macro_r2", fmt="0.000"),
                _pct("Alpha anual %", "macro_alpha", basis=None)]
               + [_m(h, m, fmt="0.0000") for h, m in _MACRO_BETAS]
               + [C_SRRI, _m("N obs", "macro_n_obs", fmt="0"),
-                 _m("Sc. Oil +25%", "energy_sensitivity_pct", fmt="0.0000"),
-                 _m("Sc. HY +300bp", "hy_spread_sensitivity_pct", fmt="0.0000")])
+                 _m("Escenario petróleo +25%", "energy_sensitivity_pct", fmt="0.0000"),
+                 _m("Escenario HY +300 pb", "hy_spread_sensitivity_pct", fmt="0.0000")])
 # R12: la contribucion de la divisa en pp por año (la que usa P3); la parte del retorno solo donde P2 la publica (no la escribe cuando
 # |rentabilidad total EUR| < FX_RATIO_MIN_TOTAL_ANN: celda vacia = n/d, nunca 0).
 FX_FLAG_HEADER = f"Supera {FX_CONTRIBUTION_PP_LIMIT * 100:.0f} pp/año"
@@ -253,22 +253,22 @@ _REGIME_ALIAS: dict[str, str] = {
 }
 REGIME_COLS = ([C_ISIN, C_NAME, C_NATURE, C_GESTORA, _m("Cobertura regímenes", "regime_coverage_ratio")]
                + [c for s, _ in _REGIMES_ORDER for c in (
-                   _pct(f"Ret% {_REGIME_ALIAS[s]}", f"return_ann_{s}"),
+                   _pct(f"Rent.% {_REGIME_ALIAS[s]}", f"return_ann_{s}"),
                    _m(f"Sharpe {_REGIME_ALIAS[s]}", f"sharpe_{s}", fmt="0.000", basis="nom"),
                    _pct(f"Vol% {_REGIME_ALIAS[s]}", f"vol_ann_{s}"),
-                   _m(f"N obs {_REGIME_ALIAS[s]}", f"n_obs_{s}", fmt="0"))]
-               + [_m("MDD crisis (ratio)", "crisis_stress_score_mdd", fmt="0.0000"),
-                  _m("TTR crisis (m)", "crisis_stress_score_ttr")])
+                   _m(f"Meses {_REGIME_ALIAS[s]}", f"n_obs_{s}", fmt="0"))]
+               + [_m("Max DD crisis (régimen, ratio)", "crisis_stress_score_mdd", fmt="0.0000"),
+                  _m("Recuperación crisis (meses)", "crisis_stress_score_ttr")])
 
 _TENDENCIA_WINDOWS = ["rolling_3y", "rolling_5y"]
 # Sin "Ret slope": P2 solo publica return_ann_slope sobre la serie real (real_flag = 1) y el ruling 2 no permite
 # ponerla junto a la pendiente del Sharpe nominal. Una pendiente nominal requiere un cambio de calculo en P2.
 TEND_COLS = ([C_ISIN, C_NAME, C_NATURE, C_GESTORA, C_RET, C_SHARPE, C_SORTINO, C_SRRI]
              + [c for w in _TENDENCIA_WINDOWS for c in (
-                 _m(f"Sharpe slope {w[8:].upper()}", "sharpe_slope", horizon=w, fmt="0.0000", basis="nom"),
-                 _m(f"Sharpe %ile self {w[8:].upper()}", "sharpe_pctile_self", horizon=w, fmt="0.000"),
-                 _m(f"Sharpe %ile cat {w[8:].upper()}", "sharpe_pctile_cat", horizon=w, fmt="0.000"),
-                 _m(f"Sharpe Z-score cat {w[8:].upper()}", "sharpe_zscore_cat", horizon=w, fmt="0.000"))])
+                 _m(f"Pendiente Sharpe {w[8:-1]}A", "sharpe_slope", horizon=w, fmt="0.0000", basis="nom"),
+                 _m(f"Percentil Sharpe propio {w[8:-1]}A", "sharpe_pctile_self", horizon=w, fmt="0.000"),
+                 _m(f"Percentil Sharpe categoría {w[8:-1]}A", "sharpe_pctile_cat", horizon=w, fmt="0.000"),
+                 _m(f"Z Sharpe categoría {w[8:-1]}A", "sharpe_zscore_cat", horizon=w, fmt="0.000"))])
 
 SRRI_CMP_COLS = [C_ISIN, C_NAME, C_NATURE, C_GESTORA, Col("SRRI KIID", "srri_kiid", fmt="0"), C_SRRI,
                  Col("Diferencia", "derived", fmt="0")]
@@ -835,22 +835,53 @@ def _write_table(ws, row, cols, rows, facts: SheetFacts) -> int:
     return row
 
 
+# R14: cada ranking da la posicion global, la posicion dentro de su Fund_Nature y el percentil dentro de ella (100 = el primero).
+RANK_PREFIX = ["Pos.", "Pos. en naturaleza", "Percentil en naturaleza"]
+RANK_OFFSET = len(RANK_PREFIX) + 1          # columna de la primera columna de la especificacion en una hoja de ranking
+
+
+def _rank_width(cols) -> int:
+    return len(cols) + len(RANK_PREFIX)
+
+
+def nature_positions(natures: list) -> list:
+    """[(posicion dentro de la naturaleza, fondos de esa naturaleza, percentil)] para fondos ya ordenados. Percentil = 100 * (N - pos) /
+    (N - 1): 100 el primero, 0 el ultimo; None con un solo fondo en la naturaleza."""
+    totals: dict = {}
+    for n in natures:
+        totals[n] = totals.get(n, 0) + 1
+    seen: dict = {}
+    out = []
+    for n in natures:
+        seen[n] = seen.get(n, 0) + 1
+        total = totals[n]
+        out.append((seen[n], total, None if total < 2 else 100.0 * (total - seen[n]) / (total - 1)))
+    return out
+
+
 def _write_ranking(ws, row, cols, rows, today, facts: SheetFacts,
                    paint: Optional[Callable] = None) -> int:
     """Escribe el bloque con posicion (fondos elegibles, en el orden de `rows`) y debajo, sin posicion, los fondos
-    sin historia o con NAV antiguo, con su motivo (R4)."""
+    sin historia o con NAV antiguo, con su motivo (R4). La posicion es global y dentro de la naturaleza (R14)."""
     labels = [c.label for c in cols]
     i_meses = next(i for i, c in enumerate(cols) if c.src == "meses")
     i_nav = next(i for i, c in enumerate(cols) if c.src == "last_nav")
+    i_nat = next(i for i, c in enumerate(cols) if c.src == "nature")
     ranked, unranked = [], []
     for values in rows:
         ok, why = rank_eligibility(values[i_meses], values[i_nav], today)
         (ranked if ok else unranked).append((values, why))
-    _apply_header(ws, ["Pos."] + labels, row)
+    _apply_header(ws, RANK_PREFIX + labels, row)
     facts.header_row = row
     row += 1
-    for pos, (values, _) in enumerate(ranked, 1):
+    positions = nature_positions([v[i_nat] for v, _ in ranked])
+    for pos, ((values, _), (npos, _ntot, pctl)) in enumerate(zip(ranked, positions), 1):
         ws.cell(row, 1, pos).font = _font(bold=True)
+        ws.cell(row, 2, npos).font = _font()
+        cp = ws.cell(row, 3, pctl)
+        cp.font = _font()
+        if pctl is not None:
+            cp.number_format = "0"
         _write_data_row_offset(ws, row, cols, values)
         if paint:
             paint(ws, row, values)
@@ -859,8 +890,8 @@ def _write_ranking(ws, row, cols, rows, today, facts: SheetFacts,
         row += 1
     row += 1
     row = _title(ws, row, f"SIN POSICION: historia < {RANK_MIN_MONTHS} meses o NAV de hace mas de "
-                          f"{RANK_MAX_NAV_AGE_DAYS} dias ({len(unranked)} fondos)", len(cols) + 2, section=True)
-    _apply_header(ws, ["Motivo"] + labels, row)
+                          f"{RANK_MAX_NAV_AGE_DAYS} dias ({len(unranked)} fondos)", _rank_width(cols), section=True)
+    _apply_header(ws, ["Motivo"] + [""] * (len(RANK_PREFIX) - 1) + labels, row)
     row += 1
     for values, why in unranked:
         ws.cell(row, 1, why).font = _font()
@@ -871,8 +902,8 @@ def _write_ranking(ws, row, cols, rows, today, facts: SheetFacts,
 
 
 def _write_data_row_offset(ws, row, cols, values):
-    """Como _write_data_row, desplazado una columna (la primera es Pos. o Motivo)."""
-    for c_idx, (col, val) in enumerate(zip(cols, values), 2):
+    """Como _write_data_row, desplazado tras las columnas de posicion (RANK_PREFIX) o el motivo."""
+    for c_idx, (col, val) in enumerate(zip(cols, values), RANK_OFFSET):
         cell = ws.cell(row, c_idx, val)
         cell.font = _font()
         if col.fmt and val is not None:
@@ -960,7 +991,7 @@ def build_portada(ws, conn, ts_str, today: Optional[date] = None):
         ("9_Persistencia", "Persistencia del alpha frente a la categoria", False),
         ("10_Divisa", "Contribucion de la divisa en pp por año", False),
         ("11_Regimen_Ret", "Rentabilidad por regimen macro", False),
-        ("12_Tendencia", "Tendencia del Sharpe y percentil frente a la categoria (rolling 3Y / 5Y)", False),
+        ("12_Tendencia", "Tendencia del Sharpe y percentil frente a la categoria (ventanas moviles de 3 y 5 años)", False),
         ("13_Fuera_Universo", "Fondos fuera del universo actual, con el estado de su fuente de NAV", False),
     ]
     for r, (a, b, is_title) in enumerate(datos, 1):
@@ -1044,7 +1075,7 @@ def build_srri(ws, conn, today: Optional[date] = None):
 
 def _paint_return(col_idx):
     def paint(ws, row, values):
-        cell = ws.cell(row, col_idx + 2)                                # +1 Pos., +1 base 1
+        cell = ws.cell(row, col_idx + RANK_OFFSET)
         v = values[col_idx]
         if v is None:
             return
@@ -1059,12 +1090,12 @@ def build_rentabilidad(ws, conn, today: Optional[date] = None):
     today = today or date.today()
     end = _write_dist(ws, 1, 1, "Rentabilidad anualizada since_inception (nom.)", q_rentabilidad_dist(conn, 0))
     row = end + 1
-    row = _title(ws, row, "RANKING POR RENTABILIDAD ANUALIZADA (nom.)", len(TOP_COLS) + 1)
+    row = _title(ws, row, "RANKING POR RENTABILIDAD ANUALIZADA (nom.)", _rank_width(TOP_COLS))
     rows = q_top_rentabilidad(conn)
     _check_width(ws, [c.label for c in TOP_COLS], rows)
     facts = SheetFacts(TOP_COLS, 0)
     last = _write_ranking(ws, row, TOP_COLS, rows, today, facts, _paint_return(4)) - 1
-    _finish(ws, facts.header_row, len(TOP_COLS) + 1, last)
+    _finish(ws, facts.header_row, _rank_width(TOP_COLS), last)
     return facts
 
 
@@ -1072,7 +1103,7 @@ def build_preservacion(ws, conn, today: Optional[date] = None):
     """Bloque de preservacion de capital (ruling 2): rentabilidad real (IPC) almacenada y margen de la rentabilidad
     nominal frente al objetivo IPC+M3+2 % medio de la ventana del fondo (anual contra anual)."""
     today = today or date.today()
-    row = _title(ws, 1, "PRESERVACION DE CAPITAL: rentabilidad real (IPC) y margen vs IPC+M3+2 %", len(PRES_COLS) + 1)
+    row = _title(ws, 1, "PRESERVACION DE CAPITAL: rentabilidad real (IPC) y margen vs IPC+M3+2 %", _rank_width(PRES_COLS))
     ws.cell(row, 1, "Real (IPC) = rentabilidad deflactada solo por IPC (no por IPC+M3). Margen = rentabilidad anual "
                     "nominal menos la media del objetivo anual IPC+M3+2 % en los meses de la ventana del fondo; n/d si "
                     f"el objetivo no se conoce en al menos el {OBJECTIVE_MIN_COVERAGE:.0%} de esos meses.").font = _font()
@@ -1083,7 +1114,7 @@ def build_preservacion(ws, conn, today: Optional[date] = None):
     _check_width(ws, [c.label for c in PRES_COLS], rows)
     facts = SheetFacts(PRES_COLS, 0)
     last = _write_ranking(ws, row, PRES_COLS, rows, today, facts) - 1
-    _finish(ws, facts.header_row, len(PRES_COLS) + 1, last)
+    _finish(ws, facts.header_row, _rank_width(PRES_COLS), last)
     return facts
 
 
@@ -1091,23 +1122,23 @@ def build_riesgo(ws, conn, today: Optional[date] = None):
     today = today or date.today()
     end = _write_dist(ws, 1, 1, "Distribucion Max Drawdown (nom.)", q_drawdown_dist(conn))
     row = _title(ws, end + 1, "RANKING CALMAR: rentabilidad anual / |max drawdown| (nom.); "
-                              f"'{DD_CAP_HEADER}' = drawdown por encima del limite del mandato", len(RISK_COLS) + 1)
+                              f"'{DD_CAP_HEADER}' = drawdown por encima del limite del mandato", _rank_width(RISK_COLS))
     rows = q_ret_dd_ratio(conn)
     _check_width(ws, [c.label for c in RISK_COLS], rows)
     facts = SheetFacts(RISK_COLS, 0)
     last = _write_ranking(ws, row, RISK_COLS, rows, today, facts) - 1
-    _finish(ws, facts.header_row, len(RISK_COLS) + 1, last)
+    _finish(ws, facts.header_row, _rank_width(RISK_COLS), last)
     return facts
 
 
 def build_consistencia(ws, conn, today: Optional[date] = None):
     today = today or date.today()
-    row = _title(ws, 1, "CONSISTENCIA: FONDOS MAS ESTABLES (nom.)", len(CONS_COLS) + 1)
+    row = _title(ws, 1, "CONSISTENCIA: FONDOS MAS ESTABLES (nom.)", _rank_width(CONS_COLS))
     rows = q_consistencia(conn)
     _check_width(ws, [c.label for c in CONS_COLS], rows)
     facts = SheetFacts(CONS_COLS, 0)
     last = _write_ranking(ws, row, CONS_COLS, rows, today, facts) - 1
-    _finish(ws, facts.header_row, len(CONS_COLS) + 1, last)
+    _finish(ws, facts.header_row, _rank_width(CONS_COLS), last)
     return facts
 
 
@@ -1119,7 +1150,7 @@ def _paint_crisis(ws, row, values):
         v = values[i]
         if v is None:
             continue
-        cell = ws.cell(row, i + 2)
+        cell = ws.cell(row, i + RANK_OFFSET)
         if v >= 0:
             cell.fill, cell.font = GREEN_FILL, GREEN_FONT
         elif v < -10:
@@ -1129,7 +1160,7 @@ def _paint_crisis(ws, row, values):
 def build_crisis(ws, conn, today: Optional[date] = None):
     today = today or date.today()
     row = _title(ws, 1, "COMPORTAMIENTO EN PERIODOS DE CRISIS (nom.): rentabilidad ACUMULADA y max drawdown dentro de cada ventana; "
-                        "orden: max drawdown en los meses de crisis del regimen", len(CRISIS_COLS) + 1)
+                        "orden: max drawdown en los meses de crisis del regimen", _rank_width(CRISIS_COLS))
     ws.cell(row, 1, "Ventanas: " + "; ".join(f"{h[-4:]} {CRISIS_WINDOWS[h][0]} a {CRISIS_WINDOWS[h][1]}" for h in CRISIS_SHOWN)
             + ". " + "; ".join(f"{h[-4:]} ({CRISIS_WINDOWS[h][0]} a {CRISIS_WINDOWS[h][1]}) no se muestra: P2 no la calcula, "
                                "la ventana tiene menos NAV mensuales que el minimo (MIN_NAV_ROWS)" for h in CRISIS_NOT_SHOWN)
@@ -1139,7 +1170,7 @@ def build_crisis(ws, conn, today: Optional[date] = None):
     _check_width(ws, [c.label for c in CRISIS_COLS], rows)
     facts = SheetFacts(CRISIS_COLS, 0)
     last = _write_ranking(ws, row, CRISIS_COLS, rows, today, facts, _paint_crisis) - 1
-    _finish(ws, facts.header_row, len(CRISIS_COLS) + 1, last)
+    _finish(ws, facts.header_row, _rank_width(CRISIS_COLS), last)
     return facts
 
 
@@ -1191,20 +1222,20 @@ def _paint_persistencia(ws, row, values):
     v = values[4]
     if v is None:
         return
-    cell = ws.cell(row, 6)
+    cell = ws.cell(row, 4 + RANK_OFFSET)
     cell.fill, cell.font = ((GREEN_FILL, GREEN_FONT) if v >= 0.60 else
                             (AMBER_FILL, AMBER_FONT) if v >= 0.40 else (RED_FILL, RED_FONT))
 
 
 def build_persistencia(ws, conn, today: Optional[date] = None):
     today = today or date.today()
-    row = _title(ws, 1, "PERSISTENCIA DEL ALPHA: % de ventanas rolling 3Y por encima de la categoria",
-                 len(PERS_COLS) + 1)
+    row = _title(ws, 1, "PERSISTENCIA DEL ALPHA: % de ventanas moviles de 3 años por encima de la categoria",
+                 _rank_width(PERS_COLS))
     rows = q_persistencia(conn)
     _check_width(ws, [c.label for c in PERS_COLS], rows)
     facts = SheetFacts(PERS_COLS, 0)
     last = _write_ranking(ws, row, PERS_COLS, rows, today, facts, _paint_persistencia) - 1
-    _finish(ws, facts.header_row, len(PERS_COLS) + 1, last)
+    _finish(ws, facts.header_row, _rank_width(PERS_COLS), last)
     return facts
 
 
@@ -1221,8 +1252,8 @@ def build_regime_returns(ws, conn, today: Optional[date] = None):
 
 
 def build_tendencia(ws, conn, today: Optional[date] = None):
-    return _build_plain(ws, conn, "TENDENCIA Y POSICION RELATIVA: pendiente del Sharpe y percentil vs categoria "
-                                  "(rolling 3Y / 5Y, nom.)", TEND_COLS, q_tendencia)
+    return _build_plain(ws, conn, "TENDENCIA Y POSICION RELATIVA: pendiente del Sharpe y percentil frente a la categoria "
+                                  "(ventanas moviles de 3 y 5 años, nom.)", TEND_COLS, q_tendencia)
 
 
 FUERA_HEADERS = ["ISIN", "Nombre", "Naturaleza", "Último NAV", "Estado fuente NAV", "Filas de metricas"]
@@ -1275,8 +1306,8 @@ def _check(code, ok, detail, *, warn_only=False) -> dict:
 
 
 def _col_offset(sheet: str) -> int:
-    """Columna de la primera columna de la especificacion: 2 en las hojas de ranking (la 1 es Pos./Motivo)."""
-    return 2 if sheet in RANKING_SHEETS else 1
+    """Columna de la primera columna de la especificacion: RANK_OFFSET en las hojas de ranking (antes van RANK_PREFIX / Motivo)."""
+    return RANK_OFFSET if sheet in RANKING_SHEETS else 1
 
 
 def check_universe(wb, universe_isins: set) -> dict:
@@ -1431,6 +1462,27 @@ def check_crisis_invariant(wb, facts: dict) -> dict:
     return _check("CRISIS_INVARIANT", not bad, f"{n} pares acumulada/max DD, {len(bad)} incoherentes" + (f": {bad[:3]}" if bad else ""))
 
 
+def check_nature_rank(wb, facts: dict) -> dict:
+    """R14: en cada ranking, la posicion global va de 1 a N sin huecos y la posicion y el percentil dentro de la naturaleza son los
+    que corresponden a ese orden, leidos de las celdas escritas."""
+    bad = []
+    for sheet in RANKING_SHEETS:
+        f = facts.get(sheet)
+        if f is None or not f.ranked_rows:
+            continue
+        ws, off = wb[sheet], _col_offset(sheet)
+        i_nat = next(i for i, c in enumerate(f.cols) if c.src == "nature")
+        cells = [(ws.cell(r, 1).value, ws.cell(r, 2).value, ws.cell(r, 3).value, ws.cell(r, off + i_nat).value)
+                 for r in f.ranked_rows]
+        if [c[0] for c in cells] != list(range(1, len(cells) + 1)):
+            bad.append(f"{sheet}: posicion global con huecos")
+        for (_, npos, pctl, _), (epos, _, epct) in zip(cells, nature_positions([c[3] for c in cells])):
+            if npos != epos or (pctl is None) != (epct is None) or (pctl is not None and abs(pctl - epct) > 1e-9):
+                bad.append(f"{sheet}: posicion en naturaleza incoherente")
+                break
+    return _check("RANK_WITHIN_NATURE", not bad, f"{len(RANKING_SHEETS)} rankings coherentes" if not bad else "; ".join(bad[:5]))
+
+
 def check_unique_keys(facts: dict) -> dict:
     dups = sum(f.panel_duplicates for f in facts.values())
     return _check("UNIQUE_KEYS", dups == 0, f"{dups} claves (isin, metric, horizon, real_flag) repetidas")
@@ -1458,6 +1510,7 @@ def run_report_gate(wb, conn, facts: dict, today: date, seed) -> dict:
     population = conn.execute(_SRRI_POPULATION_SQL).fetchone()[0]
     checks = [check_universe(wb, universe), check_srri_buckets(wb, facts, population), check_basis(wb, facts),
               check_history(wb, facts, today), check_completeness(facts, conn), check_crisis_invariant(wb, facts),
+              check_nature_rank(wb, facts),
               check_reconciliation(wb, facts, conn, seed),
               check_unique_keys(facts), check_audit_order(conn)]
     verdict = VERIFIED if all(c["status"] != "FAIL" for c in checks) else UNVERIFIED
