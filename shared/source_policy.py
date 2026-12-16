@@ -219,7 +219,7 @@ POLICIES: tuple = (
                       "asset currency); the factsheet fallback (FND-0325 S4) acts only where the primary gives nothing, reading the currency breakdown of "
                       "an UNHEDGED class of the family (top share >= ASSET_CURRENCY_FACTSHEET_SINGLE_SHARE -> that code, else MCY); M1 vs the currency "
                       "breakdown is built but its materiality stays uncalibrated (never emits) until the name detector stops returning the class currency "
-                      "(FND-0484 record); FND-0325 fixes of 2026-12-15, OFF: (a) a factsheet value the fund's own factsheet GEOGRAPHY contradicts is not "
+                      "(FND-0484 record); FND-0325 fixes of 2026-12-15, ON since 2026-12-16 (owner): (a) a factsheet value the fund's own factsheet GEOGRAPHY contradicts is not "
                       "written (ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED), (b) a NULL-policy class with no hedge token or abbreviation reads its own "
                       "edition, always through (a) (ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED)",
         code_sources=(f"{_CU}::detect_asset_currency_from_kiid_text", f"{_CU}::detect_asset_currency_from_name", f"{_CU}::derive_asset_currency_source",

@@ -26,9 +26,10 @@ def _ed(shares):
 
 
 # ── switches ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_both_fixes_ship_off_with_the_measured_thresholds():
-    assert cfg.ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED is False
-    assert cfg.ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED is False
+def test_both_fixes_are_on_with_the_measured_thresholds():
+    # built OFF 2026-12-15 (71d5e46); ON by owner order 2026-12-16 with the FND-0438 freeze exception
+    assert cfg.ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED is True
+    assert cfg.ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED is True
     assert cfg.ASSET_CURRENCY_FACTSHEET_EUR_MIN_EUROPE == 0.40 and cfg.ASSET_CURRENCY_FACTSHEET_FOREIGN_MAX_EUROPE == 0.60
     for flag in ("ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED", "ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED"):
         assert flag in cfg.P2_BUNDLE_FLAGS                                  # ON stales the fx family (P3's fx_view_canary)

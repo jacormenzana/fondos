@@ -1081,8 +1081,11 @@ ASSET_CURRENCY_FACTSHEET_MIN_EDITIONS: int = 1      # owner 2026-12-08 (decision
 #     with >= FOREIGN_MAX_EUROPE in Europe (hedged inside: Helium LU1112771503). DQ INFO ACY_FACTSHEET_INCOHERENT.
 # (b) NULL_POLICY: a class with Hedging_Policy NULL and no hedge token or abbreviation (classify_utils.ACY_HEDGE_ABBREV_RX) reads its OWN currency edition,
 #     only with a geography edition, and its fill always passes the check of (a) even while (a) is OFF.
-ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED: bool = False
-ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED: bool = False
+# ON by owner order 2026-12-16 (sign-off + FND-0438 freeze exception), so the 2026-12-25 cycle (P1, then the stale fx family in P2) and the January
+# DRAFT use the corrected currencies. Replay of 2026-12-15 (out/audit/fnd0325_fx_fixes/replay_summary.json): 173 filled, 38 cleared; by the sibling
+# test 1 wrong fill (LU2034656020) and 3 wrong clears; the builder keeps the 30 % non-EUR budget (FX_EXPOSURE_CONSTRAINT_ENABLED).
+ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED: bool = True
+ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED: bool = True
 ASSET_CURRENCY_FACTSHEET_EUR_MIN_EUROPE: float = 0.40
 ASSET_CURRENCY_FACTSHEET_FOREIGN_MAX_EUROPE: float = 0.60
 # FND-0456 (2026-11-28), two switches, both OFF by owner order until the R6 verdict on FND-0438:
