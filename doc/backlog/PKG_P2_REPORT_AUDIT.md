@@ -4,7 +4,7 @@ One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (slices 1 
 
 **Status: OPEN, being worked.** The owner revoked the deferral to 2027-01-18 on 2026-12-16 (transition 1248). The P2 report is a standalone output that does not feed P3 (ruling 1), so its fixes are not held for the January DRAFT.
 - Slices 1 and 2 are delivered before the 12-23 18:00 code cut-off, so the 12-25 cycle writes a gated report.
-- Slice 3: R13 and R14 are delivered. R10 and R11 are P2 calculation changes, so they wait for an owner decision (see slice 3 below). P3 is not touched.
+- Slice 3: R13 and R14 are delivered. R10 and R11 are P2 calculation changes, built after the January 2027 DRAFT sign-off (owner ruling 2026-12-16, below). P3 is not touched.
 
 **Quarantine, replaced by the gate.** From slice 1, every `p2_metricas_*.xlsx` opens with `PUERTA DE CONTENIDO: VERIFICADO | NO VERIFICADO` on `0_Portada` and has a `<report>.gate.json` beside it.
 - A NO VERIFICADO workbook is unfit for decisions.
@@ -72,7 +72,7 @@ One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (slices 1 
 |---|---|---|---|
 | 1 | R1, R2, R3, R4, R6, R9, R18 framework, cover banner | UNIVERSE, SRRI_BUCKETS, BASIS, HISTORY, COMPLETENESS, RECONCILIATION, UNIQUE_KEYS: FAIL = NO VERIFICADO; AUDIT_ORDER: WARN until the launcher change | delivered 2026-12-16 |
 | 2 | R5, R7, R8, R12 | CRISIS_INVARIANT (cumulative in-window ≥ max DD of the window, else FAIL); crisis headers cumulative, never annualised; FX in pp/yr; `crisis_2020` dropped with its reason (see below) | delivered 2026-12-16 |
-| 3 | R13, R14 (report); R10, R11 (P2 calculation) | RANK_WITHIN_NATURE; headers in Spanish only (test); every macro beta with t or p and adjusted R², and insignificant betas flagged (R10, pending) | R13/R14 delivered 2026-12-16; R10/R11 need an owner decision |
+| 3 | R13, R14 (report); R10, R11 (P2 calculation) | RANK_WITHIN_NATURE; headers in Spanish only (test); every macro beta with t or p and adjusted R², and insignificant betas flagged (R10, pending) | R13/R14 delivered 2026-12-16; R10/R11 after the January DRAFT sign-off |
 | optional | R15, R16, R17, R19 | if slice 3 overruns, split into a child ticket (`SPLIT_FROM` FND-0504, DEFERRED with a date) **before** FND-0504 closes | |
 
 ### Slice 1 as delivered
@@ -118,6 +118,7 @@ One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (slices 1 
   - Moving the export after the POST audit would make an export failure non-fatal to step 4, which changes the step-4 RC.
   - Under `P1P2P3_runCycle` the POST audit runs inside `P3_buildPortfolio`, so moving the export after it would touch the P3 flow.
   - So AUDIT_ORDER stays a WARN.
+  - **Owner ruling 2026-12-16:** the change stays out of the 12-25 cycle. The cover banner and the `.gate.json` give a gated report with no batch or P3 risk.
 
 ### Slice 3 as delivered (report part)
 - **R14.** Every ranking gives the global position, the position within `Fund_Nature` and the percentile within it (100 = first).
@@ -127,14 +128,30 @@ One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (slices 1 
 - **R10 / R11 are not delivered.**
   - Both need P2 to store new statistics and to recompute (`CALC_VERSION` or a family override): the macro OLS t/p and adjusted R² for R10, the count of independent persistence windows for R11.
   - Landing them before 12-23 changes the 12-25 cycle that feeds the frozen January model, and the betas are P3 inputs.
-  - This is the owner's decision: build them now and accept the recompute in the 12-25 cycle, or build them after the January DRAFT.
+  - **Owner ruling 2026-12-16:** build them after the January 2027 DRAFT sign-off, together with the P2 recompute that computes `crisis_2020`. Before the 12-23 18:00 cut-off nothing touches P2 statistical calculations or P3 inputs.
 
 ## 5. Backlog record
 - **FND-0504:** CHG, MEDIUM, OPEN.
   - Transitions: deferred (event 1247), reopened by owner override (1248).
-  - Logs: 3969 (opening), 3971 (rulings and units), 3972 (quarantine), 3974 (deferral), plus the slice 1 delivery log.
-  - 8 declared modules; manual close condition 265.
+  - **Logs:**
+    - 3969: opening
+    - 3971: rulings and units
+    - 3972: quarantine
+    - 3974: deferral
+    - 3977: slice 1 delivered, f984dfa
+    - 3978: slice 2 delivered, fa818d2; the launcher change held
+    - 3979: slice 1 receipt PASS; slice 3 report part delivered, 4610af9; R10/R11 to the owner
+  - **Close conditions:**
+    - 265: manual, the slice gates.
+    - 266: manual, the first 12-25 cycle report's `.gate.json` says VERIFICADO.
+    - 267: `tests_pass` on f984dfa (PASS, 10,000 tests).
+    - 269: `tests_pass` on 4610af9, covering slices 2 and 3. It replaces 268 (fa818d2), retired by event 270.
+  - 8 declared modules.
 - **Links:**
   - RELATED CONFIRMED: FND-0306 (lineage fingerprint) and FND-0438 (the 12-13 clean-up).
   - REJECTED: FND-0471, FND-0239.
 - **No separate lineage ticket.** The 12-13 change is explained (FND-0438 log 3824). The remaining blind spot is that `lineage.py` v1 counts rows and does not hash content. It is recorded on FND-0306 (log 3973).
+- **Side finding, outside this package: FND-0501 log 3980.** 10 in-universe USD/GBP classes have every monthly NAV row up to 2026-08-31 labelled `EUR`; from 2026-09-30 the rows carry the class currency.
+  - It is the same September 2026 break as FND-0501.
+  - P2's EUR view may convert that history twice; IE00BWY56W81 is #1 of `3b_Preservacion`.
+  - It is audited after the 12-25 cycle.
