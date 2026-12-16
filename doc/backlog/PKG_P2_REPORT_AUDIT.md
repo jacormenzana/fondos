@@ -141,11 +141,12 @@ One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (slices 1 
     - 3977: slice 1 delivered, f984dfa
     - 3978: slice 2 delivered, fa818d2; the launcher change held
     - 3979: slice 1 receipt PASS; slice 3 report part delivered, 4610af9; R10/R11 to the owner
+    - 3981: owner rulings on R10/R11 and the launcher
   - **Close conditions:**
     - 265: manual, the slice gates.
     - 266: manual, the first 12-25 cycle report's `.gate.json` says VERIFICADO.
     - 267: `tests_pass` on f984dfa (PASS, 10,000 tests).
-    - 269: `tests_pass` on 4610af9, covering slices 2 and 3. It replaces 268 (fa818d2), retired by event 270.
+    - 269: `tests_pass` on 4610af9 (PASS, 10,009 tests), covering slices 2 and 3. It replaces 268 (fa818d2), retired by event 270.
   - 8 declared modules.
 - **Links:**
   - RELATED CONFIRMED: FND-0306 (lineage fingerprint) and FND-0438 (the 12-13 clean-up).
