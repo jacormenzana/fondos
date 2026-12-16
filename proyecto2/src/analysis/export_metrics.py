@@ -52,8 +52,10 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_P2_SRC))
 
 from shared import objective as _objective
+from shared.annualization import by_dates_enabled, dense_equivalent_points, month_ordinals, years_spanned
 from shared.config import (
-    MIN_NAV_MACRO, P3_FUND_NAV_MAX_AGE_DAYS, P3_FUND_NAV_MIN_COVERAGE, REPORT_DIRS, SCHEMA_VERSION,
+    CRISIS_WINDOWS, FX_CONTRIBUTION_PP_LIMIT, MIN_NAV_MACRO, P3_FUND_NAV_MAX_AGE_DAYS, P3_FUND_NAV_MIN_COVERAGE,
+    PORTFOLIO_NET_BAND_DD_CAP, REPORT_DIRS, SCHEMA_VERSION,
 )
 from shared.db import get_connection
 from shared.schema_checks import assert_schema_alignment
@@ -175,15 +177,26 @@ C_RET_REAL = _pct("Rent. anual %", "return_ann", basis="real", real_flag=1)
 
 TOP_COLS = [C_ISIN, C_NAME, C_NATURE, C_GESTORA, C_RET, C_VOL, C_SHARPE, C_SORTINO, C_MAXDD, C_POS,
             C_SRRI, C_MESES, C_LASTNAV]
-RISK_COLS = [C_ISIN, C_NAME, C_NATURE, C_RET, C_MAXDD, Col("Ratio Ret/DD", "derived", fmt="0.00", basis="nom"),
-             C_SHARPE, C_SORTINO, C_SRRI, C_MESES, C_LASTNAV]
+DD_CAP_HEADER = f"Supera DD {PORTFOLIO_NET_BAND_DD_CAP:.0%}"
+RISK_COLS = [C_ISIN, C_NAME, C_NATURE, C_RET, C_MAXDD, Col("Calmar (Ret/|DD|)", "derived", fmt="0.00", basis="nom"),
+             Col(DD_CAP_HEADER, "derived"), C_SHARPE, C_SORTINO, C_SRRI, C_MESES, C_LASTNAV]
 CONS_COLS = [C_ISIN, C_NAME, C_NATURE, C_POS, C_SEV, C_WORST, C_RET, C_SHARPE, C_SORTINO, C_SRRI, C_MESES, C_LASTNAV]
-CRISIS_COLS = [C_ISIN, C_NAME, C_NATURE,
-               _pct("Crisis 2020 % anualiz.", "return_ann", horizon="crisis_2020"),
-               _pct("Crisis 2022 % anualiz.", "return_ann", horizon="crisis_2022"),
-               _pct("Crisis 2008 % anualiz.", "return_ann", horizon="crisis_2008"),
-               _pct("Crisis 2011 % anualiz.", "return_ann", horizon="crisis_2011"),
-               C_RET, C_SRRI, C_MESES, C_LASTNAV]
+# R7: rentabilidad ACUMULADA dentro de la ventana (no anualizada: ventanas de 12-20 meses) y su max drawdown. crisis_2020 (feb-abr 2020)
+# no tiene filas P2: la ventana tiene 3 NAV mensuales, menos que MIN_NAV_ROWS (12), y run_pipeline no la calcula.
+CRISIS_SHOWN = ("crisis_2022", "crisis_2008", "crisis_2011")
+CRISIS_NOT_SHOWN = tuple(h for h in CRISIS_WINDOWS if h not in CRISIS_SHOWN)
+
+
+def _crisis_cum_header(h):
+    return f"Rent. acum. % {h[-4:]}"
+
+
+C_STRESS = _pct("Max DD % meses de crisis (régimen)", "crisis_stress_score_mdd")
+CRISIS_COLS = ([C_ISIN, C_NAME, C_NATURE, C_STRESS]
+               + [c for h in CRISIS_SHOWN for c in (
+                   Col(_crisis_cum_header(h), "derived", fmt="0.00", basis="nom"),
+                   _pct(f"Max DD % {h[-4:]}", "max_dd", horizon=h))]
+               + [C_RET, C_SRRI, C_MESES, C_LASTNAV])
 PERS_COLS = [C_ISIN, C_NAME, C_NATURE, C_GESTORA, _m("Persistencia", "alpha_persistence", fmt="0.000"),
              _m("N ventanas", "alpha_persistence_n", fmt="0"), C_RET, C_SHARPE, C_MAXDD, C_SRRI, C_MESES, C_LASTNAV]
 PRES_COLS = [C_ISIN, C_NAME, C_NATURE, C_GESTORA, C_RET, C_RET_REAL,
@@ -209,9 +222,13 @@ MACRO_COLS = ([C_ISIN, C_NAME, C_NATURE, _m("R2 macro", "macro_r2", fmt="0.000")
               + [C_SRRI, _m("N obs", "macro_n_obs", fmt="0"),
                  _m("Sc. Oil +25%", "energy_sensitivity_pct", fmt="0.0000"),
                  _m("Sc. HY +300bp", "hy_spread_sensitivity_pct", fmt="0.0000")])
+# R12: la contribucion de la divisa en pp por año (la que usa P3); la parte del retorno solo donde P2 la publica (no la escribe cuando
+# |rentabilidad total EUR| < FX_RATIO_MIN_TOTAL_ANN: celda vacia = n/d, nunca 0).
+FX_FLAG_HEADER = f"Supera {FX_CONTRIBUTION_PP_LIMIT * 100:.0f} pp/año"
 DIVISA_COLS = [C_ISIN, C_NAME, C_NATURE, Col("Divisa fondo", "currency"), Col("Cobertura", "hedging"),
-               _pct("% Retorno por divisa", "fx_contribution_pct", basis=None),
-               _pct("Contrib. divisa anual %", "fx_contribution_ann", basis=None),
+               _pct("Contrib. divisa pp/año", "fx_contribution_ann", basis=None),
+               Col(FX_FLAG_HEADER, "derived"),
+               _pct("% del retorno por divisa", "fx_contribution_pct", basis=None),
                _pct("Volatilidad divisa %", "fx_volatility_ann", basis=None),
                C_RET, C_SRRI]
 
@@ -267,10 +284,10 @@ SHEET_SELECTION: dict[str, list] = {
     "5_Consistencia":  [[(m, _SI, 0, "row")] for m in
                         ("pct_positive_months", "pct_severe_loss_months", "worst_month", "return_ann")],
     "6_Crisis":        [[("return_ann", _SI, 0, "value")],
-                        [("return_ann", h, 0, "value") for h in ("crisis_2022", "crisis_2008", "crisis_2011")]],
+                        [("return_ann", h, 0, "value") for h in CRISIS_SHOWN]],
     "8_Macro_Betas":   [[("return_ann", _SI, 0, "row")], [("macro_r2", _SI, 0, "value")]],
     "9_Persistencia":  [[("alpha_persistence", _SI, 0, "value")]],
-    "10_Divisa":       [[("fx_contribution_pct", _SI, 0, "value")]],
+    "10_Divisa":       [[("fx_contribution_ann", _SI, 0, "value")]],
     "11_Regimen_Ret":  [[(f"n_obs_{s}", _SI, 0, "value") for s, _ in _REGIMES_ORDER]],
     "12_Tendencia":    [[("sharpe_slope", w, 0, "row") for w in _TENDENCIA_WINDOWS]],
 }
@@ -555,8 +572,10 @@ def q_top_rentabilidad(conn):
 
 
 def q_ret_dd_ratio(conn):
+    """R8: ratio tipo Calmar sobre una base (nominal) y la marca de drawdown por encima del limite del mandato."""
     rows = _select_rows(conn, "4_Riesgo", RISK_COLS, lambda i, info, p: {
-        "Ratio Ret/DD": p.get(i, "return_ann") / abs(p.get(i, "max_dd"))})
+        "Calmar (Ret/|DD|)": p.get(i, "return_ann") / abs(p.get(i, "max_dd")),
+        DD_CAP_HEADER: "SÍ" if abs(p.get(i, "max_dd")) > PORTFOLIO_NET_BAND_DD_CAP else "no"})
     rows.sort(key=lambda r: (_desc(r[5]), r[0]))
     return rows
 
@@ -567,9 +586,56 @@ def q_consistencia(conn):
     return rows
 
 
+_NAV_WINDOW_SQL = """
+    SELECT n.isin, MIN(n.date), MAX(n.date), COUNT(*)
+    FROM fund_nav_monthly n
+    JOIN fund_master fm ON fm.ISIN = n.isin
+    WHERE fm.in_current_universe = 1 AND n.date >= %s AND n.date <= %s
+    GROUP BY n.isin
+"""
+
+
+def window_years(first, last, n_rows) -> float:
+    """Años con los que P2 anualizo una ventana (returns.annualized_return): los puntos densos equivalentes del primer al ultimo mes con
+    ANNUALIZATION_BY_DATES_ENABLED, si no el numero de filas; ambos por years_spanned (P#11: la misma definicion que el productor)."""
+    n = dense_equivalent_points(month_ordinals([first, last])) if by_dates_enabled() else n_rows
+    return years_spanned(n)
+
+
+def cumulative_from_annual(ann, first, last, n_rows):
+    """Rentabilidad acumulada de la ventana a partir de la anualizada almacenada: (1 + ann) ** años - 1. None sin datos."""
+    if ann is None or first is None or last is None or n_rows is None or n_rows < 2:
+        return None
+    return (1.0 + ann) ** window_years(first, last, n_rows) - 1.0
+
+
+def load_crisis_windows(conn) -> dict:
+    """{horizon: {isin: (primer NAV, ultimo NAV, filas)}} de las ventanas de crisis mostradas, desde fund_nav_monthly (CRISIS_WINDOWS)."""
+    out = {}
+    for h in CRISIS_SHOWN:
+        start, end = CRISIS_WINDOWS[h]
+        out[h] = {r[0]: (r[1], r[2], int(r[3])) for r in conn.execute(_NAV_WINDOW_SQL, (start, end)).fetchall()}
+    return out
+
+
 def q_crisis(conn):
-    rows = _select_rows(conn, "6_Crisis", CRISIS_COLS)
-    rows.sort(key=lambda r: (-((r[4] or 0.0) + (r[5] or 0.0)), r[0]))
+    """R7: por ventana, la rentabilidad acumulada (derivada de la anualizada de P2 con los años de su propia ventana, solo cuando las filas
+    de NAV de la ventana son las que P2 conto: si no, n/d) y el max drawdown. Orden: el max drawdown en meses de crisis del regimen."""
+    windows = load_crisis_windows(conn)
+
+    def derive(i, info, panel):
+        out = {}
+        for h in CRISIS_SHOWN:
+            w = windows[h].get(i)
+            src_rows = panel.rows.get((i, "return_ann", h, 0))
+            cum = None
+            if w is not None and src_rows is not None and w[2] == src_rows:
+                cum = cumulative_from_annual(panel.get(i, "return_ann", h), w[0], w[1], w[2])
+            out[_crisis_cum_header(h)] = None if cum is None else cum * 100.0
+        return out
+
+    rows = _select_rows(conn, "6_Crisis", CRISIS_COLS, derive)
+    rows.sort(key=lambda r: (_desc(r[3]), r[0]))
     return rows
 
 
@@ -586,7 +652,8 @@ def q_persistencia(conn):
 
 
 def q_divisa(conn):
-    rows = _select_rows(conn, "10_Divisa", DIVISA_COLS)
+    rows = _select_rows(conn, "10_Divisa", DIVISA_COLS, lambda i, info, p: {
+        FX_FLAG_HEADER: "SÍ" if abs(p.get(i, "fx_contribution_ann")) > FX_CONTRIBUTION_PP_LIMIT else "no"})
     rows.sort(key=lambda r: (-abs(r[5]), r[0]))
     return rows
 
@@ -886,12 +953,12 @@ def build_portada(ws, conn, ts_str, today: Optional[date] = None):
         ("2_SRRI", "Distribucion SRRI calculado y comparacion con el KIID", False),
         ("3_Rentabilidad", "Rentabilidad anualizada nominal", False),
         ("3b_Preservacion", "Preservacion de capital: real (IPC) y margen vs IPC+M3+2 %", False),
-        ("4_Riesgo", "Drawdown y ratio rentabilidad / drawdown (nominal)", False),
+        ("4_Riesgo", "Drawdown y ratio Calmar (nominal), con la marca del limite de drawdown del mandato", False),
         ("5_Consistencia", "Meses positivos, perdidas severas, peor mes", False),
-        ("6_Crisis", "Rentabilidad anualizada en ventanas de crisis (revision en el slice 2)", False),
+        ("6_Crisis", "Rentabilidad acumulada y max drawdown en ventanas de crisis (nominal)", False),
         ("8_Macro_Betas", "Sensibilidades macro (betas OLS)", False),
         ("9_Persistencia", "Persistencia del alpha frente a la categoria", False),
-        ("10_Divisa", "Factor divisa", False),
+        ("10_Divisa", "Contribucion de la divisa en pp por año", False),
         ("11_Regimen_Ret", "Rentabilidad por regimen macro", False),
         ("12_Tendencia", "Tendencia del Sharpe y percentil frente a la categoria (rolling 3Y / 5Y)", False),
         ("13_Fuera_Universo", "Fondos fuera del universo actual, con el estado de su fuente de NAV", False),
@@ -1023,7 +1090,8 @@ def build_preservacion(ws, conn, today: Optional[date] = None):
 def build_riesgo(ws, conn, today: Optional[date] = None):
     today = today or date.today()
     end = _write_dist(ws, 1, 1, "Distribucion Max Drawdown (nom.)", q_drawdown_dist(conn))
-    row = _title(ws, end + 1, "RANKING POR RATIO RENTABILIDAD / MAX DRAWDOWN (nom.)", len(RISK_COLS) + 1)
+    row = _title(ws, end + 1, "RANKING CALMAR: rentabilidad anual / |max drawdown| (nom.); "
+                              f"'{DD_CAP_HEADER}' = drawdown por encima del limite del mandato", len(RISK_COLS) + 1)
     rows = q_ret_dd_ratio(conn)
     _check_width(ws, [c.label for c in RISK_COLS], rows)
     facts = SheetFacts(RISK_COLS, 0)
@@ -1043,8 +1111,11 @@ def build_consistencia(ws, conn, today: Optional[date] = None):
     return facts
 
 
+_CRISIS_CUM_IDX = tuple(i for i, c in enumerate(CRISIS_COLS) if c.src == "derived")
+
+
 def _paint_crisis(ws, row, values):
-    for i in (3, 4, 5, 6):
+    for i in _CRISIS_CUM_IDX:
         v = values[i]
         if v is None:
             continue
@@ -1057,8 +1128,13 @@ def _paint_crisis(ws, row, values):
 
 def build_crisis(ws, conn, today: Optional[date] = None):
     today = today or date.today()
-    row = _title(ws, 1, "COMPORTAMIENTO EN PERIODOS DE CRISIS (nom., rentabilidad anualizada de la ventana)",
-                 len(CRISIS_COLS) + 1)
+    row = _title(ws, 1, "COMPORTAMIENTO EN PERIODOS DE CRISIS (nom.): rentabilidad ACUMULADA y max drawdown dentro de cada ventana; "
+                        "orden: max drawdown en los meses de crisis del regimen", len(CRISIS_COLS) + 1)
+    ws.cell(row, 1, "Ventanas: " + "; ".join(f"{h[-4:]} {CRISIS_WINDOWS[h][0]} a {CRISIS_WINDOWS[h][1]}" for h in CRISIS_SHOWN)
+            + ". " + "; ".join(f"{h[-4:]} ({CRISIS_WINDOWS[h][0]} a {CRISIS_WINDOWS[h][1]}) no se muestra: P2 no la calcula, "
+                               "la ventana tiene menos NAV mensuales que el minimo (MIN_NAV_ROWS)" for h in CRISIS_NOT_SHOWN)
+            + ". Rent. acum. vacia = n/d (las filas de NAV de la ventana no son las que conto P2).").font = _font()
+    row += 2
     rows = q_crisis(conn)
     _check_width(ws, [c.label for c in CRISIS_COLS], rows)
     facts = SheetFacts(CRISIS_COLS, 0)
@@ -1133,7 +1209,8 @@ def build_persistencia(ws, conn, today: Optional[date] = None):
 
 
 def build_divisa(ws, conn, today: Optional[date] = None):
-    return _build_plain(ws, conn, "FACTOR DIVISA: contribucion del tipo de cambio al retorno total", DIVISA_COLS,
+    return _build_plain(ws, conn, "FACTOR DIVISA: contribucion del tipo de cambio en pp por año (vista del inversor EUR); "
+                                  "'% del retorno' vacio = n/d (rentabilidad total por debajo del minimo de P2)", DIVISA_COLS,
                         q_divisa)
 
 
@@ -1333,6 +1410,27 @@ def check_completeness(facts: dict, conn) -> dict:
                   else "; ".join(bad[:5]))
 
 
+def check_crisis_invariant(wb, facts: dict) -> dict:
+    """R7: en una ventana, la rentabilidad acumulada nunca es menor que el max drawdown de la misma serie (NAV_fin / NAV_inicio >=
+    NAV_fin / pico >= 1 + max_dd). Una celda acumulada que lo incumple no es una rentabilidad acumulada de esa ventana."""
+    f = facts.get("6_Crisis")
+    if f is None:
+        return _check("CRISIS_INVARIANT", False, "hoja 6_Crisis sin filas registradas")
+    ws, off, bad, n = wb["6_Crisis"], _col_offset("6_Crisis"), [], 0
+    labels = [c.label for c in f.cols]
+    for h in CRISIS_SHOWN:
+        i_cum = labels.index(Col(_crisis_cum_header(h), "derived", basis="nom").label)
+        i_dd = labels.index(_pct(f"Max DD % {h[-4:]}", "max_dd", horizon=h).label)
+        for r in f.data_rows:
+            cum, dd = ws.cell(r, off + i_cum).value, ws.cell(r, off + i_dd).value
+            if cum is None or dd is None:
+                continue
+            n += 1
+            if cum < dd - 1e-6:
+                bad.append(f"6_Crisis!{r} {h}: {cum:.4f} < {dd:.4f}")
+    return _check("CRISIS_INVARIANT", not bad, f"{n} pares acumulada/max DD, {len(bad)} incoherentes" + (f": {bad[:3]}" if bad else ""))
+
+
 def check_unique_keys(facts: dict) -> dict:
     dups = sum(f.panel_duplicates for f in facts.values())
     return _check("UNIQUE_KEYS", dups == 0, f"{dups} claves (isin, metric, horizon, real_flag) repetidas")
@@ -1359,16 +1457,54 @@ def run_report_gate(wb, conn, facts: dict, today: date, seed) -> dict:
     universe = {r[0] for r in conn.execute(_UNIVERSE_ISINS_SQL).fetchall()}
     population = conn.execute(_SRRI_POPULATION_SQL).fetchone()[0]
     checks = [check_universe(wb, universe), check_srri_buckets(wb, facts, population), check_basis(wb, facts),
-              check_history(wb, facts, today), check_completeness(facts, conn),
+              check_history(wb, facts, today), check_completeness(facts, conn), check_crisis_invariant(wb, facts),
               check_reconciliation(wb, facts, conn, seed),
               check_unique_keys(facts), check_audit_order(conn)]
     verdict = VERIFIED if all(c["status"] != "FAIL" for c in checks) else UNVERIFIED
     return {"verdict": verdict, "checks": checks}
 
 
-def stamp_cover(ws, gate: dict):
-    """Inserta el veredicto de la puerta encima de la portada."""
-    n = len(gate["checks"]) + 2
+def data_state(conn) -> dict:
+    """R5: el estado de los datos del informe, con la huella de linaje de FND-0306 (shared/governance/lineage.py, sin una segunda huella):
+    filas, fondos y pares (algorithm_version, batch_id) de fund_metrics del universo, su digest, el ultimo load_ts, las filas por version
+    de calculo y el codigo que genero el informe. Informativo: un fallo queda como {"error"}, nunca tumba el libro."""
+    from shared.governance import lineage, run_identity
+    try:
+        isins = [r[0] for r in conn.execute(_UNIVERSE_ISINS_SQL).fetchall()]
+        rows = lineage.load_lineage_rows(conn, isins)
+        fp = lineage.fingerprint(rows)
+        vintages: dict = {}
+        for _, av, _, n in rows:
+            vintages[str(av)] = vintages.get(str(av), 0) + int(n)
+        max_ts = conn.execute(_MAX_LOAD_TS_SQL).fetchone()[0]
+    except Exception as e:                                              # noqa: BLE001 -- informativo
+        conn.rollback()
+        return {"error": f"{type(e).__name__}: {e}"}
+    sha, clean = run_identity.git_state()
+    return {"lineage_token": fp.token(), "lineage": fp.as_dict(), "max_load_ts": max_ts,
+            "vintages": dict(sorted(vintages.items(), key=lambda kv: (-kv[1], kv[0]))),
+            "generator_sha": sha, "generator_clean": clean, "calc_version_code": run_identity.calc_version()}
+
+
+def _state_lines(state: dict) -> list:
+    if "error" in state:
+        return [("Estado de los datos", f"no disponible: {state['error']}")]
+    lin = state["lineage"]
+    vint = ", ".join(f"{k}: {v:,}" for k, v in list(state["vintages"].items())[:4])
+    code = state["generator_sha"] or "desconocido"
+    if state["generator_clean"] is False:
+        code += " (con cambios locales)"
+    return [("Huella de linaje (FND-0306)", f"{state['lineage_token']}  {lin['rows']:,} filas, {lin['funds']:,} fondos, "
+                                            f"{lin['pairs']:,} pares (version, batch)"),
+            ("Ultimo load_ts", str(state["max_load_ts"])),
+            ("Filas por version de calculo", vint),
+            ("Codigo del informe", f"{code}; CALC_VERSION del codigo {state['calc_version_code']}")]
+
+
+def stamp_cover(ws, gate: dict, state: Optional[dict] = None):
+    """Inserta encima de la portada el veredicto de la puerta (R18) y el estado de los datos (R5)."""
+    lines = _state_lines(state) if state is not None else []
+    n = len(gate["checks"]) + 2 + (len(lines) + 2 if lines else 0)
     ws.insert_rows(1, amount=n)
     ok = gate["verdict"] == VERIFIED
     head = ws.cell(1, 1, f"PUERTA DE CONTENIDO: {gate['verdict']}")
@@ -1381,6 +1517,13 @@ def stamp_cover(ws, gate: dict):
         ws.cell(k, 1, f"{chk['code']}: {chk['status']}").font = _font(
             bold=True, color={"PASS": "276221", "WARN": "9C5700", "FAIL": "9C0006"}[chk["status"]])
         ws.cell(k, 2, chk["detail"]).font = _font()
+    if lines:
+        k = len(gate["checks"]) + 3
+        for c in (ws.cell(k, 1, "ESTADO DE LOS DATOS"), ws.cell(k, 2, "")):
+            c.font, c.fill = TITLE_FONT, TITLE_FILL
+        for j, (a, b) in enumerate(lines, k + 1):
+            ws.cell(j, 1, a).font = _font(bold=True)
+            ws.cell(j, 2, b).font = _font()
 
 
 # ============================================================
@@ -1455,11 +1598,12 @@ def export(output_dir: Path, min_fondos: int = 100, today: Optional[date] = None
     if failed_sheets:
         gate["checks"].append(_check("SHEETS", False, f"{failed_sheets} hoja(s) con error"))
         gate["verdict"] = UNVERIFIED
-    stamp_cover(wb["0_Portada"], gate)
+    state = data_state(conn)
+    stamp_cover(wb["0_Portada"], gate, state)
     conn.close()
     wb.save(str(out_path))
     gate_path = out_path.with_suffix(".gate.json")
-    gate_path.write_text(json.dumps({"report": out_path.name, "generated": ts_str, **gate}, ensure_ascii=False,
+    gate_path.write_text(json.dumps({"report": out_path.name, "generated": ts_str, **gate, "data_state": state}, ensure_ascii=False,
                                     indent=2, default=str), encoding="utf-8")
     export.last_gate = gate
     print(f"\nExcel generado: {out_path}")

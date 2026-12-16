@@ -257,9 +257,9 @@ class TestSortinoParity:
         pass  # the fixture owns the connection
         if rows:
             r = rows[0]
-            # Row layout: isin(0), name(1), nature(2), ret(3), dd(4), ratio(5),
-            #              sharpe(6), sortino(7), srri(8), meses(9), ultimo NAV(10)
-            assert len(r) == 11, f"Expected 11 columns in q_ret_dd_ratio, got {len(r)}"
+            # Row layout: isin(0), name(1), nature(2), ret(3), dd(4), calmar(5), dd-cap flag(6),
+            #              sharpe(7), sortino(8), srri(9), meses(10), ultimo NAV(11)
+            assert len(r) == 12, f"Expected 12 columns in q_ret_dd_ratio, got {len(r)}"
 
     def test_q_consistencia_includes_sortino_column(self):
         conn = _minimal_conn()
@@ -710,3 +710,87 @@ class TestReportGate:
             assert "[GATE:P2_REPORT_UNVERIFIED]" in capsys.readouterr().err
             xlsx = next((tmp_path / "ko2").glob("*.xlsx"))
             assert openpyxl.load_workbook(xlsx)["0_Portada"]["A1"].value == "PUERTA DE CONTENIDO: NO VERIFICADO"
+
+
+# ============================================================
+# FND-0504 slice 2 -- crisis rebuild (R7), Calmar + DD cap (R8), FX in pp/yr (R12), data state (R5)
+# ============================================================
+
+def _crisis_seed(conn):
+    """LONG gets a dense crisis_2022 NAV window (12 month-ends) whose return_ann / max_dd are computed by P2's own functions, so the
+    cumulative return the report derives can be checked against NAV_last / NAV_first - 1."""
+    import pandas as pd
+    from proyecto2.src.calculations.returns import annualized_return
+    from proyecto2.src.calculations.drawdown import compute_drawdown, max_drawdown
+    dates = _month_ends(2021, 11, 2022, 10)
+    navs = [100, 98, 95, 97, 90, 85, 88, 84, 86, 83, 82, 87.5]
+    conn.cursor().executemany("INSERT INTO fund_nav_monthly (isin, date, nav, nav_currency) VALUES (%s, %s, %s, 'EUR')",
+                              [(LONG, d, v) for d, v in zip(dates, navs)])
+    series = pd.Series(navs, dtype=float)
+    ann = annualized_return(series, dates=pd.to_datetime(dates))
+    mdd = max_drawdown(compute_drawdown(series))
+    conn.cursor().executemany(
+        "INSERT INTO fund_metrics (isin, metric, horizon, value, real_flag, calculation_date, source_rows) "
+        "VALUES (%s, %s, 'crisis_2022', %s, 0, '2026-12-13', 12)", [(LONG, "return_ann", ann), (LONG, "max_dd", mdd)])
+    conn.cursor().executemany(
+        "INSERT INTO fund_metrics (isin, metric, horizon, value, real_flag, calculation_date, source_rows) "
+        "VALUES (%s, %s, 'since_inception', %s, 0, '2026-12-13', 142)",
+        [(LONG, "crisis_stress_score_mdd", -0.25), (LONG, "fx_contribution_ann", 0.031),
+         (OLD, "fx_contribution_ann", -0.004), (OLD, "fx_contribution_pct", 0.2)])
+    return navs[-1] / navs[0] - 1.0
+
+
+class TestSlice2:
+    def test_crisis_cumulative_matches_nav_window(self):
+        conn = _content_conn()
+        expected = _crisis_seed(conn)
+        labels = [c.label for c in em.CRISIS_COLS]
+        rows = {r[0]: r for r in em.q_crisis(conn)}
+        assert rows[LONG][labels.index("Rent. acum. % 2022 (nom.)")] == pytest.approx(expected * 100.0, abs=1e-9)
+        assert "crisis_2020" in em.CRISIS_NOT_SHOWN and not any("2020" in h for h in labels)
+        assert not any("anualiz" in h for h in labels)
+
+    def test_crisis_cumulative_is_na_when_nav_rows_differ(self):
+        conn = _content_conn()
+        _crisis_seed(conn)
+        conn.execute("UPDATE fund_metrics SET source_rows = 11 WHERE isin = %s AND horizon = 'crisis_2022'", (LONG,))
+        labels = [c.label for c in em.CRISIS_COLS]
+        rows = {r[0]: r for r in em.q_crisis(conn)}
+        assert rows[LONG][labels.index("Rent. acum. % 2022 (nom.)")] is None
+
+    def test_crisis_invariant_gate(self):
+        conn = _content_conn()
+        _crisis_seed(conn)
+        wb, facts = _workbook(conn)
+        st = {c["code"]: c["status"] for c in em.run_report_gate(wb, conn, facts, _TODAY, "s")["checks"]}
+        assert st["CRISIS_INVARIANT"] == "PASS"
+        f = facts["6_Crisis"]
+        col = 2 + [c.label for c in f.cols].index("Rent. acum. % 2022 (nom.)")
+        row = next(r for r in f.data_rows if wb["6_Crisis"].cell(r, 2).value == LONG)
+        wb["6_Crisis"].cell(row, col).value = -90.0                     # below the window's max drawdown
+        st = {c["code"]: c["status"] for c in em.run_report_gate(wb, conn, facts, _TODAY, "s")["checks"]}
+        assert st["CRISIS_INVARIANT"] == "FAIL"
+
+    def test_calmar_and_dd_cap_flag(self):
+        rows = {r[0]: r for r in em.q_ret_dd_ratio(_content_conn())}
+        assert rows[LONG][5] == pytest.approx(0.08 / 0.15)
+        assert rows[LONG][6] == "no"                                     # |max_dd| 15 % is not above the 15 % cap
+
+    def test_fx_in_pp_per_year_with_flag_and_na_share(self):
+        conn = _content_conn()
+        _crisis_seed(conn)
+        rows = {r[0]: r for r in em.q_divisa(conn)}
+        assert rows[LONG][5] == pytest.approx(3.1) and rows[LONG][6] == "SÍ" and rows[LONG][7] is None
+        assert rows[OLD][5] == pytest.approx(-0.4) and rows[OLD][6] == "no" and rows[OLD][7] == pytest.approx(20.0)
+
+    def test_data_state_on_cover_and_in_sidecar(self, tmp_path):
+        import json
+        import unittest.mock as mock
+        conn = _NoClose(_content_conn())
+        with mock.patch.object(em, "get_connection", return_value=conn):
+            em.main(["--output", str(tmp_path), "--min-fondos", "0"])
+        xlsx = next(tmp_path.glob("*.xlsx"))
+        state = json.loads(xlsx.with_suffix(".gate.json").read_text(encoding="utf-8"))["data_state"]
+        assert state["lineage_token"].startswith("v1:") and state["lineage"]["funds"] == 4     # universe only
+        cover = [c.value for c in openpyxl.load_workbook(xlsx)["0_Portada"]["A"]]
+        assert "ESTADO DE LOS DATOS" in cover and "Huella de linaje (FND-0306)" in cover

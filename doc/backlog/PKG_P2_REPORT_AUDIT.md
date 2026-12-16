@@ -1,10 +1,10 @@
 # Package: P2 report remediation, ticket FND-0504
 
-One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (slice 1 delivered).
+One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (slices 1 and 2 delivered).
 
 **Status: OPEN, being worked.** The owner revoked the deferral to 2027-01-18 on 2026-12-16 (transition 1248). The P2 report is a standalone output that does not feed P3 (ruling 1), so its fixes are not held for the January DRAFT.
-- Slice 1 is delivered before the 12-23 18:00 code cut-off, so the 12-25 cycle writes a gated report.
-- Slices 2 and 3 follow without waiting. P3 is not touched.
+- Slices 1 and 2 are delivered before the 12-23 18:00 code cut-off, so the 12-25 cycle writes a gated report.
+- Slice 3 follows without waiting. P3 is not touched.
 
 **Quarantine, replaced by the gate.** From slice 1, every `p2_metricas_*.xlsx` opens with `PUERTA DE CONTENIDO: VERIFICADO | NO VERIFICADO` on `0_Portada` and has a `<report>.gate.json` beside it.
 - A NO VERIFICADO workbook is unfit for decisions.
@@ -71,8 +71,8 @@ One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (slice 1 d
 | Slice | Scope | Gate (R18 check in the export) | State |
 |---|---|---|---|
 | 1 | R1, R2, R3, R4, R6, R9, R18 framework, cover banner | UNIVERSE, SRRI_BUCKETS, BASIS, HISTORY, COMPLETENESS, RECONCILIATION, UNIQUE_KEYS: FAIL = NO VERIFICADO; AUDIT_ORDER: WARN until the launcher change | delivered 2026-12-16 |
-| 2 | R5, R7, R8, R12 | `crisis_2020` > 0 rows and crisis figures cumulative in-window; FX in pp/yr, n/a under the return floor | next |
-| 3 | R10, R11, R13, R14 | every macro beta with t or p and adjusted R²; insignificant betas flagged | |
+| 2 | R5, R7, R8, R12 | CRISIS_INVARIANT (cumulative in-window ≥ max DD of the window, else FAIL); crisis headers cumulative, never annualised; FX in pp/yr; `crisis_2020` dropped with its reason (see below) | delivered 2026-12-16 |
+| 3 | R10, R11, R13, R14 | every macro beta with t or p and adjusted R²; insignificant betas flagged | next |
 | optional | R15, R16, R17, R19 | if slice 3 overruns, split into a child ticket (`SPLIT_FROM` FND-0504, DEFERRED with a date) **before** FND-0504 closes | |
 
 ### Slice 1 as delivered
@@ -99,6 +99,25 @@ One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (slice 1 d
   - 6,150 cells reconciled with 0 differences.
   - 2,820 ranked and 84 without a position in `3_Rentabilidad`.
   - AUDIT_ORDER WARN: the last FULL P2 audit is from 12-12; the data has `load_ts` 12-13.
+
+### Slice 2 as delivered
+- **R5, data state.** The cover and `.gate.json` carry the FND-0306 lineage fingerprint of the universe's `fund_metrics`, computed by `shared/governance/lineage.py` (no second fingerprint). Alongside it:
+  - rows, funds and pairs;
+  - the last `load_ts`;
+  - rows per `algorithm_version`;
+  - the generator sha with its clean flag, and the code `CALC_VERSION`.
+- **R7, crisis sheet.**
+  - **Columns:** per window, the cumulative return and the max drawdown, both nominal and in-window.
+  - **Cumulative return:** `(1 + return_ann) ** years - 1`, with the years P2 used (`shared.annualization`: `dense_equivalent_points` / `years_spanned`, as `returns.annualized_return`). It is computed only when the window's NAV row count equals the stored `source_rows`; otherwise it is n/d.
+  - **Ranked on** `crisis_stress_score_mdd` (max DD over the regime's crisis months).
+  - **Validated live:** it equals `NAV_last / NAV_first - 1` for all EUR-NAV funds (p99 difference 0). The only 12 differences are USD/GBP classes whose raw rows are labelled `EUR`, and there the report follows P2's EUR view.
+- **`crisis_2020` is dropped, not computed.** The window (Feb-Apr 2020) has 3 monthly NAVs, below `MIN_NAV_ROWS` (12), so `run_pipeline` writes no row. Computing it is a P2 calculation change plus a recompute: P3 reads crisis metrics, so it waits until after the January DRAFT. The sheet states the reason. This is the original slice-2 gate item "`crisis_2020` > 0 rows", replaced because today's model cannot meet it.
+- **R8.** Calmar-type ratio, nominal over nominal, with the 36-month floor from R4 and the flag `Supera DD 15%` (`PORTFOLIO_NET_BAND_DD_CAP`).
+- **R12.** `fx_contribution_ann` in pp per year with the flag `Supera 2 pp/año` (`FX_CONTRIBUTION_PP_LIMIT`, the P3 rule). Rows are selected on it, so funds whose return share P2 does not publish stay listed, with that cell blank (n/d).
+- **Launcher change: held, not in the 12-25 cycle.**
+  - Moving the export after the POST audit would make an export failure non-fatal to step 4, which changes the step-4 RC.
+  - Under `P1P2P3_runCycle` the POST audit runs inside `P3_buildPortfolio`, so moving the export after it would touch the P3 flow.
+  - So AUDIT_ORDER stays a WARN.
 
 ## 5. Backlog record
 - **FND-0504:** CHG, MEDIUM, OPEN.
