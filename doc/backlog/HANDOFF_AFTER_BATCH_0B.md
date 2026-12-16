@@ -13,13 +13,19 @@ Replaces `out/audit/backlog_tiers_20261214/HANDOFF_BATCH_0B.md` (batch 0b is don
 - **Backup tasks registered by the owner 12-16:** `Fondos PG basebackup+prune` 14:48, `Fondos PG offbox copy` 14:54, `Fondos PG backup (rotating)` 15:20, Saturdays.
 - **Collision queue empty** (FND-0438 / FND-0495 decided RELATED, decision 124).
 
-## 2. Baseline (FND-0438 log 3963, supersedes 3958)
-HEAD `7596fa8`; full receipt PASS 9985 passed / 0 failed, digest `a58f83b7af37`. Sealed folders (`git rev-parse --short=12 HEAD:<folder>`):
+## 2. Baseline (FND-0438 log 3963, supersedes 3958; `proyecto2` re-sealed 2026-12-16 for FND-0504)
+HEAD `7596fa8`; full receipt PASS 9985 passed / 0 failed, digest `a58f83b7af37`.
+`proyecto2` then changed by owner order (FND-0504 override of 2026-12-16, P2 report only: `export_metrics.py` and its test).
+- Commits: `f984dfa` (slice 1, receipt PASS 10000 / 0), `fa818d2` (slice 2) and `4610af9` (slice 3 report part, receipt PASS 10009 / 0, digest `8783d6044ad0`).
+- Plus docs-only commits `4e2cad7` and `7bab6f4`.
+- No other sealed folder changed.
+
+Sealed folders (`git rev-parse --short=12 HEAD:<folder>`):
 
 | Folder | Hash |
 |---|---|
 | `proyecto1` | 0ccbeec151c4 |
-| `proyecto2` | fa143f311152 |
+| `proyecto2` | 5e7ee0bed2bb (was fa143f311152 until FND-0504) |
 | `proyecto3` | 03a67a150a4e |
 | `shared` | edcbff38a38f |
 | `scripts/launch` | 6f089b7dfb37 (the pre-DRAFT check uses this one) |
@@ -57,7 +63,7 @@ The owner handles `.claude/settings.local.json` (modified) and the root `SKILL.m
 |---|---|---|
 | Sat 12-19 < 14:48 | Connect D: | Section 3 |
 | 12-23 18:00 | — | Code cut-off |
-| 12-25 | Cycle runs by itself | Section 5 after it |
+| 12-25 | Cycle runs by itself | Section 5 after it; FND-0504 condition 266: the P2 report's `.gate.json` says VERIFICADO; FND-0501 log 3980 audit of the 10 currency-label classes |
 | ~Tue 01-05 | January DRAFT builds by itself once the 31 Dec prices and a P2 run after them are loaded (refuses and alerts daily from day 8) | Seal check before; then the monthly archive (dump + backtest + copy to D:) |
 | 01-12 | Approve the FND-0281 / 0282 acceptances | Dry-run commands: permanent where the document is the cause, 90 days otherwise; withdraw those already repaired |
 | 01-15 | GAM IE00B3Q8M574 and Man IE00008TZ2E8: keep or sell | One page: replacements from the January DRAFT, portfolio before and after, money on the way earns 0 %; DB must confirm transfer or sale and the real exit fee (GAM's KID allows up to 3 %); check the prospectus readings of the 3 funds of FND-0496 are still current |
