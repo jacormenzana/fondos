@@ -94,6 +94,6 @@ def test_apply_refuses_when_the_rows_moved_since_the_plan(store):
 
 
 def test_the_report_names_every_fund_and_its_reason(store):
-    text = mig._report(mig.plan(store))
+    text = mig.report(mig.plan(store))
     assert "RELABEL: 2 fund(s), 3 monthly + 8 daily row(s), 2 in the universe" in text
     assert f"{FLAT} -> USD" in text and "HELD: no label change" in text

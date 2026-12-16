@@ -2154,6 +2154,28 @@ class _Tee:
         self._f.close()
 
 
+def _sync_currency_labels(conn, dry_run: bool) -> dict:
+    """FND-0501: end of every load / update / recalculate-monthly run. The rows this module writes copy fund_master.fund_currency into nav_currency at
+    write time, so after a P1 currency correction the older rows keep the old copy; shared.nav_currency_label relabels them under its guardrails (one
+    currency throughout the daily series, <= MAX_STEP at every label change, newest row already right) and holds the rest. The label feeds no
+    calculation, so this never fails the run: an error is printed and rolled back. Switch NAV_CURRENCY_RELABEL_ENABLED."""
+    from shared.nav_currency_label import sync_labels
+    res = sync_labels(conn, dry_run=dry_run)
+    if not res:
+        return res
+    if res["error"]:
+        print(f"[NORM-NAVCCY] WARNING relabel failed, rolled back (the NAV rows written above are kept): {res['error']}", flush=True)
+        return res
+    rows = sum(res["relabelled"].values())
+    verb = "would relabel" if dry_run else "relabelled"
+    print(f"[NORM-NAVCCY] {verb} {len(res['planned'])} fund(s), {rows} row(s); held {len(res['held'])}", flush=True)
+    for isin, ccy in res["planned"].items():
+        print(f"[NORM-NAVCCY] {isin} nav_currency -> {ccy}", flush=True)
+    for isin, why in res["held"].items():
+        print(f"[NORM-NAVCCY] WARNING {isin} held: {why}", flush=True)
+    return res
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Descubrimiento y descarga NAV via Morningstar (mstarpy 8.x)"
@@ -2282,6 +2304,9 @@ def main():
         # does (`isins` above, line ~2077) -- `--isin A,B` was treated as one ISIN literally named
         # "A,B". Reuse the already-split `isins`, same pattern as the `update` branch just above.
         run_recalculate_monthly(conn, isins=isins if args.isin else None, dry_run=args.dry_run)
+
+    if args.mode in ("load", "update", "recalculate-monthly"):
+        _sync_currency_labels(conn, dry_run=args.dry_run)
 
     conn.close()
     return rc or 0      # run_load / run_update: RC_SOURCE_UNAVAILABLE when the NAV source was unavailable

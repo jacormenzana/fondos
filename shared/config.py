@@ -984,6 +984,12 @@ P2_QUARANTINE_ALERT_THRESHOLD: int = 10
 NAV_STALE_FLAT_ENABLED: bool = True
 NAV_STALE_FLAT_MIN_RUN: int = 12
 NAV_STALE_FLAT_MIN_JUMP: float = 0.40
+# FND-0501: every nav_discovery load / update / recalculate-monthly run ends by relabelling the stored NAV rows whose nav_currency differs from a known
+# fund_master.fund_currency (shared/nav_currency_label.sync_labels): the loader copies the class currency into the label at write time, so a P1 currency
+# correction left the older rows with the old copy (B4 C1; 61,328 rows of 32 funds relabelled by hand on 2026-12-16). Only funds whose daily series moves
+# at most nav_currency_label.MAX_STEP (3 %) at every label change are relabelled; the rest are held and printed. The label feeds no calculation (the EUR
+# view reads fund_currency), so no value, metric or fingerprint changes. Rollback = False: labels drift again until the CLI is run by hand.
+NAV_CURRENCY_RELABEL_ENABLED: bool = True
 # FND-0392 (WS0.5 of the P2 audit escalation epic FND-0391, plan amendment A5): a MONTHLY NAV that moves by NAV_UNSHARED_JUMP_MIN_ABS_RET or more in ONE calendar month while the funds of its
 # Fund_Nature did not is a level shift, not a traded price (DE000DWS3LN1: 565 -> 1,090 in 2026-08, +92.9 %, which put momentum_1y at +2,264 %; validate_nav's 8x test and the stale-flat rule both pass it).
 # "Not shared" = at least NAV_UNSHARED_JUMP_MIN_PEERS peers report that month AND at most NAV_UNSHARED_JUMP_MAX_PEER_SHARE of them moved the same way by at least half as much AND the fund's move differs from
