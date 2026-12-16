@@ -1,51 +1,83 @@
 # proyecto2/src/analysis/export_metrics.py
 # -*- coding: utf-8 -*-
 """
-Exportacion de metricas P2 a Excel.
+Exportacion de metricas P2 a Excel: diagnostico analitico y auditoria cuantitativa (FND-0504).
 
-Genera un libro Excel con una hoja por bloque de analisis:
-  0_Portada       Resumen del pipeline y parametros
-  1_Estado        Estado general del pipeline
-  2_SRRI          Distribucion y comparacion SRRI calculado vs KIID
-  3_Rentabilidad  Distribucion y top fondos por rentabilidad real
-  4_Riesgo        Distribucion drawdown y ratio retorno/drawdown
-  5_Consistencia  Fondos mas consistentes
-  6_Crisis        Comportamiento en periodos de crisis
-  7_Candidatos    Pre-filtro de candidatos para P3
+ROL (owner, ruling 1, 2026-12-15): el informe P2 es un diagnostico para el analista. La seleccion de
+cartera es exclusiva de P3; este libro no aplica umbrales de seleccion propios (ruling 3: 7_Candidatos
+retirada).
+
+Reglas del contenido (slice 1 de FND-0504, decision record doc/backlog/PKG_P2_REPORT_AUDIT.md):
+  R1  Universo: toda hoja lee solo fondos con in_current_universe = 1; los demas van a 13_Fuera_Universo.
+  R2  Cursor de fila explicito: ninguna hoja escribe despues de ws.append([]) leyendo ws.max_row.
+  R3  Una base por fila (ruling 2): todo es NOMINAL salvo la hoja 3b_Preservacion, que muestra, etiquetadas,
+      la rentabilidad real (IPC) almacenada y el margen frente a IPC+M3+2 %. La base va en la cabecera.
+  R4  Ranking solo con historia y NAV recientes: >= RANK_MIN_MONTHS meses y ultimo NAV a <= RANK_MAX_NAV_AGE_DAYS
+      dias; el resto se lista aparte, sin posicion, con el motivo.
+  R6  Valores sin redondear en la celda; el redondeo es solo de formato (number_format).
+  R18 Puerta de contenido: tras construir el libro se comprueba (universo, cubos SRRI, base unica, historia,
+      reconciliacion de una muestra contra la base de datos, unicidad de claves, orden respecto a la
+      auditoria P2). La portada muestra VERIFICADO o NO VERIFICADO; el resultado va tambien a un JSON junto
+      al Excel. Con --strict-gate un libro NO VERIFICADO sale con RC 3.
+
+Todas las hojas se construyen desde dos lecturas estaticas (el universo y un panel de fund_metrics) y se
+pivotan en Python: ninguna consulta se arma por concatenacion de texto.
 
 Uso:
     cd c:/desarrollo/fondos
     python -m proyecto2.src.analysis.export_metrics
     python -m proyecto2.src.analysis.export_metrics --output informes/
-    python -m proyecto2.src.analysis.export_metrics --min-fondos 2500
+    python -m proyecto2.src.analysis.export_metrics --min-fondos 2500 --strict-gate
 """
 
 import argparse
+import json
+import random
+import re
 import sys
 import time
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
+from typing import Callable, Optional
 
 import openpyxl
-from openpyxl.styles import (
-    Alignment, Font, PatternFill, Border, Side, GradientFill
-)
+import pandas as pd
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-from openpyxl.formatting.rule import ColorScaleRule, CellIsRule
-from openpyxl.styles.differential import DifferentialStyle
 
 _P2_SRC = Path(__file__).resolve().parent.parent.parent  # proyecto2/
 _ROOT   = _P2_SRC.parent                                  # c:/desarrollo/fondos
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_P2_SRC))
 
-from shared.config import REPORT_DIRS, SCHEMA_VERSION
-from shared.db import get_connection, round_sql as _round_sql, int_cast_sql as _int_cast_sql
+from shared import objective as _objective
+from shared.config import (
+    MIN_NAV_MACRO, P3_FUND_NAV_MAX_AGE_DAYS, P3_FUND_NAV_MIN_COVERAGE, REPORT_DIRS, SCHEMA_VERSION,
+)
+from shared.db import get_connection
 from shared.schema_checks import assert_schema_alignment
 
-# _round_sql/_int_cast_sql moved to shared/db.py (2026-09-20, migration addendum Stage 3) — pipeline.py
-# needed the identical CAST(ROUND(x) AS INT) dialect-safety logic (P#11/DRY); re-imported under their
-# original private names here so none of this file's ~97 call sites needed touching.
+# ============================================================
+# Reglas del informe (FND-0504 slice 1)
+# ============================================================
+
+# R4: historia minima y frescura del NAV para ocupar posicion en un ranking. Constantes existentes, ningun
+# umbral nuevo: 36 meses es la historia minima de la regresion macro (MIN_NAV_MACRO) y 60 dias la antiguedad
+# maxima del NAV mensual que ya usan el informe de ciclo y P3 (P3_FUND_NAV_MAX_AGE_DAYS).
+RANK_MIN_MONTHS: int = MIN_NAV_MACRO
+RANK_MAX_NAV_AGE_DAYS: int = P3_FUND_NAV_MAX_AGE_DAYS
+# R3 / ruling 2: un margen frente al objetivo solo se publica si el objetivo es conocido en esta fraccion de los
+# meses de la ventana del fondo (la misma cobertura minima que P3 exige al NAV).
+OBJECTIVE_MIN_COVERAGE: float = P3_FUND_NAV_MIN_COVERAGE
+# R18: filas por hoja que la puerta reconcilia contra la base de datos.
+RECON_SAMPLE: int = 50
+GATE_RC: int = 3
+
+VERIFIED = "VERIFICADO"
+UNVERIFIED = "NO VERIFICADO"
+
+_ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 
 # ============================================================
 # Estilos
@@ -54,15 +86,14 @@ from shared.schema_checks import assert_schema_alignment
 FONT_NAME = "Arial"
 FONT_SIZE = 9
 
+
 def _font(bold=False, color="000000", size=FONT_SIZE):
     return Font(name=FONT_NAME, size=size, bold=bold, color=color)
+
 
 def _fill(hex_color):
     return PatternFill("solid", fgColor=hex_color)
 
-def _border_bottom():
-    side = Side(style="thin", color="AAAAAA")
-    return Border(bottom=side)
 
 HEADER_FILL  = _fill("404040")
 HEADER_FONT  = _font(bold=True, color="FFFFFF")
@@ -71,7 +102,6 @@ TITLE_FONT   = _font(bold=True, color="FFFFFF", size=11)
 SECTION_FILL = _fill("D6E4F0")
 SECTION_FONT = _font(bold=True, color="1F3864")
 
-# Colores condicionales
 GREEN_FILL  = _fill("C6EFCE")
 GREEN_FONT  = _font(color="276221")
 RED_FILL    = _fill("FFC7CE")
@@ -79,9 +109,7 @@ RED_FONT    = _font(color="9C0006")
 AMBER_FILL  = _fill("FFEB9C")
 AMBER_FONT  = _font(color="9C5700")
 
-# SRRI colores
 SRRI_COLORS = {
-    0: ("E2EFDA", "375623"),
     1: ("E2EFDA", "375623"),
     2: ("E2EFDA", "375623"),
     3: ("E2EFDA", "375623"),
@@ -92,107 +120,359 @@ SRRI_COLORS = {
 }
 
 # ============================================================
-# Helpers de formato
+# Especificacion de columnas (R3: la base de cada columna es un dato, no un literal en una consulta)
 # ============================================================
 
-def _apply_header(ws, headers, row=1):
-    for col, h in enumerate(headers, 1):
-        cell = ws.cell(row=row, column=col, value=h)
-        cell.font   = HEADER_FONT
-        cell.fill   = HEADER_FILL
-        cell.alignment = Alignment(horizontal="center", vertical="center",
-                                   wrap_text=True)
-    ws.row_dimensions[row].height = 28
-
-def _autofit(ws, min_width=8, max_width=40):
-    for col in ws.columns:
-        max_len = 0
-        col_letter = get_column_letter(col[0].column)
-        for cell in col:
-            if cell.value:
-                max_len = max(max_len, len(str(cell.value)))
-        ws.column_dimensions[col_letter].width = min(max_width, max(min_width, max_len + 2))
-
-def _freeze(ws, cell="A2"):
-    ws.freeze_panes = cell
-
-def _autofilter(ws):
-    if ws.max_row > 1:
-        ws.auto_filter.ref = ws.dimensions
-
-def _no_gridlines(ws):
-    ws.sheet_view.showGridLines = False
-
-def _check_width(ws, headers, rows):
-    """Fail fast, with a clear message, when a query returns a different number of columns than the
-    sheet defines headers for (e.g. a metric dropped from the SQL but not from the sheet).
-    Positional row reads would otherwise surface as a generic 'tuple index out of range'."""
-    if rows and len(rows[0]) != len(headers):
-        raise ValueError(
-            f"{ws.title}: query returns {len(rows[0])} columns but the sheet defines "
-            f"{len(headers)} headers -- keep the SQL select list and build_* in sync")
+_BASIS_SUFFIX = {"nom": " (nom.)", "real": " (real IPC)"}
+# Hojas donde una columna real puede convivir con una nominal (ruling 2: el bloque de preservacion de capital).
+PRESERVATION_SHEET = "3b_Preservacion"
 
 
-def _write_rows(ws, rows, start_row=2, fmt_map=None):
-    """
-    Escribe filas de datos.
-    fmt_map: dict {col_idx: format_string} para formato de celda
-    """
-    fmt_map = fmt_map or {}
-    for r_idx, row in enumerate(rows, start_row):
-        for c_idx, val in enumerate(row, 1):
-            cell = ws.cell(row=r_idx, column=c_idx, value=val)
-            cell.font      = _font()
-            cell.alignment = Alignment(vertical="center")
-            if c_idx in fmt_map:
-                cell.number_format = fmt_map[c_idx]
-    return r_idx if rows else start_row - 1
+@dataclass(frozen=True)
+class Col:
+    """Una columna del informe. `src`: un campo del universo ('isin', 'name', 'nature', 'gestora', 'srri_kiid',
+    'currency', 'hedging'), 'meses' (filas de NAV del return_ann nominal), 'last_nav' (ultimo NAV), 'metric'
+    (una fila de fund_metrics: metric / horizon / real_flag, multiplicada por `scale`) o 'derived' (calculada aqui
+    a partir de columnas ya verificadas). `basis` = 'nom' | 'real' | None; la cabecera lleva su sufijo."""
+    header: str
+    src: str
+    metric: Optional[str] = None
+    horizon: str = "since_inception"
+    real_flag: int = 0
+    scale: float = 1.0
+    fmt: Optional[str] = None
+    basis: Optional[str] = None
 
-def _fmt_pct(val):
-    """Convierte ratio a porcentaje redondeado con 2 decimales."""
-    if val is None:
-        return None
-    return round(float(val) * 100, 2)
+    @property
+    def label(self) -> str:
+        return self.header + _BASIS_SUFFIX.get(self.basis, "")
 
-def _fmt_num(val, decimals=2):
-    if val is None:
-        return None
-    return round(float(val), decimals)
+
+def _m(header, metric, *, scale=1.0, fmt="0.00", basis=None, horizon="since_inception", real_flag=0) -> Col:
+    return Col(header, "metric", metric, horizon, real_flag, scale, fmt, basis)
+
+
+def _pct(header, metric, *, fmt="0.00", basis="nom", horizon="since_inception", real_flag=0) -> Col:
+    return _m(header, metric, scale=100.0, fmt=fmt, basis=basis, horizon=horizon, real_flag=real_flag)
+
+
+C_ISIN    = Col("ISIN", "isin")
+C_NAME    = Col("Nombre", "name")
+C_NATURE  = Col("Naturaleza", "nature")
+C_GESTORA = Col("Gestora", "gestora")
+C_SRRI    = _m("SRRI", "srri_nav", fmt="0")
+C_MESES   = Col("Meses", "meses", fmt="0")
+C_LASTNAV = Col("Último NAV", "last_nav", fmt="yyyy-mm-dd")
+C_RET     = _pct("Rent. anual %", "return_ann")
+C_VOL     = _pct("Volatilidad %", "vol_ann")
+C_SHARPE  = _m("Sharpe", "sharpe", basis="nom")
+C_SORTINO = _m("Sortino", "sortino", basis="nom")
+C_MAXDD   = _pct("Max DD %", "max_dd")
+C_POS     = _pct("% Meses+", "pct_positive_months", fmt="0.0")
+C_SEV     = _pct("% Pérdida severa", "pct_severe_loss_months", fmt="0.0")
+C_WORST   = _pct("Peor mes %", "worst_month")
+C_RET_REAL = _pct("Rent. anual %", "return_ann", basis="real", real_flag=1)
+
+TOP_COLS = [C_ISIN, C_NAME, C_NATURE, C_GESTORA, C_RET, C_VOL, C_SHARPE, C_SORTINO, C_MAXDD, C_POS,
+            C_SRRI, C_MESES, C_LASTNAV]
+RISK_COLS = [C_ISIN, C_NAME, C_NATURE, C_RET, C_MAXDD, Col("Ratio Ret/DD", "derived", fmt="0.00", basis="nom"),
+             C_SHARPE, C_SORTINO, C_SRRI, C_MESES, C_LASTNAV]
+CONS_COLS = [C_ISIN, C_NAME, C_NATURE, C_POS, C_SEV, C_WORST, C_RET, C_SHARPE, C_SORTINO, C_SRRI, C_MESES, C_LASTNAV]
+CRISIS_COLS = [C_ISIN, C_NAME, C_NATURE,
+               _pct("Crisis 2020 % anualiz.", "return_ann", horizon="crisis_2020"),
+               _pct("Crisis 2022 % anualiz.", "return_ann", horizon="crisis_2022"),
+               _pct("Crisis 2008 % anualiz.", "return_ann", horizon="crisis_2008"),
+               _pct("Crisis 2011 % anualiz.", "return_ann", horizon="crisis_2011"),
+               C_RET, C_SRRI, C_MESES, C_LASTNAV]
+PERS_COLS = [C_ISIN, C_NAME, C_NATURE, C_GESTORA, _m("Persistencia", "alpha_persistence", fmt="0.000"),
+             _m("N ventanas", "alpha_persistence_n", fmt="0"), C_RET, C_SHARPE, C_MAXDD, C_SRRI, C_MESES, C_LASTNAV]
+PRES_COLS = [C_ISIN, C_NAME, C_NATURE, C_GESTORA, C_RET, C_RET_REAL,
+             Col("Objetivo IPC+M3+2% medio %", "derived", fmt="0.00"),
+             Col("Margen vs IPC+M3+2% (pp)", "derived", fmt="0.00"),
+             Col("Cobertura objetivo %", "derived", fmt="0"),
+             C_MESES, C_LASTNAV]
+
+_MACRO_BETAS = [
+    ("β rate EU", "beta_rate_eu"), ("β rate US", "beta_rate_us"), ("β rate JP", "beta_rate_jp"),
+    ("β rate CN", "beta_rate_cn"), ("β M3", "beta_m3_yoy"),
+    ("β IPC ES", "beta_ipc_es"), ("β IPC EU", "beta_ipc_eu"), ("β IPC US", "beta_ipc_us"),
+    ("β IPC JP", "beta_ipc_jp"), ("β IPC CN", "beta_ipc_cn"),
+    ("β Oil", "beta_oil"), ("β Cobre", "beta_copper"),
+    ("β CLI EU", "beta_cli_eu"), ("β CLI US", "beta_cli_us"), ("β DXY", "beta_dxy"), ("β Oro", "beta_gold"),
+    ("β Spread HY", "beta_spread_hy"), ("β Spread IG", "beta_spread_ig"), ("β VIX", "beta_vix"),
+    ("β Term Spread", "beta_term_spread"),
+    ("β EUR/JPY", "beta_eur_jpy"), ("β EUR/GBP", "beta_eur_gbp"), ("β EUR/CNY", "beta_eur_cny"),
+]
+MACRO_COLS = ([C_ISIN, C_NAME, C_NATURE, _m("R2 macro", "macro_r2", fmt="0.000"),
+               _pct("Alpha anual %", "macro_alpha", basis=None)]
+              + [_m(h, m, fmt="0.0000") for h, m in _MACRO_BETAS]
+              + [C_SRRI, _m("N obs", "macro_n_obs", fmt="0"),
+                 _m("Sc. Oil +25%", "energy_sensitivity_pct", fmt="0.0000"),
+                 _m("Sc. HY +300bp", "hy_spread_sensitivity_pct", fmt="0.0000")])
+DIVISA_COLS = [C_ISIN, C_NAME, C_NATURE, Col("Divisa fondo", "currency"), Col("Cobertura", "hedging"),
+               _pct("% Retorno por divisa", "fx_contribution_pct", basis=None),
+               _pct("Contrib. divisa anual %", "fx_contribution_ann", basis=None),
+               _pct("Volatilidad divisa %", "fx_volatility_ann", basis=None),
+               C_RET, C_SRRI]
+
+_REGIMES_ORDER = [
+    ("expansion",              "Expansión"),
+    ("recalentamiento",        "Recalentamiento"),
+    ("recalentamiento_tardio", "Recalentamiento Tardío"),
+    ("estanflacion",           "Estanflación"),
+    ("contraccion",            "Contracción"),
+    ("shock_energetico",       "Shock Energético"),
+    ("crisis_financiera",      "Crisis Financiera"),
+]
+# Abreviatura unica por regimen (FIX-P2-EXPORT-ALIAS-1): da cabeceras sin duplicados.
+_REGIME_ALIAS: dict[str, str] = {
+    "expansion":              "expan",
+    "recalentamiento":        "recal",
+    "recalentamiento_tardio": "rtard",
+    "estanflacion":           "estan",
+    "contraccion":            "contr",
+    "shock_energetico":       "shock",
+    "crisis_financiera":      "crisi",
+}
+REGIME_COLS = ([C_ISIN, C_NAME, C_NATURE, C_GESTORA, _m("Cobertura regímenes", "regime_coverage_ratio")]
+               + [c for s, _ in _REGIMES_ORDER for c in (
+                   _pct(f"Ret% {_REGIME_ALIAS[s]}", f"return_ann_{s}"),
+                   _m(f"Sharpe {_REGIME_ALIAS[s]}", f"sharpe_{s}", fmt="0.000", basis="nom"),
+                   _pct(f"Vol% {_REGIME_ALIAS[s]}", f"vol_ann_{s}"),
+                   _m(f"N obs {_REGIME_ALIAS[s]}", f"n_obs_{s}", fmt="0"))]
+               + [_m("MDD crisis (ratio)", "crisis_stress_score_mdd", fmt="0.0000"),
+                  _m("TTR crisis (m)", "crisis_stress_score_ttr")])
+
+_TENDENCIA_WINDOWS = ["rolling_3y", "rolling_5y"]
+# Sin "Ret slope": P2 solo publica return_ann_slope sobre la serie real (real_flag = 1) y el ruling 2 no permite
+# ponerla junto a la pendiente del Sharpe nominal. Una pendiente nominal requiere un cambio de calculo en P2.
+TEND_COLS = ([C_ISIN, C_NAME, C_NATURE, C_GESTORA, C_RET, C_SHARPE, C_SORTINO, C_SRRI]
+             + [c for w in _TENDENCIA_WINDOWS for c in (
+                 _m(f"Sharpe slope {w[8:].upper()}", "sharpe_slope", horizon=w, fmt="0.0000", basis="nom"),
+                 _m(f"Sharpe %ile self {w[8:].upper()}", "sharpe_pctile_self", horizon=w, fmt="0.000"),
+                 _m(f"Sharpe %ile cat {w[8:].upper()}", "sharpe_pctile_cat", horizon=w, fmt="0.000"),
+                 _m(f"Sharpe Z-score cat {w[8:].upper()}", "sharpe_zscore_cat", horizon=w, fmt="0.000"))])
+
+SRRI_CMP_COLS = [C_ISIN, C_NAME, C_NATURE, C_GESTORA, Col("SRRI KIID", "srri_kiid", fmt="0"), C_SRRI,
+                 Col("Diferencia", "derived", fmt="0")]
+
+# Seleccion de filas de cada hoja (R18 COMPLETENESS): una conjuncion de grupos, cada grupo una disyuncion de
+# condiciones (metric, horizon, real_flag, kind); kind 'row' = la fila existe, 'value' = valor no NULL, 'neg' = valor < 0.
+# Los q_* seleccionan con ella sobre el panel y la puerta la recuenta con una lectura SQL independiente.
+_SI = "since_inception"
+SHEET_SELECTION: dict[str, list] = {
+    "3_Rentabilidad":  [[("return_ann", _SI, 0, "value")]],
+    PRESERVATION_SHEET: [[("return_ann", _SI, 0, "value")]],
+    "4_Riesgo":        [[("return_ann", _SI, 0, "value")], [("max_dd", _SI, 0, "neg")]],
+    "5_Consistencia":  [[(m, _SI, 0, "row")] for m in
+                        ("pct_positive_months", "pct_severe_loss_months", "worst_month", "return_ann")],
+    "6_Crisis":        [[("return_ann", _SI, 0, "value")],
+                        [("return_ann", h, 0, "value") for h in ("crisis_2022", "crisis_2008", "crisis_2011")]],
+    "8_Macro_Betas":   [[("return_ann", _SI, 0, "row")], [("macro_r2", _SI, 0, "value")]],
+    "9_Persistencia":  [[("alpha_persistence", _SI, 0, "value")]],
+    "10_Divisa":       [[("fx_contribution_pct", _SI, 0, "value")]],
+    "11_Regimen_Ret":  [[(f"n_obs_{s}", _SI, 0, "value") for s, _ in _REGIMES_ORDER]],
+    "12_Tendencia":    [[("sharpe_slope", w, 0, "row") for w in _TENDENCIA_WINDOWS]],
+}
+
+
+def selected(lookup: Callable, isin: str, selection: list) -> bool:
+    """True si el fondo cumple la seleccion. `lookup(isin, metric, horizon, rf)` -> (existe, valor)."""
+    for group in selection:
+        hit = False
+        for metric, horizon, rf, kind in group:
+            exists, value = lookup(isin, metric, horizon, rf)
+            if (kind == "row" and exists) or (kind == "value" and value is not None) \
+                    or (kind == "neg" and value is not None and value < 0):
+                hit = True
+                break
+        if not hit:
+            return False
+    return True
+
+
+def _selection_terms(selection):
+    return [t for g in selection for t in g]
+
+
+# Hojas con ranking (R4) y la especificacion de cada hoja que la puerta comprueba (R3, R18).
+RANKING_SHEETS = ("3_Rentabilidad", "3b_Preservacion", "4_Riesgo", "5_Consistencia", "6_Crisis", "9_Persistencia")
+SHEET_COLS: dict[str, list] = {
+    "2_SRRI": SRRI_CMP_COLS, "3_Rentabilidad": TOP_COLS, PRESERVATION_SHEET: PRES_COLS, "4_Riesgo": RISK_COLS,
+    "5_Consistencia": CONS_COLS, "6_Crisis": CRISIS_COLS, "8_Macro_Betas": MACRO_COLS, "9_Persistencia": PERS_COLS,
+    "10_Divisa": DIVISA_COLS, "11_Regimen_Ret": REGIME_COLS, "12_Tendencia": TEND_COLS,
+}
+
+# ============================================================
+# Lecturas (estaticas; R17 parcial: un panel por hoja en vez de ~30 auto-joins)
+# ============================================================
+
+_UNIVERSE_SQL = """
+    SELECT fm.ISIN, fm.Fund_Name, fm.Fund_Nature, fm.Management_Company, fm.SRRI,
+           fm.Fund_Currency, fm.Hedging_Policy, ns.first_nav_date, ns.last_nav_date, ns.data_status
+    FROM fund_master fm
+    LEFT JOIN nav_sources ns ON ns.isin = fm.ISIN
+    WHERE fm.in_current_universe = 1
+"""
+
+_OUT_OF_UNIVERSE_SQL = """
+    SELECT fm.ISIN, fm.Fund_Name, fm.Fund_Nature, ns.last_nav_date, ns.data_status,
+           (SELECT COUNT(*) FROM fund_metrics m WHERE m.isin = fm.ISIN) AS filas_metricas
+    FROM fund_master fm
+    LEFT JOIN nav_sources ns ON ns.isin = fm.ISIN
+    WHERE fm.in_current_universe = 0
+    ORDER BY fm.ISIN
+"""
+
+_PANEL_SQL = """
+    SELECT m.isin, m.metric, m.horizon, m.real_flag, m.value, m.source_rows
+    FROM fund_metrics m
+    JOIN fund_master fm ON fm.ISIN = m.isin
+    WHERE fm.in_current_universe = 1
+      AND m.metric = ANY(%s) AND m.horizon = ANY(%s)
+    ORDER BY m.load_ts, m.isin
+"""
+
+# Lectura independiente para la reconciliacion de la puerta (R18): las filas de unos ISIN concretos, sin el
+# filtro de universo ni el pivote del panel.
+_RECON_SQL = """
+    SELECT isin, metric, horizon, real_flag, value, source_rows
+    FROM fund_metrics
+    WHERE isin = ANY(%s) AND metric = ANY(%s)
+"""
+_RECON_NAV_SQL = "SELECT isin, last_nav_date FROM nav_sources WHERE isin = ANY(%s)"
+_UNIVERSE_ISINS_SQL = "SELECT ISIN FROM fund_master WHERE in_current_universe = 1"
+_SRRI_POPULATION_SQL = """
+    SELECT COUNT(*) FROM fund_metrics m
+    JOIN fund_master fm ON fm.ISIN = m.isin
+    WHERE fm.in_current_universe = 1
+      AND m.metric = 'srri_nav' AND m.horizon = 'since_inception' AND m.real_flag = 0
+"""
+_LATEST_P2_AUDIT_SQL = """
+    SELECT run_id, status, finished_at FROM audit_run
+    WHERE domain = 'p2_metrics' AND scope = 'FULL' AND status <> 'INCOMPLETE' AND finished_at IS NOT NULL
+    ORDER BY finished_at DESC LIMIT 1
+"""
+_MAX_LOAD_TS_SQL = "SELECT MAX(load_ts) FROM fund_metrics"
+
+_MACRO_OBJECTIVE_SQL = """
+    SELECT date, indicator, geography, value FROM series_macro
+    WHERE (indicator = 'ipc_index' AND geography IN ('ES', 'EU'))
+       OR (indicator = 'm3_yoy' AND geography = 'EU')
+    ORDER BY date
+"""
+
+
+def load_universe(conn) -> dict:
+    """{isin: {...}} de los fondos del universo actual (R1), con sus fechas de NAV."""
+    out = {}
+    for r in conn.execute(_UNIVERSE_SQL).fetchall():
+        out[r[0]] = {"isin": r[0], "name": r[1], "nature": r[2], "gestora": r[3], "srri_kiid": r[4],
+                     "currency": r[5], "hedging": r[6], "first_nav": r[7], "last_nav": r[8], "data_status": r[9]}
+    return out
+
+
+class Panel:
+    """Las filas de fund_metrics de los fondos del universo para unas metricas y horizontes, por clave
+    (isin, metric, horizon, real_flag). Una clave repetida (dos metric_version) se cuenta en `duplicates`
+    (la puerta la rechaza); gana la fila de load_ts mas reciente."""
+
+    def __init__(self, conn, metrics, horizons=("since_inception",)):
+        self.values: dict = {}
+        self.rows: dict = {}
+        self.duplicates = 0
+        for isin, metric, horizon, rf, value, src_rows in conn.execute(
+                _PANEL_SQL, (sorted(set(metrics)), sorted(set(horizons)))).fetchall():
+            key = (isin, metric, horizon, int(rf))
+            if key in self.values:
+                self.duplicates += 1
+            self.values[key] = None if value is None else float(value)
+            self.rows[key] = src_rows
+
+    def has(self, isin, metric, horizon="since_inception", rf=0) -> bool:
+        return (isin, metric, horizon, rf) in self.values
+
+    def get(self, isin, metric, horizon="since_inception", rf=0):
+        return self.values.get((isin, metric, horizon, rf))
+
+    def months(self, isin):
+        return self.rows.get((isin, "return_ann", "since_inception", 0))
+
+    def lookup(self, isin, metric, horizon, rf):
+        key = (isin, metric, horizon, rf)
+        return key in self.values, self.values.get(key)
+
+
+def _cols_panel(conn, cols, sheet: Optional[str] = None) -> Panel:
+    """El panel de una hoja: las metricas de sus columnas, las de su seleccion y return_ann (Meses)."""
+    terms = _selection_terms(SHEET_SELECTION.get(sheet, []))
+    metrics = {c.metric for c in cols if c.src == "metric"} | {t[0] for t in terms} | {"return_ann"}
+    hz = {c.horizon for c in cols if c.src == "metric"} | {t[1] for t in terms} | {_SI}
+    return Panel(conn, metrics, hz)
+
+
+def _select_rows(conn, sheet, cols, derive: Optional[Callable] = None) -> list:
+    """Filas de la hoja: los fondos del universo que cumplen SHEET_SELECTION[sheet], en el orden de `cols`."""
+    universe, panel = load_universe(conn), _cols_panel(conn, cols, sheet)
+    sel = SHEET_SELECTION[sheet]
+    _select_rows.last_duplicates = panel.duplicates
+    out = []
+    for i, info in universe.items():
+        if selected(panel.lookup, i, sel):
+            out.append(_row(cols, i, info, panel, derive(i, info, panel) if derive else None))
+    return out
+
+
+_select_rows.last_duplicates = 0
+
+
+def _cell_value(col: Col, isin: str, info: dict, panel: Panel, derived: Optional[dict] = None):
+    if col.src == "metric":
+        v = panel.get(isin, col.metric, col.horizon, col.real_flag)
+        return None if v is None else v * col.scale
+    if col.src == "meses":
+        return panel.months(isin)
+    if col.src == "last_nav":
+        return info.get("last_nav")
+    if col.src == "derived":
+        return (derived or {}).get(col.header)
+    return info.get(col.src)
+
+
+def _row(cols, isin, info, panel, derived=None) -> tuple:
+    return tuple(_cell_value(c, isin, info, panel, derived) for c in cols)
+
+
+def _desc(v):
+    """Clave de orden descendente con los None al final."""
+    return (v is None, -(v or 0.0))
 
 
 # ============================================================
-# Queries
+# Consultas de cada hoja (devuelven tuplas en el orden de la especificacion)
 # ============================================================
 
 def q_estado(conn):
-    return {
-        "resumen": conn.execute("""
-            SELECT COUNT(DISTINCT isin) AS fondos,
-                   COUNT(*) AS metricas,
-                   MIN(calculation_date) AS primera,
-                   MAX(calculation_date) AS ultima
-            FROM fund_metrics
-        """).fetchall(),
-        "sin_metricas": conn.execute("""
-            SELECT COUNT(*) FROM fund_master fm
-            WHERE NOT EXISTS (
-                SELECT 1 FROM fund_metrics fmet WHERE fmet.isin = fm.ISIN
-            )
-        """).fetchone()[0],
-        "por_horizonte": conn.execute("""
-            SELECT horizon, COUNT(DISTINCT isin) AS fondos, COUNT(*) AS metricas
-            FROM fund_metrics
-            GROUP BY horizon ORDER BY fondos DESC
-        """).fetchall(),
-    }
+    universe = load_universe(conn)
+    r = conn.execute("""
+        SELECT COUNT(DISTINCT m.isin), COUNT(*), MIN(m.calculation_date), MAX(m.calculation_date)
+        FROM fund_metrics m JOIN fund_master fm ON fm.ISIN = m.isin
+        WHERE fm.in_current_universe = 1
+    """).fetchall()
+    por_horizonte = conn.execute("""
+        SELECT m.horizon, COUNT(DISTINCT m.isin) AS fondos, COUNT(*) AS metricas
+        FROM fund_metrics m JOIN fund_master fm ON fm.ISIN = m.isin
+        WHERE fm.in_current_universe = 1
+        GROUP BY m.horizon ORDER BY fondos DESC, m.horizon
+    """).fetchall()
+    con_metricas = r[0][0] if r else 0
+    return {"resumen": r, "sin_metricas": len(universe) - con_metricas, "por_horizonte": por_horizonte,
+            "universo": len(universe)}
+
 
 def q_provenance(conn) -> dict:
-    """Devuelve metadata de provenencia del último batch de pipeline.
-
-    Extrae (algorithm_version, batch_id, metric_version, MAX calculation_date)
-    del batch más reciente en fund_metrics, más el conteo de fondos de ese batch.
-    Si las columnas v26 no existen aún, retorna un dict vacío (degradación segura).
-    """
+    """Metadata de provenencia del ultimo batch: (algorithm_version, batch_id, metric_version, MAX calculation_date,
+    fondos del batch). Si las columnas v26 no existen, dict vacio (degradacion segura)."""
     try:
         row = conn.execute("""
             SELECT algorithm_version, batch_id, metric_version,
@@ -205,1378 +485,946 @@ def q_provenance(conn) -> dict:
             LIMIT 1
         """).fetchone()
         if row:
-            return {
-                "algorithm_version": row[0],
-                "batch_id":          row[1],
-                "metric_version":    row[2],
-                "ultima_calc":       row[3],
-                "fondos_batch":      row[4],
-            }
+            return {"algorithm_version": row[0], "batch_id": row[1], "metric_version": row[2],
+                    "ultima_calc": row[3], "fondos_batch": row[4]}
     except Exception:
-        # columns v26 may not exist yet. Roll back: on Postgres a failed SELECT aborts the
-        # transaction and the sheet queries that follow would all fail with InFailedSqlTransaction.
+        # Postgres aborta la transaccion tras un SELECT fallido: sin rollback las hojas siguientes fallarian todas.
         conn.rollback()
     return {}
 
 
 def q_srri_distribucion(conn):
-    return conn.execute("""
-        SELECT CAST(fmet.value AS INTEGER) AS srri_calculado,
-               COUNT(*) AS fondos
-        FROM fund_metrics fmet
-        WHERE fmet.metric='srri_nav' AND fmet.horizon='since_inception'
-          AND fmet.real_flag=0
-        GROUP BY CAST(fmet.value AS INTEGER)
-        ORDER BY srri_calculado
-    """).fetchall()
+    """[(srri o None, fondos)] de los fondos del universo con fila srri_nav; None = no calculable (FND-0438).
+    La suma de los cubos es la poblacion: ninguno se pierde (R2)."""
+    panel = Panel(conn, ["srri_nav"])
+    counts: dict = {}
+    for (isin, metric, horizon, rf), v in panel.values.items():
+        if rf != 0:
+            continue
+        k = None if v is None else int(round(v))
+        counts[k] = counts.get(k, 0) + 1
+    return sorted(counts.items(), key=lambda kv: (kv[0] is None, kv[0] or 0))
+
 
 def q_srri_vs_kiid(conn):
-    return conn.execute("""
-        SELECT fmet.isin, fm.Fund_Name, fm.Fund_Nature, fm.Management_Company,
-               fm.SRRI AS srri_kiid,
-               CAST(fmet.value AS INTEGER) AS srri_calculado,
-               ABS(fm.SRRI - fmet.value) AS diferencia
-        FROM fund_metrics fmet
-        JOIN fund_master fm ON fm.ISIN = fmet.isin
-        WHERE fmet.metric='srri_nav' AND fmet.horizon='since_inception'
-          AND fmet.real_flag=0 AND fm.SRRI IS NOT NULL AND fmet.value IS NOT NULL   -- NULL = not computable: nothing to compare
-        ORDER BY diferencia DESC, fmet.isin
-    """).fetchall()
+    universe = load_universe(conn)
+    panel = _cols_panel(conn, SRRI_CMP_COLS)
+    out = []
+    for isin, info in universe.items():
+        calc = panel.get(isin, "srri_nav")
+        if calc is None or info["srri_kiid"] is None:
+            continue
+        diff = abs(float(info["srri_kiid"]) - calc)
+        out.append(_row(SRRI_CMP_COLS, isin, info, panel, {"Diferencia": diff}))
+    out.sort(key=lambda r: (_desc(r[-1]), r[0]))
+    return out
+
+
+_RET_BUCKETS = [(-0.05, "1. < -5%"), (0.0, "2. -5% a 0%"), (0.03, "3. 0% a 3%"), (0.05, "4. 3% a 5%"),
+                (0.08, "5. 5% a 8%"), (0.11, "6. 8% a 11%"), (0.15, "7. 11% a 15%"), (None, "8. > 15%")]
+_DD_BUCKETS = [(-0.10, "1. > -10%"), (-0.20, "2. -10% a -20%"), (-0.30, "3. -20% a -30%"),
+               (-0.40, "4. -30% a -40%"), (-0.50, "5. -40% a -50%"), (None, "6. < -50%")]
+
+
+def _bucketize(values, buckets, descending=False):
+    counts: dict = {}
+    for v in values:
+        for bound, label in buckets:
+            if bound is None or (v > bound if descending else v < bound):
+                counts[label] = counts.get(label, 0) + 1
+                break
+    return sorted(counts.items())
+
 
 def q_rentabilidad_dist(conn, real_flag):
-    # First function in this file needing real parameter binding (real_flag). psycopg3 only scans
-    # a query for %-style placeholders when params ARE bound (confirmed live 2026-09-20:
-    # q_drawdown_dist below, same '%'-in-string-literal shape, has zero params and runs fine
-    # unmodified) — but this one binds real_flag via `?`, and psycopg3's scan doesn't distinguish
-    # a literal '%' inside a quoted string from its own placeholder syntax, raising "only '%s',
-    # '%b', '%t' are allowed as placeholders, got '%''" on the '%' in '1. < -5%' etc. Doubling every
-    # '%' to '%%' (safe here specifically because this query has no LIKE wildcard use of '%',
-    # verified by reading it) plus the `?`->`%s` translation are both applied narrowly to this one
-    # reviewed string, not as a general auto-translator (shared/db.py's docstring explains why that
-    # general form is rejected).
-    sql = """
-        SELECT
-            CASE
-                WHEN value < -0.05 THEN '1. < -5%'
-                WHEN value < 0     THEN '2. -5% a 0%'
-                WHEN value < 0.03  THEN '3. 0% a 3%'
-                WHEN value < 0.05  THEN '4. 3% a 5%'
-                WHEN value < 0.08  THEN '5. 5% a 8%'
-                WHEN value < 0.11  THEN '6. 8% a 11%'
-                WHEN value < 0.15  THEN '7. 11% a 15%'
-                ELSE                    '8. > 15%'
-            END AS tramo,
-            COUNT(*) AS fondos
-        FROM fund_metrics
-        WHERE metric='return_ann' AND horizon='since_inception'
-          AND real_flag=? AND value IS NOT NULL
-        GROUP BY tramo ORDER BY tramo
-    """
-    sql = sql.replace("%", "%%").replace("?", "%s")
-    return conn.execute(sql, (real_flag,)).fetchall()
+    panel = Panel(conn, ["return_ann"])
+    vals = [v for (i, m, h, rf), v in panel.values.items() if rf == real_flag and v is not None]
+    return _bucketize(vals, _RET_BUCKETS)
 
-def q_top_rentabilidad(conn):
-    return conn.execute(f"""
-        SELECT ret.isin, fm.Fund_Name, fm.Fund_Nature, fm.Management_Company,
-               {_round_sql("ret.value*100", 2)}       AS return_real_pct,
-               {_round_sql("vol.value*100", 2)}       AS volatilidad_pct,
-               {_round_sql("sh.value", 2)}            AS sharpe,
-               {_round_sql("srt.value", 2)}           AS sortino,
-               {_round_sql("dd.value*100", 2)}        AS max_drawdown_pct,
-               {_round_sql("pos.value*100", 1)}       AS pct_meses_positivos,
-               {_int_cast_sql("srri.value")}  AS srri,
-               ret.source_rows              AS meses_datos
-        FROM fund_metrics ret
-        JOIN fund_master fm   ON fm.ISIN=ret.isin
-        LEFT JOIN fund_metrics vol  ON vol.isin=ret.isin  AND vol.metric='vol_ann'
-                                   AND vol.horizon='since_inception' AND vol.real_flag=0
-        LEFT JOIN fund_metrics sh   ON sh.isin=ret.isin   AND sh.metric='sharpe'
-                                   AND sh.horizon='since_inception' AND sh.real_flag=0
-        LEFT JOIN fund_metrics srt  ON srt.isin=ret.isin  AND srt.metric='sortino'
-                                   AND srt.horizon='since_inception' AND srt.real_flag=0
-        LEFT JOIN fund_metrics dd   ON dd.isin=ret.isin   AND dd.metric='max_dd'
-                                   AND dd.horizon='since_inception' AND dd.real_flag=0
-        LEFT JOIN fund_metrics pos  ON pos.isin=ret.isin  AND pos.metric='pct_positive_months'
-                                   AND pos.horizon='since_inception' AND pos.real_flag=0
-        LEFT JOIN fund_metrics srri ON srri.isin=ret.isin AND srri.metric='srri_nav'
-                                   AND srri.horizon='since_inception' AND srri.real_flag=0
-        WHERE ret.metric='return_ann' AND ret.horizon='since_inception'
-          AND ret.real_flag=1 AND ret.value IS NOT NULL
-        ORDER BY ret.value DESC
-    """).fetchall()
 
 def q_drawdown_dist(conn):
-    return conn.execute("""
-        SELECT
-            CASE
-                WHEN value > -0.10 THEN '1. > -10%'
-                WHEN value > -0.20 THEN '2. -10% a -20%'
-                WHEN value > -0.30 THEN '3. -20% a -30%'
-                WHEN value > -0.40 THEN '4. -30% a -40%'
-                WHEN value > -0.50 THEN '5. -40% a -50%'
-                ELSE                    '6. < -50%'
-            END AS tramo,
-            COUNT(*) AS fondos
-        FROM fund_metrics
-        WHERE metric='max_dd' AND horizon='since_inception'
-          AND real_flag=0 AND value IS NOT NULL
-        GROUP BY tramo ORDER BY tramo
-    """).fetchall()
+    panel = Panel(conn, ["max_dd"])
+    vals = [v for (i, m, h, rf), v in panel.values.items() if rf == 0 and v is not None]
+    return _bucketize(vals, _DD_BUCKETS, descending=True)
+
+
+def q_top_rentabilidad(conn):
+    rows = _select_rows(conn, "3_Rentabilidad", TOP_COLS)
+    rows.sort(key=lambda r: (_desc(r[4]), r[0]))
+    return rows
+
 
 def q_ret_dd_ratio(conn):
-    return conn.execute(f"""
-        SELECT ret.isin, fm.Fund_Name, fm.Fund_Nature,
-               {_round_sql("ret.value*100", 2)}              AS return_real_pct,
-               {_round_sql("dd.value*100", 2)}               AS max_drawdown_pct,
-               {_round_sql("ret.value/ABS(dd.value)", 2)}    AS ret_dd_ratio,
-               {_round_sql("sh.value", 2)}                   AS sharpe,
-               {_round_sql("srt.value", 2)}                  AS sortino,
-               {_int_cast_sql("srri.value")}          AS srri,
-               ret.source_rows                     AS meses
-        FROM fund_metrics ret
-        JOIN fund_master fm   ON fm.ISIN=ret.isin
-        JOIN fund_metrics dd  ON dd.isin=ret.isin  AND dd.metric='max_dd'
-                             AND dd.horizon='since_inception' AND dd.real_flag=0
-        LEFT JOIN fund_metrics sh   ON sh.isin=ret.isin  AND sh.metric='sharpe'
-                                   AND sh.horizon='since_inception' AND sh.real_flag=0
-        LEFT JOIN fund_metrics srt  ON srt.isin=ret.isin AND srt.metric='sortino'
-                                   AND srt.horizon='since_inception' AND srt.real_flag=0
-        LEFT JOIN fund_metrics srri ON srri.isin=ret.isin AND srri.metric='srri_nav'
-                                   AND srri.horizon='since_inception' AND srri.real_flag=0
-        WHERE ret.metric='return_ann' AND ret.horizon='since_inception'
-          AND ret.real_flag=1 AND ret.value>=0.02
-          AND dd.value IS NOT NULL AND dd.value<0
-        ORDER BY ret_dd_ratio DESC
-    """).fetchall()
+    rows = _select_rows(conn, "4_Riesgo", RISK_COLS, lambda i, info, p: {
+        "Ratio Ret/DD": p.get(i, "return_ann") / abs(p.get(i, "max_dd"))})
+    rows.sort(key=lambda r: (_desc(r[5]), r[0]))
+    return rows
+
 
 def q_consistencia(conn):
-    return conn.execute(f"""
-        SELECT pos.isin, fm.Fund_Name, fm.Fund_Nature,
-               {_round_sql("pos.value*100", 1)}      AS pct_meses_positivos,
-               {_round_sql("sev.value*100", 1)}      AS pct_perdida_severa,
-               {_round_sql("wm.value*100", 2)}       AS peor_mes_pct,
-               {_round_sql("ret.value*100", 2)}      AS return_real_pct,
-               {_round_sql("sh.value", 2)}           AS sharpe,
-               {_round_sql("srt.value", 2)}          AS sortino,
-               {_int_cast_sql("srri.value")} AS srri,
-               pos.source_rows             AS meses
-        FROM fund_metrics pos
-        JOIN fund_master fm   ON fm.ISIN=pos.isin
-        JOIN fund_metrics sev ON sev.isin=pos.isin AND sev.metric='pct_severe_loss_months'
-                             AND sev.horizon='since_inception' AND sev.real_flag=0
-        JOIN fund_metrics wm  ON wm.isin=pos.isin  AND wm.metric='worst_month'
-                             AND wm.horizon='since_inception' AND wm.real_flag=0
-        JOIN fund_metrics ret ON ret.isin=pos.isin  AND ret.metric='return_ann'
-                             AND ret.horizon='since_inception' AND ret.real_flag=1
-        LEFT JOIN fund_metrics sh   ON sh.isin=pos.isin  AND sh.metric='sharpe'
-                                   AND sh.horizon='since_inception' AND sh.real_flag=0
-        LEFT JOIN fund_metrics srt  ON srt.isin=pos.isin AND srt.metric='sortino'
-                                   AND srt.horizon='since_inception' AND srt.real_flag=0
-        LEFT JOIN fund_metrics srri ON srri.isin=pos.isin AND srri.metric='srri_nav'
-                                   AND srri.horizon='since_inception' AND srri.real_flag=0
-        WHERE pos.metric='pct_positive_months'
-          AND pos.horizon='since_inception' AND pos.real_flag=0
-        ORDER BY pos.value DESC, sev.value ASC
-    """).fetchall()
+    rows = _select_rows(conn, "5_Consistencia", CONS_COLS)
+    rows.sort(key=lambda r: (_desc(r[3]), (r[4] is None, r[4] or 0.0), r[0]))
+    return rows
+
 
 def q_crisis(conn):
-    # Ancla en since_inception -- crisis_2020 es LEFT JOIN porque solo tiene 3 meses
-    return conn.execute(f"""
-        SELECT si.isin, fm.Fund_Name, fm.Fund_Nature,
-               {_round_sql("c20.value*100", 2)}      AS return_crisis2020_pct,
-               {_round_sql("c22.value*100", 2)}      AS return_crisis2022_pct,
-               {_round_sql("c08.value*100", 2)}      AS return_crisis2008_pct,
-               {_round_sql("c11.value*100", 2)}      AS return_crisis2011_pct,
-               {_round_sql("si.value*100", 2)}       AS return_real_anual_pct,
-               {_int_cast_sql("srri.value")} AS srri
-        FROM fund_metrics si
-        JOIN fund_master fm   ON fm.ISIN=si.isin
-        LEFT JOIN fund_metrics c20 ON c20.isin=si.isin AND c20.metric='return_ann'
-                                  AND c20.horizon='crisis_2020' AND c20.real_flag=0
-        LEFT JOIN fund_metrics c22 ON c22.isin=si.isin AND c22.metric='return_ann'
-                                  AND c22.horizon='crisis_2022' AND c22.real_flag=0
-        LEFT JOIN fund_metrics c08 ON c08.isin=si.isin AND c08.metric='return_ann'
-                                  AND c08.horizon='crisis_2008' AND c08.real_flag=0
-        LEFT JOIN fund_metrics c11 ON c11.isin=si.isin AND c11.metric='return_ann'
-                                  AND c11.horizon='crisis_2011' AND c11.real_flag=0
-        LEFT JOIN fund_metrics srri ON srri.isin=si.isin AND srri.metric='srri_nav'
-                                   AND srri.horizon='since_inception' AND srri.real_flag=0
-        WHERE si.metric='return_ann' AND si.horizon='since_inception'
-          AND si.real_flag=1 AND si.value IS NOT NULL
-          AND (c22.value IS NOT NULL OR c08.value IS NOT NULL OR c11.value IS NOT NULL)
-        ORDER BY (COALESCE(c22.value,0) + COALESCE(c08.value,0)) DESC
-    """).fetchall()
+    rows = _select_rows(conn, "6_Crisis", CRISIS_COLS)
+    rows.sort(key=lambda r: (-((r[4] or 0.0) + (r[5] or 0.0)), r[0]))
+    return rows
 
-def q_candidatos(conn):
-    return conn.execute(f"""
-        SELECT ret.isin, fm.Fund_Name, fm.Fund_Nature, fm.Management_Company,
-               {_round_sql("ret.value*100", 2)}       AS return_real_pct,
-               {_round_sql("vol.value*100", 2)}       AS volatilidad_pct,
-               {_round_sql("sh.value", 2)}            AS sharpe,
-               {_round_sql("srt.value", 2)}           AS sortino,
-               {_round_sql("dd.value*100", 2)}        AS max_drawdown_pct,
-               {_round_sql("pos.value*100", 1)}       AS pct_meses_positivos,
-               {_round_sql("sev.value*100", 1)}       AS pct_perdida_severa,
-               {_round_sql("wm.value*100", 2)}        AS peor_mes_pct,
-               {_round_sql("oil.value", 4)}          AS beta_oil,
-               {_round_sql("cop.value", 4)}          AS beta_copper,
-               {_int_cast_sql("srri.value")}  AS srri_calculado,
-               fm.SRRI                      AS srri_kiid,
-               ret.source_rows              AS meses_datos
-        FROM fund_metrics ret
-        JOIN fund_master fm   ON fm.ISIN=ret.isin
-        JOIN fund_metrics vol ON vol.isin=ret.isin  AND vol.metric='vol_ann'
-                             AND vol.horizon='since_inception' AND vol.real_flag=0
-        JOIN fund_metrics sh  ON sh.isin=ret.isin   AND sh.metric='sharpe'
-                             AND sh.horizon='since_inception' AND sh.real_flag=0
-        JOIN fund_metrics srt ON srt.isin=ret.isin  AND srt.metric='sortino'
-                             AND srt.horizon='since_inception' AND srt.real_flag=0
-        JOIN fund_metrics dd  ON dd.isin=ret.isin   AND dd.metric='max_dd'
-                             AND dd.horizon='since_inception' AND dd.real_flag=0
-        JOIN fund_metrics pos ON pos.isin=ret.isin  AND pos.metric='pct_positive_months'
-                             AND pos.horizon='since_inception' AND pos.real_flag=0
-        JOIN fund_metrics sev ON sev.isin=ret.isin  AND sev.metric='pct_severe_loss_months'
-                             AND sev.horizon='since_inception' AND sev.real_flag=0
-        JOIN fund_metrics wm  ON wm.isin=ret.isin   AND wm.metric='worst_month'
-                             AND wm.horizon='since_inception' AND wm.real_flag=0
-        LEFT JOIN fund_metrics oil  ON oil.isin=ret.isin  AND oil.metric='beta_oil'
-                                   AND oil.horizon='since_inception' AND oil.real_flag=0
-        LEFT JOIN fund_metrics cop  ON cop.isin=ret.isin  AND cop.metric='beta_copper'
-                                   AND cop.horizon='since_inception' AND cop.real_flag=0
-        LEFT JOIN fund_metrics srri ON srri.isin=ret.isin AND srri.metric='srri_nav'
-                                   AND srri.horizon='since_inception' AND srri.real_flag=0
-        WHERE ret.metric='return_ann' AND ret.horizon='since_inception'
-          AND ret.real_flag=1
-          AND ret.value  >= 0.05
-          AND sh.value   >= 0
-          AND dd.value   >= -0.40
-          AND pos.value  >= 0.55
-          AND ret.source_rows >= 36
-        ORDER BY ret.value DESC
-    """).fetchall()
+
+def q_macro_betas(conn):
+    rows = _select_rows(conn, "8_Macro_Betas", MACRO_COLS)
+    rows.sort(key=lambda r: (_desc(r[3]), r[0]))
+    return rows
+
+
+def q_persistencia(conn):
+    rows = _select_rows(conn, "9_Persistencia", PERS_COLS)
+    rows.sort(key=lambda r: (_desc(r[4]), r[0]))
+    return rows
+
+
+def q_divisa(conn):
+    rows = _select_rows(conn, "10_Divisa", DIVISA_COLS)
+    rows.sort(key=lambda r: (-abs(r[5]), r[0]))
+    return rows
+
+
+def q_regime_returns(conn) -> list:
+    rows = _select_rows(conn, "11_Regimen_Ret", REGIME_COLS)
+    rows.sort(key=lambda r: (r[2] or "", r[1] or "", r[0]))
+    return rows
+
+
+def q_tendencia(conn) -> list:
+    rows = _select_rows(conn, "12_Tendencia", TEND_COLS)
+    rows.sort(key=lambda r: (r[2] or "", r[1] or "", r[0]))
+    return rows
+
+
+# ------------------------------------------------------------
+# Objetivo IPC+M3+2 % por fondo (ruling 2): media del objetivo anual sobre los meses de la ventana del fondo
+# ------------------------------------------------------------
+
+def load_objective_monthly(conn) -> pd.Series:
+    """El objetivo anual IPC+M3+spread de cada mes (fraccion), indexado por ordinal de mes (R-9: el ordinal,
+    nunca un reindex por fecha). IPC = media de los IPC interanuales ES y EU (la misma media que P3), M3 en %;
+    shared/objective.py define la suma y el spread. Serie vacia si no hay IPC."""
+    from shared.period_key import period_ordinals
+    rows = conn.execute(_MACRO_OBJECTIVE_SQL).fetchall()
+    if not rows:
+        return pd.Series(dtype=float)
+    df = pd.DataFrame([(pd.Timestamp(r[0]), f"{r[1]}_{r[2]}", None if r[3] is None else float(r[3])) for r in rows],
+                      columns=["date", "key", "value"])
+    yoy = {}
+    for key in ("ipc_index_ES", "ipc_index_EU"):
+        s = df[df["key"] == key].set_index("date")["value"].astype(float)
+        if not s.empty:
+            y = _objective.yoy_by_date(s)
+            yoy[key] = pd.Series(y.to_numpy(), index=list(period_ordinals(y.index)))
+    if not yoy:
+        return pd.Series(dtype=float)
+    ipc = pd.concat(yoy.values(), axis=1).mean(axis=1)
+    m3 = df[df["key"] == "m3_yoy_EU"]
+    m3s = pd.Series(m3["value"].to_numpy(dtype=float), index=list(period_ordinals(m3["date"]))) if not m3.empty \
+        else pd.Series(dtype=float)
+    m3s = m3s[~m3s.index.duplicated(keep="last")].reindex(ipc.index)
+    base = _objective.objective_annual(ipc, m3s)
+    return _objective.aspiration_annual(base).dropna()
+
+
+def objective_for_window(obj: pd.Series, first_nav, last_nav):
+    """(media del objetivo, cobertura) sobre los meses de rentabilidad del fondo: del mes siguiente al primer NAV
+    al mes del ultimo. (None, cobertura) cuando la cobertura no llega a OBJECTIVE_MIN_COVERAGE."""
+    from shared.period_key import period_ordinals
+    if first_nav is None or last_nav is None or obj is None or obj.empty:
+        return None, 0.0
+    o_first, o_last = (int(x) for x in period_ordinals([pd.Timestamp(first_nav), pd.Timestamp(last_nav)]))
+    n_window = o_last - o_first
+    if n_window <= 0:
+        return None, 0.0
+    known = obj[(obj.index > o_first) & (obj.index <= o_last)]
+    coverage = len(known) / n_window
+    if coverage < OBJECTIVE_MIN_COVERAGE:
+        return None, coverage
+    return float(known.mean()), coverage
+
+
+def q_preservacion(conn):
+    obj = load_objective_monthly(conn)
+
+    def derive(i, info, panel):
+        ret = panel.get(i, "return_ann")
+        target, cov = objective_for_window(obj, info["first_nav"], info["last_nav"])
+        return {"Objetivo IPC+M3+2% medio %": None if target is None else target * 100.0,
+                "Margen vs IPC+M3+2% (pp)": None if target is None else (ret - target) * 100.0,
+                "Cobertura objetivo %": cov * 100.0}
+
+    rows = _select_rows(conn, PRESERVATION_SHEET, PRES_COLS, derive)
+    rows.sort(key=lambda r: (_desc(r[7]), r[0]))
+    return rows
+
+
+def q_fuera_universo(conn):
+    return conn.execute(_OUT_OF_UNIVERSE_SQL).fetchall()
+
+
+# ============================================================
+# Escritura (R2: cursor de fila explicito en todas las hojas)
+# ============================================================
+
+@dataclass
+class SheetFacts:
+    """Lo que la puerta (R18) necesita saber de una hoja: su especificacion, la fila de cabecera y los rangos de
+    filas de datos (todas) y de filas con posicion de ranking."""
+    cols: list
+    header_row: int
+    data_rows: list = field(default_factory=list)
+    ranked_rows: list = field(default_factory=list)
+    srri_rows: Optional[tuple] = None
+    panel_duplicates: int = 0
+
+    def __post_init__(self):
+        # Las claves repetidas del panel de la consulta que acaba de construir la hoja (R18 UNIQUE_KEYS).
+        self.panel_duplicates, _select_rows.last_duplicates = _select_rows.last_duplicates, 0
+
+
+def _check_width(ws, headers, rows):
+    """Falla con un mensaje claro si una consulta devuelve otro numero de columnas que la cabecera."""
+    if rows and len(rows[0]) != len(headers):
+        raise ValueError(
+            f"{ws.title}: query returns {len(rows[0])} columns but the sheet defines "
+            f"{len(headers)} headers -- keep the SQL select list and build_* in sync")
+
+
+def _apply_header(ws, headers, row):
+    for col, h in enumerate(headers, 1):
+        cell = ws.cell(row=row, column=col, value=h)
+        cell.font = HEADER_FONT
+        cell.fill = HEADER_FILL
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[row].height = 28
+
+
+def _title(ws, row, text, ncols, *, section=False) -> int:
+    if ncols > 1:
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=ncols)
+    cell = ws.cell(row, 1, text)
+    cell.font = SECTION_FONT if section else TITLE_FONT
+    cell.fill = SECTION_FILL if section else TITLE_FILL
+    cell.alignment = Alignment(horizontal="left" if section else "center")
+    return row + 1
+
+
+def _autofit(ws, min_width=8, max_width=40):
+    widths: dict = {}
+    for row in ws.iter_rows():
+        for cell in row:
+            if cell.value is not None and hasattr(cell, "column_letter"):
+                widths[cell.column_letter] = max(widths.get(cell.column_letter, 0), len(str(cell.value)))
+    for letter, n in widths.items():
+        ws.column_dimensions[letter].width = min(max_width, max(min_width, n + 2))
+
+
+def _srri_paint(cell, v):
+    if v is None:
+        return
+    bg, fg = SRRI_COLORS.get(int(round(float(v))), ("FFFFFF", "000000"))
+    cell.fill = _fill(bg)
+    cell.font = _font(color=fg)
+
+
+def _write_data_row(ws, row, cols, values):
+    for c_idx, (col, val) in enumerate(zip(cols, values), 1):
+        cell = ws.cell(row, c_idx, val)
+        cell.font = _font()
+        if col.fmt and val is not None:
+            cell.number_format = col.fmt
+        if col is C_SRRI:
+            _srri_paint(cell, val)
+
+
+def rank_eligibility(meses, last_nav, today: date):
+    """(True, '') si el fondo puede ocupar posicion en un ranking (R4); si no, (False, motivo)."""
+    if meses is None or meses < RANK_MIN_MONTHS:
+        return False, f"historia < {RANK_MIN_MONTHS} meses"
+    if last_nav is None:
+        return False, "sin fecha de NAV"
+    if (today - last_nav).days > RANK_MAX_NAV_AGE_DAYS:
+        return False, f"NAV de hace mas de {RANK_MAX_NAV_AGE_DAYS} dias"
+    return True, ""
+
+
+def _write_table(ws, row, cols, rows, facts: SheetFacts) -> int:
+    labels = [c.label for c in cols]
+    _apply_header(ws, labels, row)
+    facts.header_row = row
+    row += 1
+    for values in rows:
+        _write_data_row(ws, row, cols, values)
+        facts.data_rows.append(row)
+        row += 1
+    return row
+
+
+def _write_ranking(ws, row, cols, rows, today, facts: SheetFacts,
+                   paint: Optional[Callable] = None) -> int:
+    """Escribe el bloque con posicion (fondos elegibles, en el orden de `rows`) y debajo, sin posicion, los fondos
+    sin historia o con NAV antiguo, con su motivo (R4)."""
+    labels = [c.label for c in cols]
+    i_meses = next(i for i, c in enumerate(cols) if c.src == "meses")
+    i_nav = next(i for i, c in enumerate(cols) if c.src == "last_nav")
+    ranked, unranked = [], []
+    for values in rows:
+        ok, why = rank_eligibility(values[i_meses], values[i_nav], today)
+        (ranked if ok else unranked).append((values, why))
+    _apply_header(ws, ["Pos."] + labels, row)
+    facts.header_row = row
+    row += 1
+    for pos, (values, _) in enumerate(ranked, 1):
+        ws.cell(row, 1, pos).font = _font(bold=True)
+        _write_data_row_offset(ws, row, cols, values)
+        if paint:
+            paint(ws, row, values)
+        facts.data_rows.append(row)
+        facts.ranked_rows.append(row)
+        row += 1
+    row += 1
+    row = _title(ws, row, f"SIN POSICION: historia < {RANK_MIN_MONTHS} meses o NAV de hace mas de "
+                          f"{RANK_MAX_NAV_AGE_DAYS} dias ({len(unranked)} fondos)", len(cols) + 2, section=True)
+    _apply_header(ws, ["Motivo"] + labels, row)
+    row += 1
+    for values, why in unranked:
+        ws.cell(row, 1, why).font = _font()
+        _write_data_row_offset(ws, row, cols, values)
+        facts.data_rows.append(row)
+        row += 1
+    return row
+
+
+def _write_data_row_offset(ws, row, cols, values):
+    """Como _write_data_row, desplazado una columna (la primera es Pos. o Motivo)."""
+    for c_idx, (col, val) in enumerate(zip(cols, values), 2):
+        cell = ws.cell(row, c_idx, val)
+        cell.font = _font()
+        if col.fmt and val is not None:
+            cell.number_format = col.fmt
+        if col is C_SRRI:
+            _srri_paint(cell, val)
+
+
+def _finish(ws, header_row, ncols, last_row):
+    if last_row > header_row:
+        ws.auto_filter.ref = f"A{header_row}:{get_column_letter(ncols)}{last_row}"
+    ws.freeze_panes = f"A{header_row + 1}"
+    ws.sheet_view.showGridLines = False
+    _autofit(ws)
+
+
+def _write_dist(ws, row, col, title, dist) -> int:
+    cell = ws.cell(row, col, title)
+    cell.font = SECTION_FONT
+    cell.fill = SECTION_FILL
+    row += 1
+    for c, h in ((col, "Tramo"), (col + 1, "Fondos")):
+        hc = ws.cell(row, c, h)
+        hc.font = HEADER_FONT
+        hc.fill = HEADER_FILL
+    row += 1
+    for tramo, n in dist:
+        ws.cell(row, col, tramo).font = _font()
+        ws.cell(row, col + 1, n).font = _font()
+        row += 1
+    return row
 
 
 # ============================================================
 # Constructores de hojas
 # ============================================================
 
-def build_portada(ws, conn, ts_str):
-    """Portada del informe con resumen de cobertura y provenencia del batch."""
-    _no_gridlines(ws)
-    ws.column_dimensions['A'].width = 34
-    ws.column_dimensions['B'].width = 50
-
-    fondos = conn.execute(
-        "SELECT COUNT(DISTINCT isin) FROM fund_metrics").fetchone()[0]
-    metricas = conn.execute(
-        "SELECT COUNT(*) FROM fund_metrics").fetchone()[0]
-    fondos_total = conn.execute(
-        "SELECT COUNT(*) FROM fund_master").fetchone()[0]
-    cobertura = f"{fondos/fondos_total*100:.1f}%" if fondos_total else "N/A"
-
+def build_portada(ws, conn, ts_str, today: Optional[date] = None):
+    """Portada: rol del informe, cobertura del universo, provenencia y bases. La puerta (R18) inserta su veredicto
+    encima al final de export()."""
+    ws.sheet_view.showGridLines = False
+    ws.column_dimensions["A"].width = 34
+    ws.column_dimensions["B"].width = 70
+    est = q_estado(conn)
+    universo = est["universo"]
+    con_metricas = est["resumen"][0][0] if est["resumen"] else 0
+    metricas = est["resumen"][0][1] if est["resumen"] else 0
+    fuera = conn.execute("SELECT COUNT(*) FROM fund_master WHERE in_current_universe = 0").fetchone()[0]
+    cobertura = f"{con_metricas / universo * 100:.1f}%" if universo else "N/A"
     prov = q_provenance(conn)
-    alg_ver  = prov.get("algorithm_version", "N/A — columnas v26 ausentes")
-    batch_id = prov.get("batch_id", "N/A")
-    calc_dt  = prov.get("ultima_calc", "N/A")
-
     datos = [
         ("INFORME DE METRICAS P2", "", True),
+        ("Uso", "Diagnostico analitico y auditoria cuantitativa. La seleccion de cartera es exclusiva de P3; "
+                "este informe no aplica umbrales de seleccion.", False),
+        ("Fecha de generacion", ts_str, False),
+        ("Schema version", SCHEMA_VERSION, False),
         ("", "", False),
-        ("Fecha de generacion",    ts_str,   False),
-        ("Schema version",         SCHEMA_VERSION, False),
+        ("COBERTURA (universo actual)", "", True),
+        ("Fondos en universo", universo, False),
+        ("Fondos con metricas", con_metricas, False),
+        ("Cobertura", cobertura, False),
+        ("Fondos fuera del universo", f"{fuera} (hoja 13_Fuera_Universo; no aparecen en ninguna otra hoja)", False),
+        ("Metricas del universo", f"{metricas:,}", False),
         ("", "", False),
-        ("COBERTURA", "", True),
-        ("Fondos en universo",     fondos_total,    False),
-        ("Fondos con metricas",    fondos,          False),
-        ("Cobertura",              cobertura,       False),
-        ("Total metricas",         f"{metricas:,}", False),
-        ("Metricas por fondo",     f"~{metricas//fondos if fondos else 0}", False),
+        ("BASES Y RANKINGS", "", True),
+        ("Base", "Todas las cifras son NOMINALES (nom.) salvo la hoja 3b_Preservacion: rentabilidad real (IPC, "
+                 "deflactada solo por IPC) y margen frente al objetivo IPC+M3+2 %.", False),
+        ("Ranking", f"Posicion solo con >= {RANK_MIN_MONTHS} meses de historia y ultimo NAV a <= "
+                    f"{RANK_MAX_NAV_AGE_DAYS} dias; el resto se lista aparte con el motivo.", False),
         ("", "", False),
-        ("PROVENENCIA DEL BATCH (v26)", "", True),
-        ("algorithm_version",      alg_ver,  False),
-        ("batch_id",               batch_id, False),
-        ("Ultimo calculo",         calc_dt,  False),
+        ("PROVENENCIA DEL BATCH", "", True),
+        ("algorithm_version", prov.get("algorithm_version", "N/A"), False),
+        ("batch_id", prov.get("batch_id", "N/A"), False),
+        ("Ultimo calculo", prov.get("ultima_calc", "N/A"), False),
         ("", "", False),
         ("HOJAS DEL INFORME", "", True),
-        ("1_Estado",        "Estado general del pipeline y provenencia del batch", False),
-        ("2_SRRI",          "Distribucion SRRI calculado vs KIID", False),
-        ("3_Rentabilidad",  "Top fondos por rentabilidad real anualizada", False),
-        ("4_Riesgo",        "Distribucion drawdown y ratio Ret/DD (+ Sortino)", False),
-        ("5_Consistencia",  "Fondos mas consistentes (+ Sortino)", False),
-        ("6_Crisis",        "Comportamiento en periodos de crisis", False),
-        ("7_Candidatos",    "Pre-filtro de candidatos para P3", False),
-        ("8_Macro_Betas",   "Sensibilidades macro individuales (betas OLS)", False),
-        ("9_Persistencia",  "Persistencia del alpha vs categoria", False),
-        ("10_Divisa",       "Factor divisa y contribucion al retorno", False),
-        ("11_Regimen_Ret",  "Retorno por regimen macro (7 regimenes)", False),
-        ("12_Tendencia",    "Tendencia Sharpe + percentil vs categoria (rolling 3Y/5Y)", False),
+        ("1_Estado", "Estado general del pipeline (universo)", False),
+        ("2_SRRI", "Distribucion SRRI calculado y comparacion con el KIID", False),
+        ("3_Rentabilidad", "Rentabilidad anualizada nominal", False),
+        ("3b_Preservacion", "Preservacion de capital: real (IPC) y margen vs IPC+M3+2 %", False),
+        ("4_Riesgo", "Drawdown y ratio rentabilidad / drawdown (nominal)", False),
+        ("5_Consistencia", "Meses positivos, perdidas severas, peor mes", False),
+        ("6_Crisis", "Rentabilidad anualizada en ventanas de crisis (revision en el slice 2)", False),
+        ("8_Macro_Betas", "Sensibilidades macro (betas OLS)", False),
+        ("9_Persistencia", "Persistencia del alpha frente a la categoria", False),
+        ("10_Divisa", "Factor divisa", False),
+        ("11_Regimen_Ret", "Rentabilidad por regimen macro", False),
+        ("12_Tendencia", "Tendencia del Sharpe y percentil frente a la categoria (rolling 3Y / 5Y)", False),
+        ("13_Fuera_Universo", "Fondos fuera del universo actual, con el estado de su fuente de NAV", False),
     ]
-
-    for r, (col_a, col_b, is_title) in enumerate(datos, 1):
-        ca = ws.cell(row=r, column=1, value=col_a)
-        cb = ws.cell(row=r, column=2, value=col_b)
+    for r, (a, b, is_title) in enumerate(datos, 1):
+        ca = ws.cell(row=r, column=1, value=a)
+        cb = ws.cell(row=r, column=2, value=b if not isinstance(b, (datetime, date)) else str(b))
         if is_title:
             for c in (ca, cb):
-                c.font  = TITLE_FONT
-                c.fill  = TITLE_FILL
-            ws.row_dimensions[r].height = 22
+                c.font = TITLE_FONT
+                c.fill = TITLE_FILL
         else:
             ca.font = _font(bold=True)
             cb.font = _font()
+            cb.alignment = Alignment(wrap_text=True, vertical="top")
 
 
-def build_estado(ws, conn):
-    _no_gridlines(ws)
-
-    # Resumen
-    ws.merge_cells("A1:D1")
-    ws["A1"] = "ESTADO GENERAL DEL PIPELINE"
-    ws["A1"].font  = TITLE_FONT
-    ws["A1"].fill  = TITLE_FILL
-    ws["A1"].alignment = Alignment(horizontal="center")
-
-    _apply_header(ws, ["Fondos con metricas", "Total metricas",
-                       "Primera calculo", "Ultimo calculo"], row=2)
+def build_estado(ws, conn, today: Optional[date] = None):
     data = q_estado(conn)
+    row = _title(ws, 1, "ESTADO GENERAL DEL PIPELINE (universo actual)", 4)
+    _apply_header(ws, ["Fondos con metricas", "Total metricas", "Primera calculo", "Ultimo calculo"], row)
+    row += 1
     for r in data["resumen"]:
-        ws.append(list(r))
-        for c in range(1, 5):
-            ws.cell(ws.max_row, c).font = _font()
-
-    ws.append([])
-    row_sep = ws.max_row + 1
-    ws.merge_cells(f"A{row_sep}:B{row_sep}")
-    ws.cell(row_sep, 1).value = f"Fondos sin metricas: {data['sin_metricas']}"
-    ws.cell(row_sep, 1).font  = _font(bold=True)
-
-    ws.append([])
-    _apply_header(ws, ["Horizonte", "Fondos", "Metricas"], row=ws.max_row + 1)
+        for c, v in enumerate(r, 1):
+            ws.cell(row, c, v).font = _font()
+        row += 1
+    row += 1
+    ws.cell(row, 1, f"Fondos del universo sin metricas: {data['sin_metricas']}").font = _font(bold=True)
+    row += 2
+    _apply_header(ws, ["Horizonte", "Fondos", "Metricas"], row)
+    row += 1
     for r in data["por_horizonte"]:
-        ws.append(list(r))
-        for c in range(1, 4):
-            ws.cell(ws.max_row, c).font = _font()
-
-    # ── Provenencia del batch (v26) ──────────────────────────────────────────
-    ws.append([])
-    prov_title_row = ws.max_row + 1
-    ws.merge_cells(f"A{prov_title_row}:D{prov_title_row}")
-    ws.cell(prov_title_row, 1).value = "PROVENENCIA DEL BATCH (v26)"
-    ws.cell(prov_title_row, 1).font  = SECTION_FONT
-    ws.cell(prov_title_row, 1).fill  = SECTION_FILL
-    ws.cell(prov_title_row, 1).alignment = Alignment(horizontal="left")
-
+        for c, v in enumerate(r, 1):
+            ws.cell(row, c, v).font = _font()
+        row += 1
+    row += 1
+    row = _title(ws, row, "PROVENENCIA DEL BATCH", 4, section=True)
     prov = q_provenance(conn)
-    prov_rows = [
-        ("algorithm_version (CALC_VERSION)", prov.get("algorithm_version", "N/A — columnas v26 ausentes")),
-        ("batch_id",                          prov.get("batch_id",          "N/A")),
-        ("metric_version",                    prov.get("metric_version",    "N/A")),
-        ("Ultimo calculo batch",              prov.get("ultima_calc",       "N/A")),
-        ("Fondos en este batch",              prov.get("fondos_batch",      "N/A")),
-        ("Schema version (SCHEMA_VERSION)",   SCHEMA_VERSION),
-    ]
-    for label, value in prov_rows:
-        r = ws.max_row + 1
-        ws.cell(r, 1, label).font  = _font(bold=True)
-        ws.cell(r, 2, str(value) if value is not None else "N/A").font = _font()
-
+    for label, value in [("algorithm_version (CALC_VERSION)", prov.get("algorithm_version", "N/A")),
+                         ("batch_id", prov.get("batch_id", "N/A")),
+                         ("metric_version", prov.get("metric_version", "N/A")),
+                         ("Ultimo calculo batch", prov.get("ultima_calc", "N/A")),
+                         ("Fondos en este batch", prov.get("fondos_batch", "N/A")),
+                         ("Schema version (SCHEMA_VERSION)", SCHEMA_VERSION)]:
+        ws.cell(row, 1, label).font = _font(bold=True)
+        ws.cell(row, 2, str(value) if value is not None else "N/A").font = _font()
+        row += 1
     _autofit(ws)
-    _freeze(ws, "A3")
+    ws.freeze_panes = "A3"
+    ws.sheet_view.showGridLines = False
 
 
-def build_srri(ws, conn):
-    _no_gridlines(ws)
-
-    ws.merge_cells("A1:C1")
-    ws["A1"] = "DISTRIBUCION SRRI CALCULADO"
-    ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = TITLE_FILL
-    ws["A1"].alignment = Alignment(horizontal="center")
-
-    _apply_header(ws, ["SRRI calculado", "Fondos"], row=2)
-    dist = q_srri_distribucion(conn)
-    for srri_val, fondos in dist:
-        row_idx = ws.max_row + 1
-        ws.cell(row_idx, 1, "no calculable" if srri_val is None else srri_val).font = _font(bold=True)
-        ws.cell(row_idx, 2, fondos).font   = _font()
-        bg, fg = SRRI_COLORS.get(srri_val or 0, ("FFFFFF", "000000"))
-        ws.cell(row_idx, 1).fill = _fill(bg)
-        ws.cell(row_idx, 1).font = _font(bold=True, color=fg)
-
-    ws.append([])
-    ws.append([])
-    ws.merge_cells(f"A{ws.max_row}:G{ws.max_row}")
-    ws.cell(ws.max_row, 1).value = "COMPARACION SRRI CALCULADO vs KIID"
-    ws.cell(ws.max_row, 1).font  = TITLE_FONT
-    ws.cell(ws.max_row, 1).fill  = TITLE_FILL
-    ws.cell(ws.max_row, 1).alignment = Alignment(horizontal="center")
-
-    headers = ["ISIN", "Nombre fondo", "Naturaleza", "Gestora",
-               "SRRI KIID", "SRRI calculado", "Diferencia"]
-    _apply_header(ws, headers, row=ws.max_row + 1)
-    header_row = ws.max_row
-
+def build_srri(ws, conn, today: Optional[date] = None):
+    row = _title(ws, 1, "DISTRIBUCION SRRI CALCULADO (universo actual; nominal)", 3)
+    _apply_header(ws, ["SRRI calculado", "Fondos"], row)
+    row += 1
+    first = row
+    for srri_val, fondos in q_srri_distribucion(conn):
+        c1 = ws.cell(row, 1, "no calculable" if srri_val is None else srri_val)
+        ws.cell(row, 2, fondos).font = _font()
+        if srri_val is None:
+            c1.font = _font(bold=True)
+        else:
+            _srri_paint(c1, srri_val)
+            c1.font = _font(bold=True, color=SRRI_COLORS.get(srri_val, ("", "000000"))[1])
+        row += 1
+    facts = SheetFacts(SRRI_CMP_COLS, 0, srri_rows=(first, row - 1))
+    row += 1                                                            # R2: una fila en blanco, por cursor
+    row = _title(ws, row, "COMPARACION SRRI CALCULADO vs KIID", len(SRRI_CMP_COLS))
     rows = q_srri_vs_kiid(conn)
-    _check_width(ws, headers, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
-            cell.font = _font()
-        # Color segun diferencia
-        diff = r[6]
-        if diff is not None:
-            if diff == 0:
-                ws.cell(row_idx, 7).fill = GREEN_FILL
-                ws.cell(row_idx, 7).font = GREEN_FONT
-            elif diff == 1:
-                ws.cell(row_idx, 7).fill = AMBER_FILL
-                ws.cell(row_idx, 7).font = AMBER_FONT
-            else:
-                ws.cell(row_idx, 7).fill = RED_FILL
-                ws.cell(row_idx, 7).font = RED_FONT
-
-    ws.auto_filter.ref = f"A{header_row}:{get_column_letter(7)}{ws.max_row}"
-    _freeze(ws, f"A{header_row+1}")
-    _autofit(ws)
+    _check_width(ws, [c.label for c in SRRI_CMP_COLS], rows)
+    last = _write_table(ws, row, SRRI_CMP_COLS, rows, facts) - 1
+    for r_idx in facts.data_rows:
+        diff = ws.cell(r_idx, 7).value
+        cell = ws.cell(r_idx, 7)
+        if diff is None:
+            continue
+        cell.fill, cell.font = ((GREEN_FILL, GREEN_FONT) if diff == 0 else
+                                (AMBER_FILL, AMBER_FONT) if diff <= 1 else (RED_FILL, RED_FONT))
+    _finish(ws, facts.header_row, len(SRRI_CMP_COLS), last)
+    return facts
 
 
-def build_rentabilidad(ws, conn):
-    _no_gridlines(ws)
+def _paint_return(col_idx):
+    def paint(ws, row, values):
+        cell = ws.cell(row, col_idx + 2)                                # +1 Pos., +1 base 1
+        v = values[col_idx]
+        if v is None:
+            return
+        if v >= 11:
+            cell.fill, cell.font = GREEN_FILL, GREEN_FONT
+        elif v < 0:
+            cell.fill, cell.font = RED_FILL, RED_FONT
+    return paint
 
-    # Distribuciones
-    ws.merge_cells("A1:B1")
-    ws["A1"] = "Rentabilidad nominal since_inception"
-    ws["A1"].font = SECTION_FONT
-    ws["A1"].fill = SECTION_FILL
-    _apply_header(ws, ["Tramo", "Fondos"], row=2)
-    for r in q_rentabilidad_dist(conn, 0):
-        ws.append(list(r))
-        for c in range(1, 3):
-            ws.cell(ws.max_row, c).font = _font()
 
-    ws.cell(1, 4).value = "Rentabilidad REAL since_inception"
-    ws.cell(1, 4).font  = SECTION_FONT
-    ws.cell(1, 4).fill  = SECTION_FILL
-    ws.cell(2, 4).value = "Tramo"
-    ws.cell(2, 4).font  = HEADER_FONT
-    ws.cell(2, 4).fill  = HEADER_FILL
-    ws.cell(2, 5).value = "Fondos"
-    ws.cell(2, 5).font  = HEADER_FONT
-    ws.cell(2, 5).fill  = HEADER_FILL
-    for i, r in enumerate(q_rentabilidad_dist(conn, 1), 3):
-        ws.cell(i, 4, r[0]).font = _font()
-        ws.cell(i, 5, r[1]).font = _font()
-
-    # Top fondos
-    sep_row = 14
-    ws.merge_cells(f"A{sep_row}:{get_column_letter(12)}{sep_row}")
-    ws.cell(sep_row, 1).value = "TOP FONDOS POR RENTABILIDAD REAL ANUALIZADA"
-    ws.cell(sep_row, 1).font  = TITLE_FONT
-    ws.cell(sep_row, 1).fill  = TITLE_FILL
-    ws.cell(sep_row, 1).alignment = Alignment(horizontal="center")
-
-    headers = ["ISIN", "Nombre", "Naturaleza", "Gestora",
-               "Rent. real %", "Volatilidad %", "Sharpe", "Sortino",
-               "Max DD %", "% Meses+", "SRRI", "Meses datos"]
-    _apply_header(ws, headers, row=sep_row + 1)
-    header_row = sep_row + 1
-
-    fmt_map = {5: "0.00", 6: "0.00", 7: "0.00", 8: "0.00",
-               9: "0.00", 10: "0.00"}
-
+def build_rentabilidad(ws, conn, today: Optional[date] = None):
+    today = today or date.today()
+    end = _write_dist(ws, 1, 1, "Rentabilidad anualizada since_inception (nom.)", q_rentabilidad_dist(conn, 0))
+    row = end + 1
+    row = _title(ws, row, "RANKING POR RENTABILIDAD ANUALIZADA (nom.)", len(TOP_COLS) + 1)
     rows = q_top_rentabilidad(conn)
-    _check_width(ws, headers, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
-            cell.font = _font()
-            if c_idx in fmt_map:
-                cell.number_format = fmt_map[c_idx]
-        # Color rentabilidad
-        ret_cell = ws.cell(row_idx, 5)
-        if ret_cell.value is not None:
-            if float(ret_cell.value) >= 11:
-                ret_cell.fill = GREEN_FILL
-                ret_cell.font = GREEN_FONT
-            elif float(ret_cell.value) < 0:
-                ret_cell.fill = RED_FILL
-                ret_cell.font = RED_FONT
-        # Color SRRI
-        srri_val = r[10]
-        if srri_val is not None:
-            bg, fg = SRRI_COLORS.get(int(srri_val), ("FFFFFF", "000000"))
-            ws.cell(row_idx, 11).fill = _fill(bg)
-            ws.cell(row_idx, 11).font = _font(color=fg)
-
-    ws.auto_filter.ref = (f"A{header_row}:{get_column_letter(12)}{ws.max_row}")
-    _freeze(ws, f"A{header_row+1}")
-    _autofit(ws)
+    _check_width(ws, [c.label for c in TOP_COLS], rows)
+    facts = SheetFacts(TOP_COLS, 0)
+    last = _write_ranking(ws, row, TOP_COLS, rows, today, facts, _paint_return(4)) - 1
+    _finish(ws, facts.header_row, len(TOP_COLS) + 1, last)
+    return facts
 
 
-def build_riesgo(ws, conn):
-    _no_gridlines(ws)
+def build_preservacion(ws, conn, today: Optional[date] = None):
+    """Bloque de preservacion de capital (ruling 2): rentabilidad real (IPC) almacenada y margen de la rentabilidad
+    nominal frente al objetivo IPC+M3+2 % medio de la ventana del fondo (anual contra anual)."""
+    today = today or date.today()
+    row = _title(ws, 1, "PRESERVACION DE CAPITAL: rentabilidad real (IPC) y margen vs IPC+M3+2 %", len(PRES_COLS) + 1)
+    ws.cell(row, 1, "Real (IPC) = rentabilidad deflactada solo por IPC (no por IPC+M3). Margen = rentabilidad anual "
+                    "nominal menos la media del objetivo anual IPC+M3+2 % en los meses de la ventana del fondo; n/d si "
+                    f"el objetivo no se conoce en al menos el {OBJECTIVE_MIN_COVERAGE:.0%} de esos meses.").font = _font()
+    row += 2
+    end = _write_dist(ws, row, 1, "Rentabilidad anualizada since_inception (real IPC)", q_rentabilidad_dist(conn, 1))
+    row = end + 1
+    rows = q_preservacion(conn)
+    _check_width(ws, [c.label for c in PRES_COLS], rows)
+    facts = SheetFacts(PRES_COLS, 0)
+    last = _write_ranking(ws, row, PRES_COLS, rows, today, facts) - 1
+    _finish(ws, facts.header_row, len(PRES_COLS) + 1, last)
+    return facts
 
-    ws.merge_cells("A1:B1")
-    ws["A1"] = "Distribucion Max Drawdown nominal"
-    ws["A1"].font = SECTION_FONT
-    ws["A1"].fill = SECTION_FILL
-    _apply_header(ws, ["Tramo", "Fondos"], row=2)
-    for r in q_drawdown_dist(conn):
-        ws.append(list(r))
-        for c in range(1, 3):
-            ws.cell(ws.max_row, c).font = _font()
 
-    sep_row = 12
-    ws.merge_cells(f"A{sep_row}:{get_column_letter(10)}{sep_row}")
-    ws.cell(sep_row, 1).value = "RANKING POR RATIO RETORNO / MAX DRAWDOWN"
-    ws.cell(sep_row, 1).font  = TITLE_FONT
-    ws.cell(sep_row, 1).fill  = TITLE_FILL
-    ws.cell(sep_row, 1).alignment = Alignment(horizontal="center")
-
-    headers = ["ISIN", "Nombre", "Naturaleza",
-               "Rent. real %", "Max DD %", "Ratio Ret/DD",
-               "Sharpe", "Sortino", "SRRI", "Meses"]
-    _apply_header(ws, headers, row=sep_row + 1)
-    header_row = sep_row + 1
-
+def build_riesgo(ws, conn, today: Optional[date] = None):
+    today = today or date.today()
+    end = _write_dist(ws, 1, 1, "Distribucion Max Drawdown (nom.)", q_drawdown_dist(conn))
+    row = _title(ws, end + 1, "RANKING POR RATIO RENTABILIDAD / MAX DRAWDOWN (nom.)", len(RISK_COLS) + 1)
     rows = q_ret_dd_ratio(conn)
-    _check_width(ws, headers, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
-            cell.font = _font()
-        srri_val = r[8]   # shifted right by Sortino insertion
-        if srri_val is not None:
-            bg, fg = SRRI_COLORS.get(int(srri_val), ("FFFFFF", "000000"))
-            ws.cell(row_idx, 9).fill = _fill(bg)
-            ws.cell(row_idx, 9).font = _font(color=fg)
-
-    ws.auto_filter.ref = f"A{header_row}:{get_column_letter(10)}{ws.max_row}"
-    _freeze(ws, f"A{header_row+1}")
-    _autofit(ws)
+    _check_width(ws, [c.label for c in RISK_COLS], rows)
+    facts = SheetFacts(RISK_COLS, 0)
+    last = _write_ranking(ws, row, RISK_COLS, rows, today, facts) - 1
+    _finish(ws, facts.header_row, len(RISK_COLS) + 1, last)
+    return facts
 
 
-def build_consistencia(ws, conn):
-    _no_gridlines(ws)
-
-    ws.merge_cells(f"A1:{get_column_letter(11)}1")
-    ws["A1"] = "CONSISTENCIA — FONDOS MAS ESTABLES"
-    ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = TITLE_FILL
-    ws["A1"].alignment = Alignment(horizontal="center")
-
-    headers = ["ISIN", "Nombre", "Naturaleza",
-               "% Meses+", "% Perdida severa", "Peor mes %",
-               "Rent. real %", "Sharpe", "Sortino", "SRRI", "Meses"]
-    _apply_header(ws, headers, row=2)
-
+def build_consistencia(ws, conn, today: Optional[date] = None):
+    today = today or date.today()
+    row = _title(ws, 1, "CONSISTENCIA: FONDOS MAS ESTABLES (nom.)", len(CONS_COLS) + 1)
     rows = q_consistencia(conn)
-    _check_width(ws, headers, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
-            cell.font = _font()
-        srri_val = r[9]   # shifted right by Sortino insertion
-        if srri_val is not None:
-            bg, fg = SRRI_COLORS.get(int(srri_val), ("FFFFFF", "000000"))
-            ws.cell(row_idx, 10).fill = _fill(bg)
-            ws.cell(row_idx, 10).font = _font(color=fg)
-
-    ws.auto_filter.ref = f"A2:{get_column_letter(11)}{ws.max_row}"
-    _freeze(ws, "A3")
-    _autofit(ws)
+    _check_width(ws, [c.label for c in CONS_COLS], rows)
+    facts = SheetFacts(CONS_COLS, 0)
+    last = _write_ranking(ws, row, CONS_COLS, rows, today, facts) - 1
+    _finish(ws, facts.header_row, len(CONS_COLS) + 1, last)
+    return facts
 
 
-def build_crisis(ws, conn):
-    _no_gridlines(ws)
+def _paint_crisis(ws, row, values):
+    for i in (3, 4, 5, 6):
+        v = values[i]
+        if v is None:
+            continue
+        cell = ws.cell(row, i + 2)
+        if v >= 0:
+            cell.fill, cell.font = GREEN_FILL, GREEN_FONT
+        elif v < -10:
+            cell.fill, cell.font = RED_FILL, RED_FONT
 
-    ws.merge_cells(f"A1:{get_column_letter(9)}1")
-    ws["A1"] = "COMPORTAMIENTO EN PERIODOS DE CRISIS"
-    ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = TITLE_FILL
-    ws["A1"].alignment = Alignment(horizontal="center")
 
-    headers = ["ISIN", "Nombre", "Naturaleza",
-               "Crisis 2020 %", "Crisis 2022 %",
-               "Crisis 2008 %", "Crisis 2011 %",
-               "Rent. real anual %", "SRRI"]
-    _apply_header(ws, headers, row=2)
-
+def build_crisis(ws, conn, today: Optional[date] = None):
+    today = today or date.today()
+    row = _title(ws, 1, "COMPORTAMIENTO EN PERIODOS DE CRISIS (nom., rentabilidad anualizada de la ventana)",
+                 len(CRISIS_COLS) + 1)
     rows = q_crisis(conn)
-    _check_width(ws, headers, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
-            cell.font = _font()
-            if c_idx in (4, 5, 6, 7) and val is not None:
-                if float(val) >= 0:
-                    cell.fill = GREEN_FILL
-                    cell.font = GREEN_FONT
-                elif float(val) < -10:
-                    cell.fill = RED_FILL
-                    cell.font = RED_FONT
-        srri_val = r[8]
-        if srri_val is not None:
-            bg, fg = SRRI_COLORS.get(int(srri_val), ("FFFFFF", "000000"))
-            ws.cell(row_idx, 9).fill = _fill(bg)
-            ws.cell(row_idx, 9).font = _font(color=fg)
-
-    ws.auto_filter.ref = f"A2:{get_column_letter(9)}{ws.max_row}"
-    _freeze(ws, "A3")
-    _autofit(ws)
+    _check_width(ws, [c.label for c in CRISIS_COLS], rows)
+    facts = SheetFacts(CRISIS_COLS, 0)
+    last = _write_ranking(ws, row, CRISIS_COLS, rows, today, facts, _paint_crisis) - 1
+    _finish(ws, facts.header_row, len(CRISIS_COLS) + 1, last)
+    return facts
 
 
-def q_macro_betas(conn):
-    return conn.execute(f"""
-        SELECT ret.isin, fm.Fund_Name, fm.Fund_Nature,
-               {_round_sql("r2.value", 3)}           AS macro_r2,
-               {_round_sql("alp.value*100", 2)}      AS macro_alpha_pct,
-               {_round_sql("reu.value", 4)}          AS beta_rate_eu,
-               {_round_sql("rus.value", 4)}          AS beta_rate_us,
-               {_round_sql("rjp.value", 4)}          AS beta_rate_jp,
-               {_round_sql("rcn.value", 4)}          AS beta_rate_cn,
-               {_round_sql("m3.value", 4)}           AS beta_m3,
-               {_round_sql("ies.value", 4)}          AS beta_ipc_es,
-               {_round_sql("ieu.value", 4)}          AS beta_ipc_eu,
-               {_round_sql("ius.value", 4)}          AS beta_ipc_us,
-               {_round_sql("ijp.value", 4)}          AS beta_ipc_jp,
-               {_round_sql("icn.value", 4)}          AS beta_ipc_cn,
-               {_round_sql("oil.value", 4)}          AS beta_oil,
-               {_round_sql("cop.value", 4)}          AS beta_copper,
-               {_round_sql("clieu.value", 4)}        AS beta_cli_eu,
-               {_round_sql("clus.value", 4)}         AS beta_cli_us,
-               {_round_sql("dxy.value", 4)}          AS beta_dxy,
-               {_round_sql("gld.value", 4)}          AS beta_gold,
-               {_round_sql("sph.value", 4)}          AS beta_spread_hy,
-               {_round_sql("spig.value", 4)}         AS beta_spread_ig,
-               {_round_sql("vix.value", 4)}          AS beta_vix,
-               {_round_sql("tsp.value", 4)}          AS beta_term_spread,
-               {_round_sql("ejy.value", 4)}          AS beta_eur_jpy,
-               {_round_sql("egb.value", 4)}          AS beta_eur_gbp,
-               {_round_sql("ecn.value", 4)}          AS beta_eur_cny,
-               {_int_cast_sql("srri.value")}  AS srri,
-               {_int_cast_sql("nobs.value")}  AS n_obs,
-               {_round_sql("esp.value", 4)}          AS energy_sensitivity_pct,
-               {_round_sql("hys.value", 4)}          AS hy_spread_sensitivity_pct
-        FROM fund_metrics ret
-        JOIN fund_master fm    ON fm.ISIN=ret.isin
-        LEFT JOIN fund_metrics r2   ON r2.isin=ret.isin   AND r2.metric='macro_r2'
-                                   AND r2.horizon='since_inception' AND r2.real_flag=0
-        LEFT JOIN fund_metrics alp  ON alp.isin=ret.isin  AND alp.metric='macro_alpha'
-                                   AND alp.horizon='since_inception' AND alp.real_flag=0
-        LEFT JOIN fund_metrics reu  ON reu.isin=ret.isin  AND reu.metric='beta_rate_eu'
-                                   AND reu.horizon='since_inception' AND reu.real_flag=0
-        LEFT JOIN fund_metrics rus  ON rus.isin=ret.isin  AND rus.metric='beta_rate_us'
-                                   AND rus.horizon='since_inception' AND rus.real_flag=0
-        LEFT JOIN fund_metrics rjp  ON rjp.isin=ret.isin  AND rjp.metric='beta_rate_jp'
-                                   AND rjp.horizon='since_inception' AND rjp.real_flag=0
-        LEFT JOIN fund_metrics rcn  ON rcn.isin=ret.isin  AND rcn.metric='beta_rate_cn'
-                                   AND rcn.horizon='since_inception' AND rcn.real_flag=0
-        LEFT JOIN fund_metrics m3   ON m3.isin=ret.isin   AND m3.metric='beta_m3_yoy'
-                                   AND m3.horizon='since_inception' AND m3.real_flag=0
-        LEFT JOIN fund_metrics ies  ON ies.isin=ret.isin  AND ies.metric='beta_ipc_es'
-                                   AND ies.horizon='since_inception' AND ies.real_flag=0
-        LEFT JOIN fund_metrics ieu  ON ieu.isin=ret.isin  AND ieu.metric='beta_ipc_eu'
-                                   AND ieu.horizon='since_inception' AND ieu.real_flag=0
-        LEFT JOIN fund_metrics ius  ON ius.isin=ret.isin  AND ius.metric='beta_ipc_us'
-                                   AND ius.horizon='since_inception' AND ius.real_flag=0
-        LEFT JOIN fund_metrics ijp  ON ijp.isin=ret.isin  AND ijp.metric='beta_ipc_jp'
-                                   AND ijp.horizon='since_inception' AND ijp.real_flag=0
-        LEFT JOIN fund_metrics icn  ON icn.isin=ret.isin  AND icn.metric='beta_ipc_cn'
-                                   AND icn.horizon='since_inception' AND icn.real_flag=0
-        LEFT JOIN fund_metrics oil  ON oil.isin=ret.isin  AND oil.metric='beta_oil'
-                                   AND oil.horizon='since_inception' AND oil.real_flag=0
-        LEFT JOIN fund_metrics cop  ON cop.isin=ret.isin  AND cop.metric='beta_copper'
-                                   AND cop.horizon='since_inception' AND cop.real_flag=0
-        LEFT JOIN fund_metrics clieu ON clieu.isin=ret.isin AND clieu.metric='beta_cli_eu'
-                                   AND clieu.horizon='since_inception' AND clieu.real_flag=0
-        LEFT JOIN fund_metrics clus  ON clus.isin=ret.isin  AND clus.metric='beta_cli_us'
-                                   AND clus.horizon='since_inception' AND clus.real_flag=0
-        LEFT JOIN fund_metrics dxy  ON dxy.isin=ret.isin   AND dxy.metric='beta_dxy'
-                                   AND dxy.horizon='since_inception' AND dxy.real_flag=0
-        LEFT JOIN fund_metrics gld  ON gld.isin=ret.isin   AND gld.metric='beta_gold'
-                                   AND gld.horizon='since_inception' AND gld.real_flag=0
-        LEFT JOIN fund_metrics sph  ON sph.isin=ret.isin   AND sph.metric='beta_spread_hy'
-                                   AND sph.horizon='since_inception' AND sph.real_flag=0
-        LEFT JOIN fund_metrics spig ON spig.isin=ret.isin  AND spig.metric='beta_spread_ig'
-                                   AND spig.horizon='since_inception' AND spig.real_flag=0
-        LEFT JOIN fund_metrics vix  ON vix.isin=ret.isin   AND vix.metric='beta_vix'
-                                   AND vix.horizon='since_inception' AND vix.real_flag=0
-        LEFT JOIN fund_metrics tsp  ON tsp.isin=ret.isin   AND tsp.metric='beta_term_spread'
-                                   AND tsp.horizon='since_inception' AND tsp.real_flag=0
-        LEFT JOIN fund_metrics ejy  ON ejy.isin=ret.isin   AND ejy.metric='beta_eur_jpy'
-                                   AND ejy.horizon='since_inception' AND ejy.real_flag=0
-        LEFT JOIN fund_metrics egb  ON egb.isin=ret.isin   AND egb.metric='beta_eur_gbp'
-                                   AND egb.horizon='since_inception' AND egb.real_flag=0
-        LEFT JOIN fund_metrics ecn  ON ecn.isin=ret.isin   AND ecn.metric='beta_eur_cny'
-                                   AND ecn.horizon='since_inception' AND ecn.real_flag=0
-        LEFT JOIN fund_metrics srri ON srri.isin=ret.isin AND srri.metric='srri_nav'
-                                   AND srri.horizon='since_inception' AND srri.real_flag=0
-        LEFT JOIN fund_metrics nobs ON nobs.isin=ret.isin AND nobs.metric='macro_n_obs'
-                                   AND nobs.horizon='since_inception' AND nobs.real_flag=0
-        LEFT JOIN fund_metrics esp  ON esp.isin=ret.isin  AND esp.metric='energy_sensitivity_pct'
-                                   AND esp.horizon='since_inception' AND esp.real_flag=0
-        LEFT JOIN fund_metrics hys  ON hys.isin=ret.isin  AND hys.metric='hy_spread_sensitivity_pct'
-                                   AND hys.horizon='since_inception' AND hys.real_flag=0
-        WHERE ret.metric='return_ann' AND ret.horizon='since_inception'
-          AND ret.real_flag=0 AND r2.value IS NOT NULL
-        ORDER BY r2.value DESC
-    """).fetchall()
+def _build_plain(ws, conn, title, cols, query, paint=None):
+    row = _title(ws, 1, title, len(cols))
+    rows = query(conn)
+    _check_width(ws, [c.label for c in cols], rows)
+    facts = SheetFacts(cols, 0)
+    last = _write_table(ws, row, cols, rows, facts) - 1
+    if paint:
+        for r_idx, values in zip(facts.data_rows, rows):
+            paint(ws, r_idx, values)
+    _finish(ws, facts.header_row, len(cols), last)
+    return facts
 
 
-def build_macro(ws, conn):
-    _no_gridlines(ws)
-
-    N_COLS = 32  # 30 + 2 scenario metrics (P3-03, P3-04); must equal len(q_macro_betas row)
-    ws.merge_cells(f"A1:{get_column_letter(N_COLS)}1")
-    ws["A1"] = "SENSIBILIDADES MACRO POR FONDO (betas OLS) — pipeline v10: 23 factores"
-    ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = TITLE_FILL
-    ws["A1"].alignment = Alignment(horizontal="center")
-
-    headers = [
-        "ISIN", "Nombre", "Naturaleza",
-        "R2 macro", "Alpha anual %",
-        # Tipos
-        "β rate EU", "β rate US", "β rate JP", "β rate CN",
-        # Monetario
-        "β M3",
-        # Inflación
-        "β IPC ES", "β IPC EU", "β IPC US", "β IPC JP", "β IPC CN",
-        # Materias primas
-        "β Oil", "β Cobre",
-        # Ciclo / FX / Oro (same order as q_macro_betas)
-        "β CLI EU", "β CLI US", "β DXY", "β Oro",
-        # Riesgo financiero (v10)
-        "β Spread HY", "β Spread IG", "β VIX", "β Term Spread",
-        # Divisas (v10)
-        "β EUR/JPY", "β EUR/GBP", "β EUR/CNY",
-        # Control
-        "SRRI", "N obs",
-        # Escenarios de stress (P3-03/P3-04)
-        "Sc. Oil +25%", "Sc. HY +300bp",
-    ]
-    _apply_header(ws, headers, row=2)
-
-    rows = q_macro_betas(conn)
-    _check_width(ws, headers, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
-            cell.font = _font()
-        # Color R2 (columna 4)
-        r2_val = r[3]
-        if r2_val is not None:
-            cell = ws.cell(row_idx, 4)
-            if float(r2_val) >= 0.50:
-                cell.fill = RED_FILL
-                cell.font = RED_FONT
-            elif float(r2_val) >= 0.30:
-                cell.fill = AMBER_FILL
-                cell.font = AMBER_FONT
-            elif float(r2_val) >= 0.10:
-                cell.fill = GREEN_FILL
-                cell.font = GREEN_FONT
-        # SRRI (columna 29)
-        srri_val = r[28]
-        if srri_val is not None:
-            bg, fg = SRRI_COLORS.get(int(srri_val), ("FFFFFF", "000000"))
-            ws.cell(row_idx, 29).fill = _fill(bg)
-            ws.cell(row_idx, 29).font = _font(color=fg)
-        # P3-03: Sc. Oil +25% (col 31) — green if fund benefits (>+0.01), red if harmed (<-0.02)
-        esp_val = r[30]
-        if esp_val is not None:
-            try:
-                v = float(esp_val)
-                cell = ws.cell(row_idx, 31)
-                if v > 0.01:
-                    cell.fill = GREEN_FILL; cell.font = GREEN_FONT
-                elif v < -0.02:
-                    cell.fill = RED_FILL;   cell.font = RED_FONT
-            except (TypeError, ValueError):
-                pass
-        # P3-04: Sc. HY +300bp (col 32) — green if insensitive (>-0.01), red if exposed (<-0.05)
-        hys_val = r[31]
-        if hys_val is not None:
-            try:
-                v = float(hys_val)
-                cell = ws.cell(row_idx, 32)
-                if v > -0.01:
-                    cell.fill = GREEN_FILL; cell.font = GREEN_FONT
-                elif v < -0.05:
-                    cell.fill = RED_FILL;   cell.font = RED_FONT
-            except (TypeError, ValueError):
-                pass
-
-    ws.auto_filter.ref = f"A2:{get_column_letter(N_COLS)}{ws.max_row}"
-    _freeze(ws, "A3")
-    _autofit(ws)
-
-def build_candidatos(ws, conn):
-    _no_gridlines(ws)
-
-    ws.merge_cells(f"A1:{get_column_letter(15)}1")
-    ws["A1"] = "CANDIDATOS P3 — Retorno real>=5%, Sharpe>=0, MaxDD>=-40%, Meses+>=55%, Min 36 meses"
-    ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = TITLE_FILL
-    ws["A1"].alignment = Alignment(horizontal="center")
-
-    headers = ["ISIN", "Nombre", "Naturaleza", "Gestora",
-               "Rent. real %", "Volatilidad %", "Sharpe", "Sortino",
-               "Max DD %", "% Meses+", "% Perdida sev.",
-               "Peor mes %", "Beta Oil", "Beta Cobre",
-               "SRRI calc.", "SRRI KIID", "Meses datos"]
-    _apply_header(ws, headers, row=2)
-
-    rows = q_candidatos(conn)
-    _check_width(ws, headers, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
-            cell.font = _font()
-        ret_val = r[4]
-        if ret_val is not None:
-            cell = ws.cell(row_idx, 5)
-            if float(ret_val) >= 11:
-                cell.fill = GREEN_FILL
-                cell.font = GREEN_FONT
-            elif float(ret_val) >= 5:
-                cell.fill = AMBER_FILL
-                cell.font = AMBER_FONT
-        srri_val = r[12]
-        if srri_val is not None:
-            bg, fg = SRRI_COLORS.get(int(srri_val), ("FFFFFF", "000000"))
-            ws.cell(row_idx, 13).fill = _fill(bg)
-            ws.cell(row_idx, 13).font = _font(color=fg)
-
-    # Conteo por naturaleza al final
-    ws.append([])
-    summary_row = ws.max_row + 1
-    ws.cell(summary_row, 1).value = "Candidatos por naturaleza de fondo:"
-    ws.cell(summary_row, 1).font  = _font(bold=True)
-
-    by_nature = {}
-    for r in rows:
-        nat = r[2] or "Sin clasificar"
-        by_nature[nat] = by_nature.get(nat, 0) + 1
-    for nat, cnt in sorted(by_nature.items(), key=lambda x: -x[1]):
-        ws.append([nat, cnt])
-        ws.cell(ws.max_row, 1).font = _font()
-        ws.cell(ws.max_row, 2).font = _font()
-
-    ws.auto_filter.ref = f"A2:{get_column_letter(15)}{ws.max_row}"
-    _freeze(ws, "A3")
-    _autofit(ws)
+def _paint_macro(ws, row, values):
+    r2 = values[3]
+    if r2 is not None:
+        cell = ws.cell(row, 4)
+        if r2 >= 0.50:
+            cell.fill, cell.font = RED_FILL, RED_FONT
+        elif r2 >= 0.30:
+            cell.fill, cell.font = AMBER_FILL, AMBER_FONT
+        elif r2 >= 0.10:
+            cell.fill, cell.font = GREEN_FILL, GREEN_FONT
+    n = len(MACRO_COLS)
+    esp, hys = values[n - 2], values[n - 1]
+    if esp is not None:
+        cell = ws.cell(row, n - 1)
+        if esp > 0.01:
+            cell.fill, cell.font = GREEN_FILL, GREEN_FONT
+        elif esp < -0.02:
+            cell.fill, cell.font = RED_FILL, RED_FONT
+    if hys is not None:
+        cell = ws.cell(row, n)
+        if hys > -0.01:
+            cell.fill, cell.font = GREEN_FILL, GREEN_FONT
+        elif hys < -0.05:
+            cell.fill, cell.font = RED_FILL, RED_FONT
 
 
-# ============================================================
-# Orquestador principal
-# ============================================================
+def build_macro(ws, conn, today: Optional[date] = None):
+    return _build_plain(ws, conn, "SENSIBILIDADES MACRO POR FONDO (betas OLS sobre rentabilidad nominal, 23 factores)",
+                        MACRO_COLS, q_macro_betas, _paint_macro)
 
 
-def q_persistencia(conn):
-    return conn.execute(f"""
-        SELECT per.isin, fm.Fund_Name, fm.Fund_Nature, fm.Management_Company,
-               {_round_sql("per.value", 3)}              AS alpha_persistence,
-               {_int_cast_sql("nobs.value")}       AS n_ventanas,
-               {_round_sql("ret.value*100", 2)}           AS return_real_pct,
-               {_round_sql("sh.value", 2)}                AS sharpe,
-               {_round_sql("dd.value*100", 2)}            AS max_dd_pct,
-               {_int_cast_sql("srri.value")}        AS srri
-        FROM fund_metrics per
-        JOIN fund_master fm    ON fm.ISIN=per.isin
-        LEFT JOIN fund_metrics nobs ON nobs.isin=per.isin AND nobs.metric='alpha_persistence_n'
-                                   AND nobs.horizon='since_inception' AND nobs.real_flag=0
-        LEFT JOIN fund_metrics ret  ON ret.isin=per.isin  AND ret.metric='return_ann'
-                                   AND ret.horizon='since_inception' AND ret.real_flag=1
-        LEFT JOIN fund_metrics sh   ON sh.isin=per.isin   AND sh.metric='sharpe'
-                                   AND sh.horizon='since_inception' AND sh.real_flag=0
-        LEFT JOIN fund_metrics dd   ON dd.isin=per.isin   AND dd.metric='max_dd'
-                                   AND dd.horizon='since_inception' AND dd.real_flag=0
-        LEFT JOIN fund_metrics srri ON srri.isin=per.isin AND srri.metric='srri_nav'
-                                   AND srri.horizon='since_inception' AND srri.real_flag=0
-        WHERE per.metric='alpha_persistence' AND per.horizon='since_inception'
-          AND per.real_flag=0 AND per.value IS NOT NULL
-        ORDER BY per.value DESC
-    """).fetchall()
+def _paint_persistencia(ws, row, values):
+    v = values[4]
+    if v is None:
+        return
+    cell = ws.cell(row, 6)
+    cell.fill, cell.font = ((GREEN_FILL, GREEN_FONT) if v >= 0.60 else
+                            (AMBER_FILL, AMBER_FONT) if v >= 0.40 else (RED_FILL, RED_FONT))
 
 
-def build_persistencia(ws, conn):
-    _no_gridlines(ws)
-    ws.merge_cells(f"A1:{get_column_letter(10)}1")
-    ws["A1"] = "PERSISTENCIA DEL ALPHA -- % ventanas rolling 3Y superando a la categoria"
-    ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = TITLE_FILL
-    ws["A1"].alignment = Alignment(horizontal="center")
-
-    headers = ["ISIN", "Nombre", "Naturaleza", "Gestora",
-               "Persistencia", "N ventanas", "Rent. real %",
-               "Sharpe", "Max DD %", "SRRI"]
-    _apply_header(ws, headers, row=2)
-
+def build_persistencia(ws, conn, today: Optional[date] = None):
+    today = today or date.today()
+    row = _title(ws, 1, "PERSISTENCIA DEL ALPHA: % de ventanas rolling 3Y por encima de la categoria",
+                 len(PERS_COLS) + 1)
     rows = q_persistencia(conn)
-    _check_width(ws, headers, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
+    _check_width(ws, [c.label for c in PERS_COLS], rows)
+    facts = SheetFacts(PERS_COLS, 0)
+    last = _write_ranking(ws, row, PERS_COLS, rows, today, facts, _paint_persistencia) - 1
+    _finish(ws, facts.header_row, len(PERS_COLS) + 1, last)
+    return facts
+
+
+def build_divisa(ws, conn, today: Optional[date] = None):
+    return _build_plain(ws, conn, "FACTOR DIVISA: contribucion del tipo de cambio al retorno total", DIVISA_COLS,
+                        q_divisa)
+
+
+def build_regime_returns(ws, conn, today: Optional[date] = None):
+    return _build_plain(ws, conn, "RENTABILIDAD POR REGIMEN MACRO (nom.; min. 12 meses en el regimen; "
+                                  + ", ".join(f"{_REGIME_ALIAS[s]} = {lbl}" for s, lbl in _REGIMES_ORDER) + ")",
+                        REGIME_COLS, q_regime_returns)
+
+
+def build_tendencia(ws, conn, today: Optional[date] = None):
+    return _build_plain(ws, conn, "TENDENCIA Y POSICION RELATIVA: pendiente del Sharpe y percentil vs categoria "
+                                  "(rolling 3Y / 5Y, nom.)", TEND_COLS, q_tendencia)
+
+
+FUERA_HEADERS = ["ISIN", "Nombre", "Naturaleza", "Último NAV", "Estado fuente NAV", "Filas de metricas"]
+
+
+def build_fuera_universo(ws, conn, today: Optional[date] = None):
+    """Apendice (R1): fondos con in_current_universe = 0. No aparecen en ninguna otra hoja."""
+    row = _title(ws, 1, "FONDOS FUERA DEL UNIVERSO ACTUAL (cuarentena de NAV, retirados del maestro u otros)",
+                 len(FUERA_HEADERS))
+    _apply_header(ws, FUERA_HEADERS, row)
+    header = row
+    row += 1
+    for r in q_fuera_universo(conn):
+        for c, v in enumerate(r, 1):
+            cell = ws.cell(row, c, v)
             cell.font = _font()
-        pers_val = r[4]
-        if pers_val is not None:
-            cell = ws.cell(row_idx, 5)
-            if float(pers_val) >= 0.60:
-                cell.fill = GREEN_FILL; cell.font = GREEN_FONT
-            elif float(pers_val) >= 0.40:
-                cell.fill = AMBER_FILL; cell.font = AMBER_FONT
-            else:
-                cell.fill = RED_FILL;  cell.font = RED_FONT
-        srri_val = r[9]
-        if srri_val is not None:
-            bg, fg = SRRI_COLORS.get(int(srri_val), ("FFFFFF","000000"))
-            ws.cell(row_idx, 10).fill = _fill(bg)
-            ws.cell(row_idx, 10).font = _font(color=fg)
-
-    ws.auto_filter.ref = f"A2:{get_column_letter(10)}{ws.max_row}"
-    _freeze(ws, "A3")
-    _autofit(ws)
+            if c == 4 and v is not None:
+                cell.number_format = "yyyy-mm-dd"
+        row += 1
+    _finish(ws, header, len(FUERA_HEADERS), row - 1)
 
 
-def q_divisa(conn):
-    return conn.execute(f"""
-        SELECT fx.isin, fm.Fund_Name, fm.Fund_Nature,
-               fm.Fund_Currency, fm.Hedging_Policy,
-               {_round_sql("fx.value*100", 2)}        AS fx_contribution_pct,
-               {_round_sql("fxa.value*100", 2)}        AS fx_contribution_ann_pct,
-               {_round_sql("fxv.value*100", 2)}        AS fx_volatility_pct,
-               {_round_sql("ret.value*100", 2)}        AS return_total_pct,
-               {_int_cast_sql("srri.value")}     AS srri
-        FROM fund_metrics fx
-        JOIN fund_master fm    ON fm.ISIN=fx.isin
-        LEFT JOIN fund_metrics fxa  ON fxa.isin=fx.isin  AND fxa.metric='fx_contribution_ann'
-                                   AND fxa.horizon='since_inception' AND fxa.real_flag=0
-        LEFT JOIN fund_metrics fxv  ON fxv.isin=fx.isin  AND fxv.metric='fx_volatility_ann'
-                                   AND fxv.horizon='since_inception' AND fxv.real_flag=0
-        LEFT JOIN fund_metrics ret  ON ret.isin=fx.isin  AND ret.metric='return_ann'
-                                   AND ret.horizon='since_inception' AND ret.real_flag=0
-        LEFT JOIN fund_metrics srri ON srri.isin=fx.isin AND srri.metric='srri_nav'
-                                   AND srri.horizon='since_inception' AND srri.real_flag=0
-        WHERE fx.metric='fx_contribution_pct' AND fx.horizon='since_inception'
-          AND fx.real_flag=0 AND fx.value IS NOT NULL
-        ORDER BY ABS(fx.value) DESC
-    """).fetchall()
-
-
-def build_divisa(ws, conn):
-    _no_gridlines(ws)
-    ws.merge_cells(f"A1:{get_column_letter(10)}1")
-    ws["A1"] = "FACTOR DIVISA -- contribucion del tipo de cambio al retorno total"
-    ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = TITLE_FILL
-    ws["A1"].alignment = Alignment(horizontal="center")
-
-    headers = ["ISIN", "Nombre", "Naturaleza", "Divisa fondo",
-               "Cobertura", "% Retorno por divisa", "Contrib. divisa anual %",
-               "Volatilidad divisa %", "Retorno total %", "SRRI"]
-    _apply_header(ws, headers, row=2)
-
-    rows = q_divisa(conn)
-    _check_width(ws, headers, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
-            cell.font = _font()
-        fx_pct = r[5]
-        if fx_pct is not None:
-            cell = ws.cell(row_idx, 6)
-            v = float(fx_pct)
-            if v > 50:
-                cell.fill = AMBER_FILL; cell.font = AMBER_FONT
-            elif v < -50:
-                cell.fill = RED_FILL;  cell.font = RED_FONT
-        srri_val = r[9]
-        if srri_val is not None:
-            bg, fg = SRRI_COLORS.get(int(srri_val), ("FFFFFF","000000"))
-            ws.cell(row_idx, 10).fill = _fill(bg)
-            ws.cell(row_idx, 10).font = _font(color=fg)
-
-    ws.auto_filter.ref = f"A2:{get_column_letter(10)}{ws.max_row}"
-    _freeze(ws, "A3")
-    _autofit(ws)
-
-# ============================================================
-# Hoja 11 — Retornos por régimen macro
-# ============================================================
-
-# FIX-P2-EXPORT-ALIAS-1: suffix[:5] collided for "recalentamiento" and
-# "recalentamiento_tardio" (both → "recal"), producing ambiguous SQL alias.
-# Replaced with an explicit, unique alias map.
-_REGIMES_ORDER = [
-    ("expansion",              "Expansión"),
-    ("recalentamiento",        "Recalentamiento"),
-    ("recalentamiento_tardio", "Recalentamiento Tardío"),
-    ("estanflacion",           "Estanflación"),
-    ("contraccion",            "Contracción"),
-    ("shock_energetico",       "Shock Energético"),
-    ("crisis_financiera",      "Crisis Financiera"),
-]
-
-# Unique SQL table-alias prefix per regime — must be distinct across all entries.
-_REGIME_ALIAS: dict[str, str] = {
-    "expansion":              "expan",
-    "recalentamiento":        "recal",
-    "recalentamiento_tardio": "rtard",   # was "recal" — alias collision fixed
-    "estanflacion":           "estan",
-    "contraccion":            "contr",
-    "shock_energetico":       "shock",
-    "crisis_financiera":      "crisi",
-}
-
-
-def q_regime_returns(conn) -> list:
-    selects = []
-    joins   = []
-    for suffix, _ in _REGIMES_ORDER:
-        a = _REGIME_ALIAS[suffix]
-        selects += [
-            f'{_round_sql(f"r_{a}.value*100", 2)}    AS ret_{suffix}',
-            f'{_round_sql(f"s_{a}.value", 3)}         AS shr_{suffix}',
-            f'{_round_sql(f"v_{a}.value*100", 2)}     AS vol_{suffix}',
-            f'{_int_cast_sql(f"n_{a}.value")} AS obs_{suffix}',
-        ]
-        joins.append(f"""
-        LEFT JOIN fund_metrics r_{a} ON r_{a}.isin=fm.ISIN
-            AND r_{a}.metric='return_ann_{suffix}'
-            AND r_{a}.horizon='since_inception' AND r_{a}.real_flag=0
-        LEFT JOIN fund_metrics s_{a} ON s_{a}.isin=fm.ISIN
-            AND s_{a}.metric='sharpe_{suffix}'
-            AND s_{a}.horizon='since_inception' AND s_{a}.real_flag=0
-        LEFT JOIN fund_metrics v_{a} ON v_{a}.isin=fm.ISIN
-            AND v_{a}.metric='vol_ann_{suffix}'
-            AND v_{a}.horizon='since_inception' AND v_{a}.real_flag=0
-        LEFT JOIN fund_metrics n_{a} ON n_{a}.isin=fm.ISIN
-            AND n_{a}.metric='n_obs_{suffix}'
-            AND n_{a}.horizon='since_inception' AND n_{a}.real_flag=0""")
-
-    or_clause = " OR ".join(
-        f"n_{_REGIME_ALIAS[s]}.value IS NOT NULL" for s, _ in _REGIMES_ORDER
-    )
-    sql = f"""
-        SELECT fm.ISIN, fm.Fund_Name, fm.Fund_Nature, fm.Management_Company,
-               {_round_sql("cov.value", 2)}  AS regime_coverage_ratio,
-               {", ".join(selects)},
-               {_round_sql("cmdd.value", 4)} AS crisis_stress_score_mdd,
-               {_round_sql("cttr.value", 2)} AS crisis_stress_score_ttr
-        FROM fund_master fm
-        LEFT JOIN fund_metrics cov ON cov.isin=fm.ISIN
-            AND cov.metric='regime_coverage_ratio'
-            AND cov.horizon='since_inception' AND cov.real_flag=0
-        {"".join(joins)}
-        LEFT JOIN fund_metrics cmdd ON cmdd.isin=fm.ISIN
-            AND cmdd.metric='crisis_stress_score_mdd'
-            AND cmdd.horizon='since_inception' AND cmdd.real_flag=0
-        LEFT JOIN fund_metrics cttr ON cttr.isin=fm.ISIN
-            AND cttr.metric='crisis_stress_score_ttr'
-            AND cttr.horizon='since_inception' AND cttr.real_flag=0
-        WHERE ({or_clause})
-        ORDER BY fm.Fund_Nature, fm.Fund_Name
-    """
-    return conn.execute(sql).fetchall()
-
-
-def build_regime_returns(ws, conn):
-    _no_gridlines(ws)
-    n_regime_cols = len(_REGIMES_ORDER) * 4
-    N_COLS = 7 + n_regime_cols  # +1 coverage (P3-01) +2 crisis stress (P3-02)
-
-    ws.merge_cells(f"A1:{get_column_letter(N_COLS)}1")
-    ws["A1"] = "RENTABILIDAD POR RÉGIMEN MACRO — pipeline v10 (mín. 12 meses en régimen)"
-    ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = TITLE_FILL
-    ws["A1"].alignment = Alignment(horizontal="center")
-
-    # P3-01: coverage label in row 2, col 5 (single cell, not merged)
-    cov_cell = ws.cell(2, 5, "Cobertura")
-    cov_cell.font = _font(bold=True, color="FFFFFF")
-    cov_cell.fill = TITLE_FILL
-    cov_cell.alignment = Alignment(horizontal="center")
-
-    col = 6  # regime groups now start at col 6
-    for _, label in _REGIMES_ORDER:
-        ws.merge_cells(start_row=2, start_column=col, end_row=2, end_column=col+3)
-        cell = ws.cell(2, col, label)
-        cell.font = _font(bold=True, color="FFFFFF")
-        cell.fill = TITLE_FILL
-        cell.alignment = Alignment(horizontal="center")
-        col += 4
-
-    # P3-02: crisis stress group header (2 cols after regime cols)
-    crs_start = 6 + n_regime_cols
-    ws.merge_cells(start_row=2, start_column=crs_start, end_row=2, end_column=crs_start+1)
-    crs_cell = ws.cell(2, crs_start, "Crisis Stress")
-    crs_cell.font = _font(bold=True, color="FFFFFF")
-    crs_cell.fill = TITLE_FILL
-    crs_cell.alignment = Alignment(horizontal="center")
-
-    base_hdrs = ["ISIN", "Nombre", "Naturaleza", "Gestora", "Cob. Regímes"]
-    regime_hdrs = []
-    for suffix, _ in _REGIMES_ORDER:
-        regime_hdrs += [f"Ret% {suffix[:6]}", f"Sharpe {suffix[:6]}",
-                        f"Vol% {suffix[:6]}", f"N obs {suffix[:6]}"]
-    crisis_hdrs = ["MDD crisis", "TTR crisis (m)"]
-    _apply_header(ws, base_hdrs + regime_hdrs + crisis_hdrs, row=3)
-
-    rows = q_regime_returns(conn)
-    _check_width(ws, base_hdrs + regime_hdrs + crisis_hdrs, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
-            cell.font = _font()
-            # Coverage ratio coloring (col 5): green ≥0.7, red ≤0.3
-            if c_idx == 5 and val is not None:
-                try:
-                    v = float(val)
-                    if v >= 0.7:
-                        cell.fill = GREEN_FILL; cell.font = GREEN_FONT
-                    elif v <= 0.3:
-                        cell.fill = RED_FILL;   cell.font = RED_FONT
-                except (TypeError, ValueError):
-                    pass
-            # Regime Ret% coloring (every 4th col starting at col 6, within regime range)
-            offset = c_idx - 6
-            if offset >= 0 and offset % 4 == 0 and c_idx <= 5 + n_regime_cols and val is not None:
-                try:
-                    v = float(val)
-                    if v >= 5.0:
-                        cell.fill = GREEN_FILL; cell.font = GREEN_FONT
-                    elif v < 0.0:
-                        cell.fill = RED_FILL;   cell.font = RED_FONT
-                except (TypeError, ValueError):
-                    pass
-            # P3-02: crisis_stress_score_mdd coloring: green if shallow (≥-0.10), red if deep (≤-0.30)
-            if c_idx == 6 + n_regime_cols and val is not None:
-                try:
-                    v = float(val)
-                    if v >= -0.10:
-                        cell.fill = GREEN_FILL; cell.font = GREEN_FONT
-                    elif v <= -0.30:
-                        cell.fill = RED_FILL;   cell.font = RED_FONT
-                except (TypeError, ValueError):
-                    pass
-            # P3-02: crisis_stress_score_ttr coloring: green ≤6 months, red ≥24 months
-            if c_idx == 7 + n_regime_cols and val is not None:
-                try:
-                    v = float(val)
-                    if v <= 6:
-                        cell.fill = GREEN_FILL; cell.font = GREEN_FONT
-                    elif v >= 24:
-                        cell.fill = RED_FILL;   cell.font = RED_FONT
-                except (TypeError, ValueError):
-                    pass
-
-    ws.auto_filter.ref = f"A3:{get_column_letter(N_COLS)}{ws.max_row}"
-    _freeze(ws, "A4")
-    _autofit(ws)
-
-
-# ============================================================
-# Hoja 12 — Señales de tendencia y percentil (rolling stats)
-# ============================================================
-# Lee métricas escalares que compute_timeseries_snapshots() escribe en
-# fund_metrics (no en fund_metric_timeseries) con horizon=window_name.
-# Ventana primaria: rolling_3y (horizonte P3 natural). Ventana secundaria:
-# rolling_5y para confirmación de tendencia.
-_TENDENCIA_WINDOWS = ["rolling_3y", "rolling_5y"]
-
-def q_tendencia(conn) -> list:
-    parts_sel  = []
-    parts_join = []
-    for w in _TENDENCIA_WINDOWS:
-        safe = w.replace("-", "_")
-        parts_sel += [
-            f'{_round_sql(f"ss_{safe}.value", 4)}  AS sharpe_slope_{w}',
-            f'{_round_sql(f"rs_{safe}.value", 4)}  AS ret_slope_{w}',
-            f'{_round_sql(f"sp_{safe}.value", 3)}  AS sharpe_pctile_self_{w}',
-            f'{_round_sql(f"cp_{safe}.value", 3)}  AS sharpe_pctile_cat_{w}',
-            f'{_round_sql(f"zs_{safe}.value", 3)}  AS sharpe_zscore_cat_{w}',
-        ]
-        parts_join.append(f"""
-        LEFT JOIN fund_metrics ss_{safe}  ON ss_{safe}.isin=fm.ISIN
-            AND ss_{safe}.metric='sharpe_slope'  AND ss_{safe}.horizon='{w}'
-            AND ss_{safe}.real_flag=0
-        LEFT JOIN fund_metrics rs_{safe}  ON rs_{safe}.isin=fm.ISIN
-            AND rs_{safe}.metric='return_ann_slope' AND rs_{safe}.horizon='{w}'
-            AND rs_{safe}.real_flag=1
-        LEFT JOIN fund_metrics sp_{safe}  ON sp_{safe}.isin=fm.ISIN
-            AND sp_{safe}.metric='sharpe_pctile_self' AND sp_{safe}.horizon='{w}'
-            AND sp_{safe}.real_flag=0
-        LEFT JOIN fund_metrics cp_{safe}  ON cp_{safe}.isin=fm.ISIN
-            AND cp_{safe}.metric='sharpe_pctile_cat'  AND cp_{safe}.horizon='{w}'
-            AND cp_{safe}.real_flag=0
-        LEFT JOIN fund_metrics zs_{safe}  ON zs_{safe}.isin=fm.ISIN
-            AND zs_{safe}.metric='sharpe_zscore_cat'  AND zs_{safe}.horizon='{w}'
-            AND zs_{safe}.real_flag=0""")
-
-    sql = f"""
-        SELECT DISTINCT fm.ISIN, fm.Fund_Name, fm.Fund_Nature, fm.Management_Company,
-               {_round_sql("ret.value*100", 2)}       AS return_real_pct,
-               {_round_sql("sh.value", 2)}            AS sharpe_si,
-               {_round_sql("srt.value", 2)}           AS sortino_si,
-               {_int_cast_sql("srri.value")}  AS srri,
-               {", ".join(parts_sel)}
-        FROM fund_master fm
-        LEFT JOIN fund_metrics ret  ON ret.isin=fm.ISIN
-            AND ret.metric='return_ann' AND ret.horizon='since_inception'
-            AND ret.real_flag=1
-        LEFT JOIN fund_metrics sh   ON sh.isin=fm.ISIN
-            AND sh.metric='sharpe' AND sh.horizon='since_inception' AND sh.real_flag=0
-        LEFT JOIN fund_metrics srt  ON srt.isin=fm.ISIN
-            AND srt.metric='sortino' AND srt.horizon='since_inception' AND srt.real_flag=0
-        LEFT JOIN fund_metrics srri ON srri.isin=fm.ISIN
-            AND srri.metric='srri_nav' AND srri.horizon='since_inception' AND srri.real_flag=0
-        {"".join(parts_join)}
-        WHERE EXISTS (
-            SELECT 1 FROM fund_metrics x WHERE x.isin=fm.ISIN
-              AND x.metric='sharpe_slope' AND x.horizon IN ({",".join(repr(w) for w in _TENDENCIA_WINDOWS)})
-        )
-        ORDER BY fm.Fund_Nature, fm.Fund_Name
-    """
-    # SELECT DISTINCT above is load-bearing, not defensive style: found live 2026-09-20, while
-    # cross-validating this Postgres port against the existing SQLite output — SQLite's planner
-    # duplicates the outer fm row (once per matching horizon) whenever this EXISTS's correlated
-    # subquery matches more than one row via the `horizon IN (...)` list, i.e. for every fund with
-    # sharpe_slope data in BOTH _TENDENCIA_WINDOWS (the common case: was 3666/3666 ISINs in the
-    # live data, exactly doubling the SQLite row count 3666->7332). Postgres never exhibited this —
-    # EXISTS stayed a true boolean semi-join there — which is how the discrepancy surfaced: a
-    # cross-engine row-count mismatch during this port, not a crash or a SQLite-only test failure.
-    # Pre-existing production bug, independent of the Postgres migration; DISTINCT is the safe fix
-    # since the duplicated rows are byte-identical (confirmed), not distinct rows sharing a key.
-    return conn.execute(sql).fetchall()
-
-
-def build_tendencia(ws, conn):
-    _no_gridlines(ws)
-
-    n_window_cols = len(_TENDENCIA_WINDOWS) * 5
-    N_COLS = 8 + n_window_cols
-
-    ws.merge_cells(f"A1:{get_column_letter(N_COLS)}1")
-    ws["A1"] = (
-        "TENDENCIA Y POSICION RELATIVA — Sharpe slope + percentil vs categoria "
-        "(ventanas rolling 3Y/5Y)"
-    )
-    ws["A1"].font = TITLE_FONT
-    ws["A1"].fill = TITLE_FILL
-    ws["A1"].alignment = Alignment(horizontal="center")
-
-    # Cabeceras de grupo (fila 2) + detalle (fila 3)
-    base_hdrs = ["ISIN", "Nombre", "Naturaleza", "Gestora",
-                 "Ret. real SI %", "Sharpe SI", "Sortino SI", "SRRI"]
-    window_hdrs = []
-    for w in _TENDENCIA_WINDOWS:
-        label = w.replace("rolling_", "").upper()
-        ws.merge_cells(start_row=2, start_column=9 + _TENDENCIA_WINDOWS.index(w)*5,
-                       end_row=2,   end_column=9 + _TENDENCIA_WINDOWS.index(w)*5 + 4)
-        group_cell = ws.cell(2, 9 + _TENDENCIA_WINDOWS.index(w)*5, f"Ventana {label}")
-        group_cell.font  = _font(bold=True, color="FFFFFF")
-        group_cell.fill  = TITLE_FILL
-        group_cell.alignment = Alignment(horizontal="center")
-        window_hdrs += [
-            f"Sharpe slope {label}", f"Ret slope {label}",
-            f"Sharpe %ile self {label}", f"Sharpe %ile cat {label}",
-            f"Sharpe Z-score cat {label}",
-        ]
-    _apply_header(ws, base_hdrs + window_hdrs, row=3)
-
-    rows = q_tendencia(conn)
-    _check_width(ws, base_hdrs + window_hdrs, rows)
-    for r in rows:
-        row_idx = ws.max_row + 1
-        for c_idx, val in enumerate(r, 1):
-            cell = ws.cell(row_idx, c_idx, val)
-            cell.font = _font()
-        # SRRI coloring (col 8)
-        srri_val = r[7]
-        if srri_val is not None:
-            bg, fg = SRRI_COLORS.get(int(srri_val), ("FFFFFF", "000000"))
-            ws.cell(row_idx, 8).fill = _fill(bg)
-            ws.cell(row_idx, 8).font = _font(color=fg)
-        # Slope signal coloring — green if improving, red if deteriorating
-        # Sharpe slope (cols 9, 14 for 3y / 5y)
-        for slope_col in [9, 14]:
-            if slope_col > N_COLS:
-                break
-            sv = r[slope_col - 1]  # 0-indexed
-            if sv is not None:
-                try:
-                    v = float(sv)
-                    cell = ws.cell(row_idx, slope_col)
-                    if v > 0.05:
-                        cell.fill = GREEN_FILL; cell.font = GREEN_FONT
-                    elif v < -0.05:
-                        cell.fill = RED_FILL;   cell.font = RED_FONT
-                except (TypeError, ValueError):
-                    pass
-        # Sharpe pctile_cat (cols 12, 17 for 3y / 5y) — top/bottom quartile
-        for pctile_col in [12, 17]:
-            if pctile_col > N_COLS:
-                break
-            pv = r[pctile_col - 1]
-            if pv is not None:
-                try:
-                    v = float(pv)
-                    cell = ws.cell(row_idx, pctile_col)
-                    if v >= 0.75:
-                        cell.fill = GREEN_FILL; cell.font = GREEN_FONT
-                    elif v <= 0.25:
-                        cell.fill = RED_FILL;   cell.font = RED_FONT
-                except (TypeError, ValueError):
-                    pass
-
-    ws.auto_filter.ref = f"A3:{get_column_letter(N_COLS)}{ws.max_row}"
-    _freeze(ws, "A4")
-    _autofit(ws)
-
+APPENDIX_SHEET = "13_Fuera_Universo"
 
 SHEETS = [
-    ("0_Portada",       build_portada,        True),   # QW4: wired; True = needs ts_str arg
-    ("1_Estado",        build_estado,         False),
-    ("2_SRRI",          build_srri,           False),
-    ("3_Rentabilidad",  build_rentabilidad,   False),
-    ("4_Riesgo",        build_riesgo,         False),
-    ("5_Consistencia",  build_consistencia,   False),
-    ("6_Crisis",        build_crisis,         False),
-    ("7_Candidatos",    build_candidatos,     False),
-    ("8_Macro_Betas",   build_macro,          False),
-    ("9_Persistencia",  build_persistencia,   False),
-    ("10_Divisa",       build_divisa,         False),
-    ("11_Regimen_Ret",  build_regime_returns, False),
-    ("12_Tendencia",    build_tendencia,      False),   # QW3: slope/pctile signals
+    ("0_Portada",          build_portada,        True),
+    ("1_Estado",           build_estado,         False),
+    ("2_SRRI",             build_srri,           False),
+    ("3_Rentabilidad",     build_rentabilidad,   False),
+    ("3b_Preservacion",    build_preservacion,   False),
+    ("4_Riesgo",           build_riesgo,         False),
+    ("5_Consistencia",     build_consistencia,   False),
+    ("6_Crisis",           build_crisis,         False),
+    ("8_Macro_Betas",      build_macro,          False),
+    ("9_Persistencia",     build_persistencia,   False),
+    ("10_Divisa",          build_divisa,         False),
+    ("11_Regimen_Ret",     build_regime_returns, False),
+    ("12_Tendencia",       build_tendencia,      False),
+    (APPENDIX_SHEET,       build_fuera_universo, False),
 ]
 
+# ============================================================
+# Puerta de contenido (R18)
+# ============================================================
 
-def export(output_dir: Path, min_fondos: int = 100) -> tuple[Path, int]:
-    """Exporta metricas P2 a Excel.
 
-    Each sheet's builder runs inside its own try/except (see the loop below), so a failing sheet
-    degrades to an error cell and is counted in failed_sheets instead of crashing the export.
+def _check(code, ok, detail, *, warn_only=False) -> dict:
+    status = "PASS" if ok else ("WARN" if warn_only else "FAIL")
+    return {"code": code, "status": status, "detail": detail}
+
+
+def _col_offset(sheet: str) -> int:
+    """Columna de la primera columna de la especificacion: 2 en las hojas de ranking (la 1 es Pos./Motivo)."""
+    return 2 if sheet in RANKING_SHEETS else 1
+
+
+def check_universe(wb, universe_isins: set) -> dict:
+    bad = []
+    for ws in wb.worksheets:
+        if ws.title in (APPENDIX_SHEET, "0_Portada", "1_Estado"):
+            continue
+        for row in ws.iter_rows():
+            for cell in row:
+                v = cell.value
+                if isinstance(v, str) and _ISIN_RE.match(v) and v not in universe_isins:
+                    bad.append(f"{ws.title}!{cell.coordinate}={v}")
+    return _check("UNIVERSE", not bad, f"{len(bad)} ISIN fuera del universo" + (f": {bad[:5]}" if bad else ""))
+
+
+def check_srri_buckets(wb, facts: dict, population: int) -> dict:
+    f = facts.get("2_SRRI")
+    if f is None or f.srri_rows is None:
+        return _check("SRRI_BUCKETS", False, "hoja 2_SRRI sin cubos registrados")
+    ws = wb["2_SRRI"]
+    first, last = f.srri_rows
+    total = sum(int(ws.cell(r, 2).value or 0) for r in range(first, last + 1))
+    return _check("SRRI_BUCKETS", total == population,
+                  f"suma de cubos {total} frente a poblacion {population} (fondos del universo con srri_nav)")
+
+
+def check_basis(wb, facts: dict) -> dict:
+    problems = []
+    for sheet, cols in SHEET_COLS.items():
+        for c in cols:
+            if c.src == "metric" and c.real_flag == 1 and (sheet != PRESERVATION_SHEET or c.basis != "real"):
+                problems.append(f"{sheet}: {c.header} es real fuera del bloque de preservacion")
+            if sheet != PRESERVATION_SHEET and c.basis == "real":
+                problems.append(f"{sheet}: {c.header} etiquetada real")
+    for sheet, f in facts.items():
+        if sheet not in wb.sheetnames or not f.header_row:
+            continue
+        ws, off = wb[sheet], _col_offset(sheet)
+        written = [ws.cell(f.header_row, off + i).value for i in range(len(f.cols))]
+        expected = [c.label for c in f.cols]
+        if written != expected:
+            problems.append(f"{sheet}: cabecera escrita distinta de la especificacion")
+    return _check("BASIS", not problems, "una base por fila" if not problems else "; ".join(problems[:5]))
+
+
+def check_history(wb, facts: dict, today: date) -> dict:
+    bad = []
+    for sheet in RANKING_SHEETS:
+        f = facts.get(sheet)
+        if f is None:
+            continue
+        ws, off = wb[sheet], _col_offset(sheet)
+        i_m = next(i for i, c in enumerate(f.cols) if c.src == "meses")
+        i_n = next(i for i, c in enumerate(f.cols) if c.src == "last_nav")
+        for r in f.ranked_rows:
+            meses, nav = ws.cell(r, off + i_m).value, ws.cell(r, off + i_n).value
+            if isinstance(nav, datetime):
+                nav = nav.date()
+            if not rank_eligibility(meses, nav, today)[0]:
+                bad.append(f"{sheet}!{r}")
+    return _check("HISTORY", not bad, f"{len(bad)} fondos con posicion sin historia o NAV reciente"
+                  + (f": {bad[:5]}" if bad else ""))
+
+
+def check_reconciliation(wb, facts: dict, conn, seed) -> dict:
+    """Una muestra de filas de cada hoja se compara celda a celda con una lectura independiente de fund_metrics y
+    nav_sources: el valor escrito debe ser exactamente el almacenado por su escala (R6: sin redondeo)."""
+    rng = random.Random(str(seed))
+    mismatches, compared = [], 0
+    for sheet, f in facts.items():
+        metric_cols = [(i, c) for i, c in enumerate(f.cols) if c.src in ("metric", "meses", "last_nav")]
+        if not metric_cols or not f.data_rows or sheet not in wb.sheetnames:
+            continue
+        ws, off = wb[sheet], _col_offset(sheet)
+        i_isin = next(i for i, c in enumerate(f.cols) if c.src == "isin")
+        sample = rng.sample(f.data_rows, min(RECON_SAMPLE, len(f.data_rows)))
+        isins = [ws.cell(r, off + i_isin).value for r in sample]
+        metrics = sorted({c.metric for _, c in metric_cols if c.src == "metric"} | {"return_ann"})
+        db = {}
+        for isin, metric, horizon, rf, value, src_rows in conn.execute(_RECON_SQL, (isins, metrics)).fetchall():
+            db[(isin, metric, horizon, int(rf))] = (None if value is None else float(value), src_rows)
+        navs = {r[0]: r[1] for r in conn.execute(_RECON_NAV_SQL, (isins,)).fetchall()}
+        for r, isin in zip(sample, isins):
+            for i, c in metric_cols:
+                cell = ws.cell(r, off + i).value
+                if c.src == "metric":
+                    stored = db.get((isin, c.metric, c.horizon, c.real_flag), (None, None))[0]
+                    expected = None if stored is None else stored * c.scale
+                elif c.src == "meses":
+                    expected = db.get((isin, "return_ann", "since_inception", 0), (None, None))[1]
+                else:
+                    expected = navs.get(isin)
+                    if isinstance(cell, datetime):
+                        cell = cell.date()
+                compared += 1
+                if cell != expected:
+                    mismatches.append(f"{sheet}!{get_column_letter(off + i)}{r} {isin} {c.label}: {cell!r} != {expected!r}")
+    return _check("RECONCILIATION", not mismatches,
+                  f"{compared} celdas comparadas, {len(mismatches)} distintas" + (f": {mismatches[:3]}" if mismatches else ""))
+
+
+_COMPLETENESS_SQL = """
+    SELECT m.isin, m.metric, m.horizon, m.real_flag, m.value
+    FROM fund_master fm
+    JOIN fund_metrics m ON m.isin = fm.ISIN
+    WHERE fm.in_current_universe = 1 AND m.metric = ANY(%s)
+"""
+
+
+def check_completeness(facts: dict, conn) -> dict:
+    """Cada hoja con seleccion declarada (SHEET_SELECTION) tiene tantas filas de datos como fondos del universo la
+    cumplen segun una lectura independiente de fund_metrics: una hoja vacia o recortada no pasa."""
+    terms = [t for sel in SHEET_SELECTION.values() for t in _selection_terms(sel)]
+    db: dict = {}
+    for isin, metric, horizon, rf, value in conn.execute(_COMPLETENESS_SQL, (sorted({t[0] for t in terms}),)).fetchall():
+        db[(isin, metric, horizon, int(rf))] = None if value is None else float(value)
+    isins = {k[0] for k in db}
+
+    def lookup(isin, metric, horizon, rf):
+        key = (isin, metric, horizon, rf)
+        return key in db, db.get(key)
+
+    bad = []
+    for sheet, sel in SHEET_SELECTION.items():
+        f = facts.get(sheet)
+        expected = sum(1 for i in isins if selected(lookup, i, sel))
+        written = len(f.data_rows) if f is not None else 0
+        if written != expected:
+            bad.append(f"{sheet}: {written} filas frente a {expected}")
+    return _check("COMPLETENESS", not bad, f"{len(SHEET_SELECTION)} hojas con todas sus filas" if not bad
+                  else "; ".join(bad[:5]))
+
+
+def check_unique_keys(facts: dict) -> dict:
+    dups = sum(f.panel_duplicates for f in facts.values())
+    return _check("UNIQUE_KEYS", dups == 0, f"{dups} claves (isin, metric, horizon, real_flag) repetidas")
+
+
+def check_audit_order(conn) -> dict:
+    """Informativa en el slice 1: la auditoria P2 persistida del ciclo corre despues del export (PASO 4); la
+    portada dice si la ultima auditoria cubre los datos actuales. El orden lo cambia el launcher, aparte."""
+    try:
+        audit = conn.execute(_LATEST_P2_AUDIT_SQL).fetchone()
+        max_ts = conn.execute(_MAX_LOAD_TS_SQL).fetchone()[0]
+    except Exception as e:                                              # noqa: BLE001 -- informativa
+        conn.rollback()
+        return _check("AUDIT_ORDER", False, f"no se pudo leer la auditoria P2: {e}", warn_only=True)
+    if audit is None:
+        return _check("AUDIT_ORDER", False, "sin auditoria P2 FULL persistida", warn_only=True)
+    ok = max_ts is None or audit[2] >= max_ts
+    return _check("AUDIT_ORDER", ok, f"ultima auditoria P2 {audit[0]} ({audit[1]}, {audit[2]:%Y-%m-%d %H:%M}); "
+                  + ("cubre los datos actuales" if ok else f"anterior a los datos (load_ts {max_ts:%Y-%m-%d %H:%M})"),
+                  warn_only=True)
+
+
+def run_report_gate(wb, conn, facts: dict, today: date, seed) -> dict:
+    universe = {r[0] for r in conn.execute(_UNIVERSE_ISINS_SQL).fetchall()}
+    population = conn.execute(_SRRI_POPULATION_SQL).fetchone()[0]
+    checks = [check_universe(wb, universe), check_srri_buckets(wb, facts, population), check_basis(wb, facts),
+              check_history(wb, facts, today), check_completeness(facts, conn),
+              check_reconciliation(wb, facts, conn, seed),
+              check_unique_keys(facts), check_audit_order(conn)]
+    verdict = VERIFIED if all(c["status"] != "FAIL" for c in checks) else UNVERIFIED
+    return {"verdict": verdict, "checks": checks}
+
+
+def stamp_cover(ws, gate: dict):
+    """Inserta el veredicto de la puerta encima de la portada."""
+    n = len(gate["checks"]) + 2
+    ws.insert_rows(1, amount=n)
+    ok = gate["verdict"] == VERIFIED
+    head = ws.cell(1, 1, f"PUERTA DE CONTENIDO: {gate['verdict']}")
+    note = ws.cell(1, 2, "Contenido comprobado contra la base de datos." if ok else
+                   "NO USAR PARA DECISIONES: el contenido no supero la puerta; ver los controles en FAIL.")
+    for c in (head, note):
+        c.fill = GREEN_FILL if ok else RED_FILL
+        c.font = _font(bold=True, color="276221" if ok else "9C0006", size=11)
+    for k, chk in enumerate(gate["checks"], 2):
+        ws.cell(k, 1, f"{chk['code']}: {chk['status']}").font = _font(
+            bold=True, color={"PASS": "276221", "WARN": "9C5700", "FAIL": "9C0006"}[chk["status"]])
+        ws.cell(k, 2, chk["detail"]).font = _font()
+
+
+# ============================================================
+# Orquestador
+# ============================================================
+
+def build_workbook(conn, ts_str: str, today: date):
+    """Construye todas las hojas de SHEETS. Una hoja que falla queda con una celda de error y cuenta en `failed`.
 
     Returns:
-        (out_path, failed_sheets) — failed_sheets > 0 indica hojas con error.
+        (workbook, facts por hoja, failed)
+    """
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    failed = 0
+    facts: dict = {}
+    for sheet_name, builder, needs_ts in SHEETS:
+        t0 = time.time()
+        ws = wb.create_sheet(sheet_name)
+        try:
+            result = builder(ws, conn, ts_str, today) if needs_ts else builder(ws, conn, today)
+            if isinstance(result, SheetFacts):
+                facts[sheet_name] = result
+            print(f"  [{sheet_name}] OK ({time.time() - t0:.1f}s)")
+        except Exception as e:
+            failed += 1
+            ws["A1"] = f"ERROR al generar esta hoja: {e}"
+            ws["A1"].font = _font(bold=True, color="9C0006")
+            print(f"  [{sheet_name}] ERROR: {e}")
+            conn.rollback()                 # Postgres aborta la transaccion tras un error: las hojas siguientes la necesitan
+    return wb, facts, failed
+
+
+def export(output_dir: Path, min_fondos: int = 100, today: Optional[date] = None) -> tuple[Path, int]:
+    """Exporta las metricas P2 a Excel y pasa la puerta de contenido (R18).
+
+    Cada hoja se construye en su propio try/except: una hoja que falla se degrada a una celda de error y cuenta en
+    failed_sheets. El resultado de la puerta queda en la portada, en `<libro>.gate.json` y en
+    `export.last_gate` (la usa el punto de entrada para --strict-gate).
+
+    Returns:
+        (out_path, failed_sheets)
     """
     conn = get_connection()
-
-    # C1 — Alineación de schema (P#3/R-8 equivalent para el reporting layer).
-    # Un schema desalineado no aborta el workbook (columnas faltantes producen NULL
-    # silencioso en LEFT JOINs), pero SÍ cuenta como fallo para que RC != 0 alcance
-    # el bat y el log diferencie entre "workbook corrupto" y "workbook limpio".
     _schema_failures = 0
     try:
         assert_schema_alignment(conn)
@@ -1584,81 +1432,80 @@ def export(output_dir: Path, min_fondos: int = 100) -> tuple[Path, int]:
         _schema_failures = 1
         print(f"[export_metrics] ERROR schema (RC propagará): {schema_err}")
 
-    fondos = conn.execute(
-        "SELECT COUNT(DISTINCT isin) FROM fund_metrics").fetchone()[0]
+    fondos = conn.execute("SELECT COUNT(DISTINCT isin) FROM fund_metrics").fetchone()[0]
     if fondos < min_fondos:
         print(f"AVISO: Solo {fondos} fondos procesados (minimo esperado: {min_fondos}).")
         print("El pipeline puede no haber terminado. Usa --min-fondos 0 para forzar.")
 
-    ts      = datetime.now()
-    ts_str  = ts.strftime("%Y-%m-%d %H:%M:%S")
+    ts = datetime.now()
+    today = today or ts.date()
+    ts_str = ts.strftime("%Y-%m-%d %H:%M:%S")
     ts_file = ts.strftime("%Y%m%d_%H%M%S")
-
     output_dir.mkdir(parents=True, exist_ok=True)
     out_path = output_dir / f"p2_metricas_{ts_file}.xlsx"
 
-    wb = openpyxl.Workbook()
-    wb.remove(wb.active)  # quitar hoja por defecto
+    wb, facts, failed_sheets = build_workbook(conn, ts_str, today)
+    failed_sheets += _schema_failures
 
-    failed_sheets = _schema_failures  # C5 — schema failure counts as failure
-
-    for sheet_name, builder, _ in SHEETS:
-        t0 = time.time()
-        ws = wb.create_sheet(sheet_name)
-        try:
-            if sheet_name == "0_Portada":
-                builder(ws, conn, ts_str)
-            else:
-                builder(ws, conn)
-            elapsed = time.time() - t0
-            print(f"  [{sheet_name}] OK ({elapsed:.1f}s)")
-        except Exception as e:
-            failed_sheets += 1
-            ws["A1"] = f"ERROR al generar esta hoja: {e}"
-            ws["A1"].font = _font(bold=True, color="9C0006")
-            print(f"  [{sheet_name}] ERROR: {e}")
-            # Postgres (unlike SQLite) aborts the whole transaction on a failed statement — every
-            # later query on this connection would fail with "current transaction is aborted"
-            # otherwise, even a correctly-ported sheet after a still-unported one. Found live
-            # 2026-09-20: 5_Consistencia/12_Tendencia (both ported, both correct in isolation)
-            # showed as failed purely because 3_Rentabilidad ran first and aborted the transaction.
-            # rollback() is a no-op for SQLite's read-only queries here, so unconditional is safe.
-            conn.rollback()
-
+    try:
+        gate = run_report_gate(wb, conn, facts, today, ts_file)
+    except Exception as e:                                              # noqa: BLE001 -- la puerta nunca tumba el libro
+        conn.rollback()
+        gate = {"verdict": UNVERIFIED, "checks": [_check("GATE", False, f"la puerta no pudo ejecutarse: {e}")]}
+    if failed_sheets:
+        gate["checks"].append(_check("SHEETS", False, f"{failed_sheets} hoja(s) con error"))
+        gate["verdict"] = UNVERIFIED
+    stamp_cover(wb["0_Portada"], gate)
     conn.close()
     wb.save(str(out_path))
+    gate_path = out_path.with_suffix(".gate.json")
+    gate_path.write_text(json.dumps({"report": out_path.name, "generated": ts_str, **gate}, ensure_ascii=False,
+                                    indent=2, default=str), encoding="utf-8")
+    export.last_gate = gate
     print(f"\nExcel generado: {out_path}")
+    print(f"Puerta de contenido: {gate['verdict']} ({gate_path.name})")
+    for chk in gate["checks"]:
+        print(f"  {chk['code']}: {chk['status']} -- {chk['detail']}")
+    if gate["verdict"] != VERIFIED:
+        print(f"[GATE:P2_REPORT_UNVERIFIED] {out_path.name}: el contenido no supero la puerta", file=sys.stderr)
     if failed_sheets:
         print(f"AVISO: {failed_sheets} hoja(s) con error — revisar celdas A1 marcadas.")
     return out_path, failed_sheets
+
+
+export.last_gate = None
 
 
 # ============================================================
 # Entry point
 # ============================================================
 
-if __name__ == "__main__":
-    from shared.backlog_client import install_excepthook
-    install_excepthook(object_name="export_metrics.py")     # unhandled failure -> backlog ticket
-    parser = argparse.ArgumentParser(
-        description="Exporta metricas P2 a Excel")
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Exporta metricas P2 a Excel (diagnostico; puerta de contenido R18)")
     parser.add_argument(
         "--output", default=str(REPORT_DIRS["p2"]),
         help="Directorio de salida (default: out/reports/p2/ bajo raiz del proyecto)")
     parser.add_argument(
         "--min-fondos", type=int, default=2500,
         help="Minimo de fondos procesados para continuar (default: 2500)")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--strict-gate", action="store_true",
+        help=f"un libro NO VERIFICADO sale con RC {GATE_RC} (sin la opcion: aviso [GATE:P2_REPORT_UNVERIFIED] y RC 0)")
+    args = parser.parse_args(argv)
 
-    print(f"\nExportando metricas P2...")
+    print("\nExportando metricas P2...")
     print(f"  Salida:  {args.output}\\")
     print()
 
-    _, failed = export(
-        output_dir=Path(args.output),
-        min_fondos=args.min_fondos,
-    )
-    # C5 — propaga RC != 0 si alguna hoja fallo para que P2_calculateIndicators.bat
-    # lo detecte y lo informe correctamente (en lugar de salir siempre con RC=0).
+    _, failed = export(output_dir=Path(args.output), min_fondos=args.min_fondos)
     if failed:
-        sys.exit(1)
+        return 1
+    if args.strict_gate and (export.last_gate or {}).get("verdict") != VERIFIED:
+        return GATE_RC
+    return 0
+
+
+if __name__ == "__main__":
+    from shared.backlog_client import install_excepthook
+    install_excepthook(object_name="export_metrics.py")     # unhandled failure -> backlog ticket
+    sys.exit(main())

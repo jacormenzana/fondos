@@ -78,28 +78,6 @@ _UNVERIFIED_BASELINE: dict[str, str] = {
         R_FRAGMENT,
     "proyecto1/core/fund_writer.py::upsert_kiid_metadata::29696e01":
         R_OPAQUE,
-    "proyecto2/src/analysis/export_metrics.py::q_candidatos::044141c8":
-        R_FRAGMENT,
-    "proyecto2/src/analysis/export_metrics.py::q_consistencia::73b0a055":
-        R_FRAGMENT,
-    "proyecto2/src/analysis/export_metrics.py::q_crisis::08666780":
-        R_FRAGMENT,
-    "proyecto2/src/analysis/export_metrics.py::q_divisa::d93212d2":
-        R_FRAGMENT,
-    "proyecto2/src/analysis/export_metrics.py::q_macro_betas::3269df46":
-        R_FRAGMENT,
-    "proyecto2/src/analysis/export_metrics.py::q_persistencia::96742e43":
-        R_FRAGMENT,
-    "proyecto2/src/analysis/export_metrics.py::q_regime_returns::3a93f429":
-        R_FRAGMENT,
-    "proyecto2/src/analysis/export_metrics.py::q_rentabilidad_dist::29696e01":
-        R_OPAQUE,
-    "proyecto2/src/analysis/export_metrics.py::q_ret_dd_ratio::bff6a855":
-        R_FRAGMENT,
-    "proyecto2/src/analysis/export_metrics.py::q_tendencia::8df415c8":
-        R_FRAGMENT,
-    "proyecto2/src/analysis/export_metrics.py::q_top_rentabilidad::13e0c807":
-        R_FRAGMENT,
     "proyecto2/src/discovery/nav_discovery.py::_auto_freeze_stale_navs::4fb3d895":
         R_FRAGMENT,
     "proyecto2/src/discovery/nav_discovery.py::_splice_new_chart_batch::11f709ed":

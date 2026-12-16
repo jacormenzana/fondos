@@ -258,8 +258,8 @@ class TestSortinoParity:
         if rows:
             r = rows[0]
             # Row layout: isin(0), name(1), nature(2), ret(3), dd(4), ratio(5),
-            #              sharpe(6), sortino(7), srri(8), meses(9)
-            assert len(r) == 10, f"Expected 10 columns in q_ret_dd_ratio, got {len(r)}"
+            #              sharpe(6), sortino(7), srri(8), meses(9), ultimo NAV(10)
+            assert len(r) == 11, f"Expected 11 columns in q_ret_dd_ratio, got {len(r)}"
 
     def test_q_consistencia_includes_sortino_column(self):
         conn = _minimal_conn()
@@ -268,8 +268,8 @@ class TestSortinoParity:
         if rows:
             r = rows[0]
             # Layout: isin(0), name(1), nature(2), pct_pos(3), pct_sev(4),
-            #          peor_mes(5), ret(6), sharpe(7), sortino(8), srri(9), meses(10)
-            assert len(r) == 11, f"Expected 11 columns in q_consistencia, got {len(r)}"
+            #          peor_mes(5), ret(6), sharpe(7), sortino(8), srri(9), meses(10), ultimo NAV(11)
+            assert len(r) == 12, f"Expected 12 columns in q_consistencia, got {len(r)}"
 
 
 # ============================================================
@@ -353,6 +353,12 @@ class TestSheetNames:
         names = [s[0] for s in SHEETS]
         assert "12_Tendencia" in names
 
+    def test_candidatos_removed_and_new_sheets_present(self):
+        """Ruling 3 (FND-0504): no selection sheet in the P2 report; R1/R3 add the appendix and the preservation block."""
+        names = [s[0] for s in SHEETS]
+        assert "7_Candidatos" not in names
+        assert "3b_Preservacion" in names and names[-1] == "13_Fuera_Universo"
+
     def test_all_builders_callable(self):
         for name, builder, _ in SHEETS:
             assert callable(builder), f"Builder for sheet '{name}' is not callable"
@@ -388,8 +394,8 @@ class TestBuilders:
             for r in range(1, ws.max_row + 1)
             for c in range(1, ws.max_column + 1)
         ]
-        assert "Sortino" in header_values, (
-            "4_Riesgo: 'Sortino' header missing after sortino-parity fix"
+        assert "Sortino (nom.)" in header_values, (
+            "4_Riesgo: 'Sortino (nom.)' header missing after sortino-parity fix"
         )
         pass  # the fixture owns the connection
 
@@ -406,8 +412,8 @@ class TestBuilders:
             for r in range(1, ws.max_row + 1)
             for c in range(1, ws.max_column + 1)
         ]
-        assert "Sortino" in header_values, (
-            "5_Consistencia: 'Sortino' header missing after sortino-parity fix"
+        assert "Sortino (nom.)" in header_values, (
+            "5_Consistencia: 'Sortino (nom.)' header missing after sortino-parity fix"
         )
         pass  # the fixture owns the connection
 
@@ -461,7 +467,7 @@ class TestBuilders:
         ("build_consistencia",  "q_consistencia"),
         ("build_crisis",        "q_crisis"),
         ("build_macro",         "q_macro_betas"),
-        ("build_candidatos",    "q_candidatos"),
+        ("build_preservacion",  "q_preservacion"),
         ("build_persistencia",  "q_persistencia"),
         ("build_divisa",        "q_divisa"),
         ("build_regime_returns", "q_regime_returns"),
@@ -477,3 +483,230 @@ class TestBuilders:
         ws.title = builder
         with pytest.raises(ValueError, match=r"query returns 1 columns but the sheet defines \d+ headers"):
             getattr(em, builder)(ws, conn)
+
+
+# ============================================================
+# FND-0504 slice 1 -- report content (R1-R4, R6) and the content gate (R18)
+# ============================================================
+
+from datetime import date as _date
+
+import proyecto2.src.analysis.export_metrics as em
+
+_TODAY = _date(2026, 12, 16)
+LONG, SHORT, STALE, OUT, OLD = "LU0000000011", "LU0000000029", "LU0000000037", "LU0000000045", "LU0000000052"
+_SHARPE = 0.123456789
+
+# (isin, name, nature, in_universe, first NAV, last NAV, NAV months, srri_nav, nominal return_ann)
+_FUNDS = [
+    (LONG,  "Fondo Largo",   "Renta Variable",      1, _date(2015, 1, 31), _date(2026, 11, 30), 142, 7.0, 0.08),
+    (SHORT, "Fondo Corto",   "Renta Variable",      1, _date(2025, 3, 31), _date(2026, 11, 30), 20, None, 0.10),
+    (STALE, "Fondo Parado",  "Mixtos",              1, _date(2016, 1, 31), _date(2026, 5, 31), 100, 4.0, 0.05),
+    (OUT,   "Fondo Fuera",   "Mixtos",              0, _date(2010, 1, 31), _date(2026, 11, 30), 190, 2.0, 0.30),
+    (OLD,   "Fondo Antiguo", "Renta Fija Flexible", 1, _date(2008, 1, 31), _date(2026, 11, 30), 226, 5.0, 0.04),
+]
+
+
+def _month_ends(y0, m0, y1, m1):
+    import pandas as pd
+    n = (y1 - y0) * 12 + (m1 - m0) + 1
+    return [d.date() for d in pd.date_range(f"{y0}-{m0:02d}-01", periods=n, freq="ME")]
+
+
+def _content_conn():
+    """Five funds (one out of the universe) with NAV dates and a full since_inception metric set, plus IPC ES/EU
+    rising exactly 2 % a year from 2014-01 and an EU M3 of 3 %: the objective IPC+M3+2 % is 7 % in every month."""
+    conn = _PG["conn"]
+    for isin, name, nature, in_u, first, last, n, srri, ret in _FUNDS:
+        conn.execute(
+            "INSERT INTO fund_master (ISIN, Fund_Name, Fund_Nature, Management_Company, SRRI, Fund_Currency, "
+            "Heuristic_Block, Heuristic_Core, In_Current_Universe) VALUES (%s, %s, %s, 'Gestora T', 4, 'EUR', "
+            "'RESTANTES', 0, %s)", (isin, name, nature, in_u))
+        conn.execute(
+            "INSERT INTO nav_sources (isin, source, first_nav_date, last_nav_date, nav_count, status) "
+            "VALUES (%s, 'MORNINGSTAR', %s, %s, %s, 'OK')", (isin, first, last, n + 1))
+        rows = [("return_ann", ret, 0), ("return_ann", ret - 0.03, 1), ("vol_ann", 0.11, 0),
+                ("sharpe", _SHARPE, 0), ("sortino", 0.2, 0), ("max_dd", -0.15, 0), ("srri_nav", srri, 0),
+                ("pct_positive_months", 0.6, 0), ("pct_severe_loss_months", 0.02, 0), ("worst_month", -0.07, 0),
+                ("macro_r2", 0.4, 0)]
+        conn.cursor().executemany(
+            "INSERT INTO fund_metrics (isin, metric, horizon, value, real_flag, calculation_date, algorithm_version, "
+            "batch_id, source_rows) VALUES (%s, %s, 'since_inception', %s, %s, '2026-12-13', '20261213', 'batch-t', %s)",
+            [(isin, m, v, rf, n) for m, v, rf in rows])
+    months = _month_ends(2014, 1, 2026, 11)
+    macro = []
+    for k, d in enumerate(months):
+        level = 100.0 * 1.02 ** (k / 12.0)
+        macro += [(d, "ipc_index", "ES", level), (d, "ipc_index", "EU", level), (d, "m3_yoy", "EU", 3.0)]
+    conn.cursor().executemany("INSERT INTO series_macro (date, indicator, geography, value) VALUES (%s, %s, %s, %s)",
+                              macro)
+    return conn
+
+
+def _workbook(conn):
+    wb, facts, failed = em.build_workbook(conn, "2026-12-16 10:00:00", _TODAY)
+    assert failed == 0
+    return wb, facts
+
+
+def _cells(ws):
+    return [c.value for row in ws.iter_rows() for c in row]
+
+
+def _block_isins(ws):
+    """(ISIN with a ranking position, {ISIN: reason} of the unranked block) of a ranking sheet."""
+    ranked, unranked = [], {}
+    for row in ws.iter_rows(values_only=True):
+        if isinstance(row[0], int) and isinstance(row[1], str):
+            ranked.append(row[1])
+        elif isinstance(row[0], str) and isinstance(row[1], str) and em._ISIN_RE.match(row[1]):
+            unranked[row[1]] = row[0]
+    return ranked, unranked
+
+
+class TestReportContent:
+    def test_out_of_universe_fund_only_in_the_appendix(self):
+        """R1: a fund with in_current_universe = 0 appears in 13_Fuera_Universo and in no other sheet."""
+        wb, _ = _workbook(_content_conn())
+        for ws in wb.worksheets:
+            if ws.title == em.APPENDIX_SHEET:
+                assert OUT in _cells(ws)
+            else:
+                assert OUT not in _cells(ws), ws.title
+
+    def test_srri_buckets_keep_7_and_not_computable(self):
+        """R2: SRRI 7 and NULL ('no calculable') keep their bucket; the next title does not overwrite the last one."""
+        conn = _content_conn()
+        dist = dict(em.q_srri_distribucion(conn))
+        assert dist == {4: 1, 5: 1, 7: 1, None: 1}
+        wb, facts = _workbook(conn)
+        ws, (first, last) = wb["2_SRRI"], facts["2_SRRI"].srri_rows
+        buckets = {ws.cell(r, 1).value: ws.cell(r, 2).value for r in range(first, last + 1)}
+        assert buckets == {4: 1, 5: 1, 7: 1, "no calculable": 1}
+        assert ws.cell(last + 1, 1).value is None
+        assert ws.cell(last + 2, 1).value.startswith("COMPARACION")
+
+    def test_one_basis_outside_the_preservation_block(self):
+        """R3: no real (IPC) column outside 3b_Preservacion; every return header names its basis; values are nominal."""
+        for sheet, cols in em.SHEET_COLS.items():
+            for c in cols:
+                if c.real_flag == 1:
+                    assert sheet == em.PRESERVATION_SHEET, (sheet, c.header)
+        wb, facts = _workbook(_content_conn())
+        f = facts["3_Rentabilidad"]
+        headers = [wb["3_Rentabilidad"].cell(f.header_row, c).value for c in range(1, 15)]
+        assert "Rent. anual % (nom.)" in headers and not any("real" in str(h) for h in headers)
+        pres = facts[em.PRESERVATION_SHEET]
+        pres_headers = [wb[em.PRESERVATION_SHEET].cell(pres.header_row, c).value for c in range(1, 13)]
+        assert "Rent. anual % (nom.)" in pres_headers and "Rent. anual % (real IPC)" in pres_headers
+        ws = wb["3_Rentabilidad"]
+        i_ret = headers.index("Rent. anual % (nom.)") + 1
+        row_long = next(r for r in f.ranked_rows if ws.cell(r, 2).value == LONG)
+        assert ws.cell(row_long, i_ret).value == pytest.approx(8.0)          # nominal 0.08, not the real 0.05
+
+    def test_short_history_and_stale_nav_have_no_ranking_position(self):
+        """R4: < 36 months or an NAV older than 60 days -> listed apart with the reason, never ranked."""
+        wb, _ = _workbook(_content_conn())
+        for sheet in ("3_Rentabilidad", "4_Riesgo", "5_Consistencia", em.PRESERVATION_SHEET):
+            ranked, unranked = _block_isins(wb[sheet])
+            assert set(ranked) == {LONG, OLD}, sheet
+            assert unranked[SHORT].startswith("historia < 36")
+            assert unranked[STALE].startswith("NAV de hace mas de 60")
+
+    def test_values_are_unrounded_and_formatted(self):
+        """R6: the cell holds the stored value times its scale; rounding is only the number format."""
+        wb, facts = _workbook(_content_conn())
+        ws, f = wb["3_Rentabilidad"], facts["3_Rentabilidad"]
+        col = 2 + next(i for i, c in enumerate(f.cols) if c is em.C_SHARPE)
+        row = next(r for r in f.ranked_rows if ws.cell(r, 2).value == LONG)
+        assert ws.cell(row, col).value == _SHARPE
+        assert ws.cell(row, col).number_format == "0.00"
+
+    def test_objective_margin_and_coverage(self):
+        """Ruling 2: margin = nominal return - mean IPC+M3+2 % of the fund's window; n/a below 80 % coverage."""
+        rows = {r[0]: r for r in em.q_preservacion(_content_conn())}
+        target, margin, coverage = rows[LONG][6], rows[LONG][7], rows[LONG][8]
+        assert target == pytest.approx(7.0, abs=1e-9)
+        assert margin == pytest.approx(1.0, abs=1e-9)
+        assert coverage == pytest.approx(100.0)
+        assert rows[OLD][6] is None and rows[OLD][7] is None and rows[OLD][8] < 80.0
+
+    def test_objective_window_without_data(self):
+        import pandas as pd
+        assert em.objective_for_window(pd.Series(dtype=float), _date(2020, 1, 31), _date(2026, 1, 31)) == (None, 0.0)
+
+
+class TestReportGate:
+    def _verdict(self, wb, conn, facts):
+        gate = em.run_report_gate(wb, conn, facts, _TODAY, "seed")
+        return gate["verdict"], {c["code"]: c["status"] for c in gate["checks"]}
+
+    def test_clean_report_is_verified(self):
+        conn = _content_conn()
+        wb, facts = _workbook(conn)
+        verdict, st = self._verdict(wb, conn, facts)
+        assert verdict == em.VERIFIED, st
+        assert st["AUDIT_ORDER"] == "WARN"                      # no P2 audit persisted in the test database
+        assert all(v == "PASS" for k, v in st.items() if k != "AUDIT_ORDER")
+
+    def test_tampered_cell_fails_reconciliation(self):
+        conn = _content_conn()
+        wb, facts = _workbook(conn)
+        ws, f = wb["3_Rentabilidad"], facts["3_Rentabilidad"]
+        col = 2 + next(i for i, c in enumerate(f.cols) if c is em.C_SHARPE)
+        ws.cell(f.ranked_rows[0], col).value = 9.99
+        verdict, st = self._verdict(wb, conn, facts)
+        assert verdict == em.UNVERIFIED and st["RECONCILIATION"] == "FAIL"
+
+    def test_injected_out_of_universe_isin_fails(self):
+        conn = _content_conn()
+        wb, facts = _workbook(conn)
+        wb["4_Riesgo"].cell(facts["4_Riesgo"].ranked_rows[0], 2).value = OUT
+        verdict, st = self._verdict(wb, conn, facts)
+        assert verdict == em.UNVERIFIED and st["UNIVERSE"] == "FAIL"
+
+    def test_dropped_rows_fail_completeness(self, monkeypatch):
+        """A sheet that loses its rows (the macro sheet came out empty during development) fails the gate."""
+        conn = _content_conn()
+        monkeypatch.setattr(em, "q_macro_betas", lambda c: [])
+        wb, facts = _workbook(conn)
+        verdict, st = self._verdict(wb, conn, facts)
+        assert verdict == em.UNVERIFIED and st["COMPLETENESS"] == "FAIL"
+
+    def test_duplicate_metric_version_fails_unique_keys(self):
+        conn = _content_conn()
+        conn.execute("INSERT INTO fund_metrics (isin, metric, horizon, value, real_flag, calculation_date, "
+                     "metric_version, source_rows) VALUES (%s, 'return_ann', 'since_inception', 0.5, 0, "
+                     "'2026-12-13', 'v2', 142)", (LONG,))
+        wb, facts = _workbook(conn)
+        verdict, st = self._verdict(wb, conn, facts)
+        assert verdict == em.UNVERIFIED and st["UNIQUE_KEYS"] == "FAIL"
+
+    def test_ranked_fund_without_history_fails(self):
+        conn = _content_conn()
+        wb, facts = _workbook(conn)
+        ws, f = wb["3_Rentabilidad"], facts["3_Rentabilidad"]
+        col = 2 + next(i for i, c in enumerate(f.cols) if c.src == "meses")
+        ws.cell(f.ranked_rows[0], col).value = 5
+        verdict, st = self._verdict(wb, conn, facts)
+        assert verdict == em.UNVERIFIED and st["HISTORY"] == "FAIL"
+
+    def test_end_to_end_cover_banner_sidecar_and_exit_codes(self, tmp_path, monkeypatch, capsys):
+        """The banner opens the cover, the sidecar carries the verdict; --strict-gate exits 3 on NO VERIFICADO."""
+        import json
+        import unittest.mock as mock
+        conn = _NoClose(_content_conn())
+        with mock.patch.object(em, "get_connection", return_value=conn):
+            assert em.main(["--output", str(tmp_path / "ok"), "--min-fondos", "0", "--strict-gate"]) == 0
+            xlsx = next((tmp_path / "ok").glob("*.xlsx"))
+            sidecar = json.loads(xlsx.with_suffix(".gate.json").read_text(encoding="utf-8"))
+            assert sidecar["verdict"] == em.VERIFIED
+            assert openpyxl.load_workbook(xlsx)["0_Portada"]["A1"].value == "PUERTA DE CONTENIDO: VERIFICADO"
+
+            monkeypatch.setattr(em, "run_report_gate", lambda *a, **k: {
+                "verdict": em.UNVERIFIED, "checks": [em._check("UNIVERSE", False, "forced")]})
+            assert em.main(["--output", str(tmp_path / "ko"), "--min-fondos", "0", "--strict-gate"]) == em.GATE_RC
+            assert em.main(["--output", str(tmp_path / "ko2"), "--min-fondos", "0"]) == 0
+            assert "[GATE:P2_REPORT_UNVERIFIED]" in capsys.readouterr().err
+            xlsx = next((tmp_path / "ko2").glob("*.xlsx"))
+            assert openpyxl.load_workbook(xlsx)["0_Portada"]["A1"].value == "PUERTA DE CONTENIDO: NO VERIFICADO"

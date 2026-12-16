@@ -1,15 +1,16 @@
 # Package: P2 report remediation, ticket FND-0504
 
-One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (package opened).
+One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (slice 1 delivered).
 
-**Status: DEFERRED.** The code is queued as one package after the January 2027 DRAFT is built and signed off and the 12-25 freeze is lifted (owner directive, 2026-12-15).
-- `revisit_by` 2027-01-18. Only the date brings the ticket back; the event text is informative.
-- On 01-18, if the DRAFT is not signed off, the ticket goes back to DEFERRED with a new date.
+**Status: OPEN, being worked.** The owner revoked the deferral to 2027-01-18 on 2026-12-16 (transition 1248). The P2 report is a standalone output that does not feed P3 (ruling 1), so its fixes are not held for the January DRAFT.
+- Slice 1 is delivered before the 12-23 18:00 code cut-off, so the 12-25 cycle writes a gated report.
+- Slices 2 and 3 follow without waiting. P3 is not touched.
 
-**Quarantine until FND-0504 closes:** every `out/reports/p2/p2_metricas_*.xlsx` is unfit for decisions without a manual review of universe membership and of the real/nominal basis. This includes the reports of the 12-25 cycle and January 2027 (log 3972).
-- `[CARGA MANUAL]` until slice 1 delivers the automated replacement: the `UNVERIFIED` cover banner and the R18 gate.
+**Quarantine, replaced by the gate.** From slice 1, every `p2_metricas_*.xlsx` opens with `PUERTA DE CONTENIDO: VERIFICADO | NO VERIFICADO` on `0_Portada` and has a `<report>.gate.json` beside it.
+- A NO VERIFICADO workbook is unfit for decisions.
+- Reports written before slice 1 stay quarantined (log 3972).
 
-**Exit metric:** the slice gates below, all passing on the first report after delivery (manual close condition 265, replaced per slice by a `db_check` plus a `tests_pass` on the delivering sha). Time box: 3 sessions, one per slice.
+**Exit metric:** the slice gates below, all passing on the first report after delivery. Manual close condition 265 is replaced per slice by its check plus a `tests_pass` on the delivering sha. Time box: 3 sessions, one per slice.
 
 ## 1. Object and evidence
 - **What is audited:** `proyecto2/src/analysis/export_metrics.py`, a 13-sheet Excel workbook written by `scripts/launch/P2_calculateIndicators.bat` after every P2 pipeline.
@@ -45,7 +46,7 @@ One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (package o
 | R6 | 43 last-digit differences, from rounding in SQL. | Unrounded values, rounding by `number_format`. |
 | R7 | `6_Crisis` shows annualised returns for 12-20 month windows; `crisis_2020` has 0 rows; it sorts by upside (2022 rallies +116 %). | Cumulative in-window return and `max_dd`; rank on `crisis_stress_score_mdd`; compute 2020 or drop it. |
 | R8 | The Ret/DD ratio mixes bases and has no history floor; the 15 % cap appears nowhere. | Calmar-type ratio on one basis, 36-month floor, flag from `PORTFOLIO_NET_BAND_DD_CAP`. |
-| R9 | `7_Candidatos` is a parallel selection rule (breaks P#11). It colours **Beta Oil** as SRRI (`r[12]`), and its title covers 15 of 17 columns. | Removed (ruling 3). |
+| R9 | `7_Candidatos` is a parallel selection rule (breaks P#11). It colours **Beta Oil** as SRRI (`r[12]`), and its title covers 15 of 17 columns. | Removed (ruling 3); delivered in slice 1. |
 | R10 | 23 macro betas with no adjusted R² and no t or p; 8 % show as 0.0000; an R² ≥ 0.5 is shown red (Monetario median 0.62). | Store the adjusted R² and a significance flag; show standardised, significant betas. P2 calculation change plus a `CALC_VERSION` bump. |
 | R11 | Alpha persistence uses at least 8 overlapping windows; 316 funds have fewer than 12. | Count of independent windows plus a binomial band; hidden below a floor. |
 | R12 | The FX share of return explodes near zero return (±500 % on 12-13). | Contribution in pp per year; share n/a under a return floor; `FX_CONTRIBUTION_PP_LIMIT` flag. |
@@ -67,18 +68,44 @@ One page, rewritten in place, never amended. Last rewrite: 2026-12-16 (package o
 - the Superset datasets (P4)
 
 ## 4. Slices and their gates (one full receipt per slice)
-| Slice | Scope | Gate added (`db_check`) |
-|---|---|---|
-| 1 | R1, R2, R3, R4, R6, R18 framework, `UNVERIFIED` cover banner | 0 out-of-universe rows; 0 lost buckets; 0 mixed-basis rows or ratios; 0 ranked funds under the history floor; 100 % cell reconciliation; report built after the P2 audit |
-| 2 | R5, R7, R8, R9, R12 | `crisis_2020` > 0 rows and crisis figures cumulative in-window; FX in pp/yr, n/a under the return floor; `7_Candidatos` absent |
-| 3 | R10, R11, R13, R14 | every macro beta with t or p and adjusted R²; insignificant betas flagged |
-| optional | R15, R16, R17, R19 | if slice 3 overruns, split into a child ticket (`SPLIT_FROM` FND-0504, DEFERRED with a date) **before** FND-0504 closes |
+| Slice | Scope | Gate (R18 check in the export) | State |
+|---|---|---|---|
+| 1 | R1, R2, R3, R4, R6, R9, R18 framework, cover banner | UNIVERSE, SRRI_BUCKETS, BASIS, HISTORY, COMPLETENESS, RECONCILIATION, UNIQUE_KEYS: FAIL = NO VERIFICADO; AUDIT_ORDER: WARN until the launcher change | delivered 2026-12-16 |
+| 2 | R5, R7, R8, R12 | `crisis_2020` > 0 rows and crisis figures cumulative in-window; FX in pp/yr, n/a under the return floor | next |
+| 3 | R10, R11, R13, R14 | every macro beta with t or p and adjusted R²; insignificant betas flagged | |
+| optional | R15, R16, R17, R19 | if slice 3 overruns, split into a child ticket (`SPLIT_FROM` FND-0504, DEFERRED with a date) **before** FND-0504 closes | |
+
+### Slice 1 as delivered
+- **One read path.** Every sheet is pivoted in Python from two static reads: the universe (`in_current_universe = 1` joined to `nav_sources`), and a panel of `fund_metrics` restricted to the universe.
+  - No query is built by string concatenation, so the SQL sweep now EXPLAINs all of them; its 11 export allowlist entries were removed.
+  - Each column is declared once (`Col`: metric, horizon, `real_flag`, scale, format, basis), and the header is generated with its basis suffix.
+  - Each sheet's row selection is declared once (`SHEET_SELECTION`).
+- **Basis.** Everything is nominal, except `3b_Preservacion`.
+  - `3b_Preservacion` shows the nominal and the `real (IPC)` return, the mean IPC+M3+2 % objective over the fund's NAV window, the margin in pp, and the objective's coverage.
+  - Below `P3_FUND_NAV_MIN_COVERAGE` (80 %) coverage, the margin is n/d.
+  - `4_Riesgo` uses nominal/nominal, and its 2 % return filter is gone.
+  - `12_Tendencia` lost its "Ret slope" columns: P2 stores `return_ann_slope` only as real. A nominal slope needs a P2 calculation change (slice 3 candidate).
+- **Rankings.** A fund gets a position only with ≥ `MIN_NAV_MACRO` (36) NAV months and a last NAV ≤ `P3_FUND_NAV_MAX_AGE_DAYS` (60) days old. The rest are listed under the ranking, with no position and with the reason.
+- **R9 brought forward from slice 2.** `7_Candidatos` is removed; it was a selection rule, which ruling 3 forbids, and it mixed bases. `13_Fuera_Universo` lists the out-of-universe funds with their NAV source status.
+- **Gate checks.**
+  - COMPLETENESS recounts each sheet's selection with a separate SQL read. It was added because development produced an empty `8_Macro_Betas` that the other checks did not see.
+  - RECONCILIATION compares a seeded sample of 50 rows per sheet with an independent read, requiring exact equality.
+- **Exit codes.**
+  - A NO VERIFICADO report exits 0 and prints `[GATE:P2_REPORT_UNVERIFIED]` on stderr. `--strict-gate` turns it into RC 3.
+  - The launchers do not pass `--strict-gate` yet. Mapping RC 3 and moving the export after the POST audit is a separate launcher change, committed only if it carries no batch risk.
+- **Live run 2026-12-16** (read-only, to a scratch folder): VERIFICADO in 49 s.
+  - 2,942 funds in the universe, 833 out.
+  - SRRI buckets 2,904 = population, with 106 at SRRI 7 and 5 not computable.
+  - 6,150 cells reconciled with 0 differences.
+  - 2,820 ranked and 84 without a position in `3_Rentabilidad`.
+  - AUDIT_ORDER WARN: the last FULL P2 audit is from 12-12; the data has `load_ts` 12-13.
 
 ## 5. Backlog record
-- **FND-0504:** CHG, MEDIUM, DEFERRED.
-  - Logs: 3969 (opening), 3971 (rulings and units), 3972 (quarantine), 3974 (deferral).
+- **FND-0504:** CHG, MEDIUM, OPEN.
+  - Transitions: deferred (event 1247), reopened by owner override (1248).
+  - Logs: 3969 (opening), 3971 (rulings and units), 3972 (quarantine), 3974 (deferral), plus the slice 1 delivery log.
   - 8 declared modules; manual close condition 265.
 - **Links:**
-  - RELATED CONFIRMED: FND-0306 (lineage fingerprint) and FND-0438 (the 12-13 clean-up, the freeze and the January DRAFT).
+  - RELATED CONFIRMED: FND-0306 (lineage fingerprint) and FND-0438 (the 12-13 clean-up).
   - REJECTED: FND-0471, FND-0239.
 - **No separate lineage ticket.** The 12-13 change is explained (FND-0438 log 3824). The remaining blind spot is that `lineage.py` v1 counts rows and does not hash content. It is recorded on FND-0306 (log 3973).
