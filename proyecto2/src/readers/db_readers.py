@@ -8,6 +8,7 @@ desde las tablas internas. No realizan llamadas externas.
 
   NAV
     load_nav(conn, isin)          -> DataFrame[date, nav]
+    load_nav_class_currency(conn, isin) -> DataFrame[date, nav] (no EUR view; FND-0501)
     get_isins_with_nav(conn)      -> list[str]
 
   IPC
@@ -41,6 +42,26 @@ from shared.nav_month_end import align_nav_long   # FND-0300
 # NAV
 # ============================================================
 
+def load_nav_class_currency(conn: "psycopg.Connection", isin: str) -> pd.DataFrame:
+    """The stored monthly NAV of a fund in its class currency (fund_nav_monthly as is: no EUR view, no month-end label).
+
+    DataFrame[date (datetime64), nav (float)] ascending; empty if the fund has no rows. load_nav builds on it; FND-0501
+    step 4 validates it directly for a fund the EUR view excludes (load_nav returns that fund empty, so validate_nav
+    never saw its series and a garbage series stayed data_status='OK')."""
+    rows = conn.execute("""
+        SELECT Date AS date, NAV AS nav
+        FROM fund_nav_monthly
+        WHERE ISIN = %s
+        ORDER BY Date
+    """, (isin,)).fetchall()
+    if not rows:
+        return pd.DataFrame(columns=["date", "nav"])
+    df = pd.DataFrame(rows, columns=["date", "nav"])
+    df["date"] = pd.to_datetime(df["date"])
+    df["nav"]  = df["nav"].astype(float)
+    return df
+
+
 def load_nav(conn: "psycopg.Connection", isin: str) -> pd.DataFrame:
     """
     Carga la serie NAV mensual de un fondo desde fund_nav_monthly.
@@ -51,20 +72,9 @@ def load_nav(conn: "psycopg.Connection", isin: str) -> pd.DataFrame:
     Ordenado por fecha ascendente.
     Devuelve DataFrame vacío si el fondo no tiene datos.
     """
-    ph = "%s"
-    rows = conn.execute(f"""
-        SELECT Date AS date, NAV AS nav
-        FROM fund_nav_monthly
-        WHERE ISIN = {ph}
-        ORDER BY Date
-    """, (isin,)).fetchall()
-
-    if not rows:
-        return apply_eur_view(conn, isin, pd.DataFrame(columns=["date", "nav"]))
-
-    df = pd.DataFrame(rows, columns=["date", "nav"])
-    df["date"] = pd.to_datetime(df["date"])
-    df["nav"]  = df["nav"].astype(float)
+    df = load_nav_class_currency(conn, isin)
+    if df.empty:
+        return apply_eur_view(conn, isin, df)
     # FND-0243: EUR view of the class-currency NAV (identity while EUR_NAV_CONVERSION_ENABLED is off), converted at the real pricing date;
     # FND-0300: then the month-end label of each month-closing NAV (identity while NAV_MONTH_END_ALIGN_ENABLED is off)
     return align_nav_long(apply_eur_view(conn, isin, df))

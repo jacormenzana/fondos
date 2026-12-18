@@ -107,6 +107,7 @@ proyecto2/
       test_sovereign_yield_chain_fnd0317.py
       test_sovereign_yield_series_fnd0294.py
     pipeline/
+      test_ccy_excluded_nav_check_fnd0501.py
       test_family_versioning_fnd0236_pg.py
       test_family_versioning_wiring_fnd0236.py
       test_metric_state_scoped_run_fnd0144.py

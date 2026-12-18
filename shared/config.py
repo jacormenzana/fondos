@@ -990,6 +990,22 @@ NAV_STALE_FLAT_MIN_JUMP: float = 0.40
 # at most nav_currency_label.MAX_STEP (3 %) at every label change are relabelled; the rest are held and printed. The label feeds no calculation (the EUR
 # view reads fund_currency), so no value, metric or fingerprint changes. Rollback = False: labels drift again until the CLI is run by hand.
 NAV_CURRENCY_RELABEL_ENABLED: bool = True
+# FND-0501 step 3 (owner ruling 2026-12-18: the daily table is the single source of truth): after each daily write of a load / update batch,
+# proyecto2/src/discovery/nav_discovery.py rebuilds the fund's monthly rows from fund_nav_daily (last daily row of each month, after the same
+# _normalize_nav_scale) and rewrites only the months that differ; months with no daily row are never touched. Measured 2026-12-18: 24 monthly
+# rows of 3 funds differ in value from their daily (all > 50 %), 56 differ only in date (equal values). Rollback = False: the monthly rows are
+# written from the fetched batch again, as before.
+NAV_MONTHLY_FROM_DAILY_ENABLED: bool = True
+# FND-0501 step 5: at the end of every load / update / recalculate-monthly run, nav_discovery prints [DQ-NAVALIGN] WARNING for every fund whose
+# monthly and daily NAV on the same date differ by more than NAV_MONTHLY_DAILY_MAX_RATIO either way (live 2026-12-18: 3 funds, 24 dates, worst
+# x237). Read-only; it never fails the run. Rollback = False: no check.
+NAV_MONTHLY_DAILY_CHECK_ENABLED: bool = True
+NAV_MONTHLY_DAILY_MAX_RATIO: float = 1.5
+# FND-0501 step 4: proyecto2/src/pipeline/run_pipeline.py runs validate_nav and validate_nav_stale_flat on the class-currency monthly series of a fund the
+# EUR view excludes (unknown or unconvertible class currency), BEFORE its CCY_EXCLUDED clearing: a failing series is quarantined (data_status='INVALID_NAV',
+# counted in the quarantine alert) instead of staying 'OK'; a passing one resets INVALID_NAV to 'OK'. Live 2026-12-18: 15 excluded funds, 2 fail
+# (LU2536453348, LU2536454403: >8x jumps). Metrics are unchanged either way (an excluded fund has none). Rollback = False: excluded funds are not price-checked.
+NAV_VALIDATE_CCY_EXCLUDED_ENABLED: bool = True
 # FND-0392 (WS0.5 of the P2 audit escalation epic FND-0391, plan amendment A5): a MONTHLY NAV that moves by NAV_UNSHARED_JUMP_MIN_ABS_RET or more in ONE calendar month while the funds of its
 # Fund_Nature did not is a level shift, not a traded price (DE000DWS3LN1: 565 -> 1,090 in 2026-08, +92.9 %, which put momentum_1y at +2,264 %; validate_nav's 8x test and the stale-flat rule both pass it).
 # "Not shared" = at least NAV_UNSHARED_JUMP_MIN_PEERS peers report that month AND at most NAV_UNSHARED_JUMP_MAX_PEER_SHARE of them moved the same way by at least half as much AND the fund's move differs from

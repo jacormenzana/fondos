@@ -110,7 +110,7 @@ def _drive(monkeypatch, world, isins):
     monkeypatch.setattr(nd, "_splice_new_chart_batch", lambda conn, isin, rows: rows)
     monkeypatch.setattr(nd, "_gate_nav_batch", lambda isin, rows: rows)
     monkeypatch.setattr(nd, "_write_nav_rows_daily", lambda conn, rows, dry_run: len(rows))
-    monkeypatch.setattr(nd, "_write_nav_rows", lambda conn, rows, dry_run: len(rows))
+    monkeypatch.setattr(nd, "_write_monthly", lambda conn, isin, rows, dry_run: len(rows))   # FND-0501: the monthly write seam
     monkeypatch.setattr(nd, "_resample_to_monthly", lambda rows: [{"Date": "2026-10-31"}])
     return nd.run_load(_Conn(), isins, "2000-01-01", False, False, bearer_token=f"tok-{world.now}")
 
@@ -179,7 +179,7 @@ def test_a_failed_renewal_still_surfaces_as_source_unavailable(monkeypatch, caps
     monkeypatch.setattr(nd, "_download_nav_daily", world.download)
     for name, fn in (("_auto_freeze_stale_navs", lambda c, d: None), ("_splice_new_chart_batch", lambda c, i, r: r),
                      ("_gate_nav_batch", lambda i, r: r), ("_write_nav_rows_daily", lambda c, r, d: len(r)),
-                     ("_write_nav_rows", lambda c, r, d: len(r)), ("_resample_to_monthly", lambda r: [{"Date": "2026-10-31"}])):
+                     ("_write_monthly", lambda c, i, r, d: len(r)), ("_resample_to_monthly", lambda r: [{"Date": "2026-10-31"}])):
         monkeypatch.setattr(nd, name, fn)
     token = f"tok-{world.now}"
     first_get = {"n": 0}

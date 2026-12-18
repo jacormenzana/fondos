@@ -68,5 +68,8 @@ def test_the_defaults_come_from_the_config_and_the_pipeline_calls_the_check_on_t
     from shared import config
     assert config.NAV_STALE_FLAT_ENABLED is True and config.NAV_STALE_FLAT_MIN_RUN == 12 and config.NAV_STALE_FLAT_MIN_JUMP == 0.40
     src = (_ROOT / "proyecto2" / "src" / "pipeline" / "run_pipeline.py").read_text(encoding="utf-8")
-    assert src.count("validate_nav_stale_flat(") == 1                                          # the daily window (validate_nav(nav_sh)) keeps validate_nav alone
+    # Monthly series only: the main path (nav_df) and, FND-0501 step 4, the class-currency series of a fund the EUR view excludes (raw);
+    # the daily window (validate_nav(nav_sh)) keeps validate_nav alone
+    assert src.count("validate_nav_stale_flat(") == 2
+    assert "ok, err = validate_nav_stale_flat(nav_df)" in src and "ok, err = validate_nav_stale_flat(raw)" in src
     assert "ok_sh, err_sh = validate_nav(nav_sh)" in src

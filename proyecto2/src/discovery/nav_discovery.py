@@ -248,8 +248,12 @@ def _resample_to_monthly(rows: list[dict]) -> list[dict]:
     Equivalente a un resample mensual a fin de mes.
     """
     # Agrupar por YYYY-MM, quedarse con la fecha mas alta de cada grupo
+    # FND-0501: las filas leidas de Postgres (fund_nav_daily) traen Date como datetime.date, no str; sin
+    # normalizar, row["Date"][:7] lanzaba TypeError y el modo recalculate-monthly abortaba en el primer ISIN.
     monthly: dict[str, dict] = {}
     for row in rows:
+        if not isinstance(row["Date"], str):
+            row = {**row, "Date": row["Date"].isoformat()[:10]}
         key = row["Date"][:7]   # YYYY-MM
         if key not in monthly or row["Date"] > monthly[key]["Date"]:
             monthly[key] = row
@@ -857,6 +861,81 @@ def _write_nav_rows(conn, rows, dry_run) -> int:
     return len(rows)
 
 
+_DAILY_COLS = ["ISIN", "Date", "NAV", "NAV_Currency", "NAV_Type", "Is_Estimated", "Data_Source"]
+
+
+def _nav_equal(a, b) -> bool:
+    return a is not None and b is not None and abs(float(a) - float(b)) <= 1e-9 * max(1.0, abs(float(b)))
+
+
+def _plan_monthly_from_daily(conn, isin: str) -> tuple[list, list]:
+    """FND-0501 step 3: what fund_nav_monthly must become for `isin` so that every month that has daily rows holds
+    exactly the last daily row of that month, after the same _normalize_nav_scale every monthly write applies (the
+    rule of run_recalculate_monthly, read here as one row per month). Months with no daily row are never touched
+    (MORNINGSTAR-only history kept as is). Returns (months_to_delete, rows_to_insert); both empty = already aligned."""
+    daily = conn.execute(
+        "SELECT DISTINCT ON (date_trunc('month', date)) isin, date, nav, nav_currency, nav_type, is_estimated, data_source "
+        "FROM fund_nav_daily WHERE isin = %s AND data_source = 'MORNINGSTAR_CHART' "
+        "ORDER BY date_trunc('month', date), date DESC",
+        (isin,),
+    ).fetchall()
+    month_ends = _resample_to_monthly([dict(zip(_DAILY_COLS, r)) for r in daily])
+    target = {r["Date"][:7]: r for r in _normalize_nav_scale(month_ends)}
+    current: dict[str, list] = {}
+    for d, nav, ccy in conn.execute(
+        "SELECT date, nav, nav_currency FROM fund_nav_monthly WHERE isin = %s ORDER BY date", (isin,)
+    ).fetchall():
+        current.setdefault(str(d)[:7], []).append((str(d)[:10], nav, ccy))
+    stale, insert = [], []
+    for month in sorted(r["Date"][:7] for r in month_ends):
+        want, have = target.get(month), current.get(month, [])
+        if want is None:                       # a month-end _normalize_nav_scale drops as an isolated spike
+            if have:
+                stale.append(month)
+            continue
+        if (len(have) == 1 and have[0][0] == want["Date"] and _nav_equal(have[0][1], want["NAV"])
+                and have[0][2] == want["NAV_Currency"]):
+            continue
+        if have:
+            stale.append(month)
+        insert.append(want)
+    return stale, insert
+
+
+def _sync_monthly_from_daily(conn, isin: str, dry_run: bool) -> int:
+    """FND-0501 step 3 (owner ruling 2026-12-18: the daily table is the single source of truth): rewrite only the
+    months of `isin` whose monthly row differs from the last daily row of the month. Literal SQL, no commit (the
+    caller batches commits). Returns the monthly rows written."""
+    stale, insert = _plan_monthly_from_daily(conn, isin)
+    if dry_run or not (stale or insert):
+        return 0
+    executemany(
+        conn,
+        "DELETE FROM fund_nav_monthly WHERE isin=%s AND substr(date::text,1,7)=%s",
+        [(isin, m) for m in stale],
+    )
+    executemany(conn, """
+        INSERT INTO fund_nav_monthly
+            (isin, date, nav, nav_currency, nav_type, is_estimated, data_source)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (isin, date) DO NOTHING
+    """, [(r["ISIN"], r["Date"], r["NAV"], r["NAV_Currency"],
+           r["NAV_Type"], r["Is_Estimated"], r["Data_Source"]) for r in insert])
+    return len(insert)
+
+
+def _write_monthly(conn, isin: str, monthly_rows: list, dry_run: bool) -> int:
+    """FND-0501 step 3: the monthly write after each daily write of a batch. With NAV_MONTHLY_FROM_DAILY_ENABLED the
+    monthly rows are rebuilt from fund_nav_daily (which the daily write above has just updated in this transaction)
+    instead of from the fetched batch, so a batch that the daily gates reject or the splice re-anchors can never leave
+    a monthly row the daily table does not hold (LU2473381015: 24 monthly rows x235 off the daily since 2026-09-13).
+    Dry run and switch OFF keep the batch write."""
+    from shared import config as _cfg
+    if getattr(_cfg, "NAV_MONTHLY_FROM_DAILY_ENABLED", False) and not dry_run:
+        return _sync_monthly_from_daily(conn, isin, dry_run)
+    return _write_nav_rows(conn, monthly_rows, dry_run)
+
+
 _DAILY_SPIKE_MAX_MOVE = 0.30      # FND-0177 rule B: an isolated daily move beyond +/-30% that reverts next day is a bad print
 _DAILY_SEAM_RATIO = 8.0           # FND-0177: a PERSISTENT level shift >= 8x is a scale seam (same threshold as validate_nav)
 
@@ -1462,7 +1541,7 @@ def run_load(conn, isins, desde, dry_run, verbose, force=False, bearer_token=Non
                 rnav_rows = _gate_nav_batch(risin, rnav_rows)
                 _rl_d_wr   = _write_nav_rows_daily(conn, rnav_rows, dry_run)
                 _rl_m_rows = _resample_to_monthly(rnav_rows)
-                _rl_m_wr   = _write_nav_rows(conn, _rl_m_rows, dry_run)
+                _rl_m_wr   = _write_monthly(conn, risin, _rl_m_rows, dry_run)
                 total_written += _rl_m_wr
                 _dr_par = f"{rnav_rows[0]['Date']} -> {rnav_rows[-1]['Date']}"
                 print(
@@ -1515,7 +1594,7 @@ def run_load(conn, isins, desde, dry_run, verbose, force=False, bearer_token=Non
                         rnav_rows = _gate_nav_batch(risin, rnav_rows)
                         _rl_d_wr   = _write_nav_rows_daily(conn, rnav_rows, dry_run)
                         _rl_m_rows = _resample_to_monthly(rnav_rows)
-                        _rl_m_wr   = _write_nav_rows(conn, _rl_m_rows, dry_run)
+                        _rl_m_wr   = _write_monthly(conn, risin, _rl_m_rows, dry_run)
                         total_written += _rl_m_wr
                         print(f"-> {_rl_d_wr}d/{_rl_m_wr}m", flush=True)
                         ok_count += 1
@@ -1681,7 +1760,7 @@ def run_load(conn, isins, desde, dry_run, verbose, force=False, bearer_token=Non
         nav_rows = _gate_nav_batch(isin, nav_rows)
         daily_written   = _write_nav_rows_daily(conn, nav_rows, dry_run)
         monthly_rows    = _resample_to_monthly(nav_rows)
-        monthly_written = _write_nav_rows(conn, monthly_rows, dry_run)
+        monthly_written = _write_monthly(conn, isin, monthly_rows, dry_run)
         total_written  += monthly_written
         display_m   = len(monthly_rows) if dry_run else monthly_written
         display_d   = len(nav_rows)     if dry_run else daily_written
@@ -1970,7 +2049,7 @@ def run_update(conn, dry_run, bearer_token=None, stale_days=3, monthly_grain=Fal
         nav_rows = _gate_nav_batch(isin, nav_rows)
         daily_written = _write_nav_rows_daily(conn, nav_rows, dry_run)
         monthly_rows  = _resample_to_monthly(nav_rows)
-        written       = _write_nav_rows(conn, monthly_rows, dry_run)
+        written       = _write_monthly(conn, isin, monthly_rows, dry_run)
         total_written += written
         _elapsed    = (datetime.now() - _t0).total_seconds()
         _elapsed_ms = round(_elapsed * 1000)
@@ -2176,6 +2255,46 @@ def _sync_currency_labels(conn, dry_run: bool) -> dict:
     return res
 
 
+_ALIGN_SQL = """
+    SELECT m.isin, count(*) AS n_dates, min(m.date) AS first_date, max(m.date) AS last_date,
+           max(greatest(m.nav / d.nav, d.nav / m.nav)) AS worst_ratio
+      FROM fund_nav_monthly m
+      JOIN fund_nav_daily d ON d.isin = m.isin AND d.date = m.date
+     WHERE m.nav > 0 AND d.nav > 0 AND greatest(m.nav / d.nav, d.nav / m.nav) > %s
+     GROUP BY m.isin
+     ORDER BY m.isin
+"""
+
+
+def _check_monthly_daily_alignment(conn, max_ratio: float | None = None, show: int = 20) -> dict:
+    """FND-0501 step 5: after every NAV run, flag every fund whose monthly and daily prices on the same date differ by
+    more than NAV_MONTHLY_DAILY_MAX_RATIO (x1.5) either way. Read-only, ~1.5 s on the live tables; it never fails the
+    run (an error is printed and rolled back). Returns {"funds": {isin: (n_dates, first, last, worst)}, "error": str|None},
+    or {} when NAV_MONTHLY_DAILY_CHECK_ENABLED is off."""
+    from shared import config as _cfg
+    if not getattr(_cfg, "NAV_MONTHLY_DAILY_CHECK_ENABLED", False):
+        return {}
+    ratio = float(max_ratio if max_ratio is not None else getattr(_cfg, "NAV_MONTHLY_DAILY_MAX_RATIO", 1.5))
+    try:
+        rows = conn.execute(_ALIGN_SQL, (ratio,)).fetchall()
+    except Exception as exc:                     # a check never breaks the NAV run
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        print(f"[DQ-NAVALIGN] WARNING check failed: {type(exc).__name__}: {exc}", flush=True)
+        return {"funds": {}, "error": f"{type(exc).__name__}: {exc}"}
+    funds = {r[0]: (int(r[1]), str(r[2])[:10], str(r[3])[:10], float(r[4])) for r in rows}
+    if not funds:
+        print(f"[DQ-NAVALIGN] OK monthly = daily on every shared date (ratio <= {ratio:g})", flush=True)
+    else:
+        print(f"[DQ-NAVALIGN] WARNING {len(funds)} fund(s) with monthly vs daily ratio > {ratio:g} on the same date "
+              f"({sum(v[0] for v in funds.values())} date(s)); fix: nav_discovery --mode recalculate-monthly --isin <ISIN>", flush=True)
+        for isin, (n, first, last, worst) in list(funds.items())[:show]:
+            print(f"[DQ-NAVALIGN] WARNING {isin} {n} date(s) {first}..{last} worst x{worst:.2f}", flush=True)
+    return {"funds": funds, "error": None}
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Descubrimiento y descarga NAV via Morningstar (mstarpy 8.x)"
@@ -2307,6 +2426,7 @@ def main():
 
     if args.mode in ("load", "update", "recalculate-monthly"):
         _sync_currency_labels(conn, dry_run=args.dry_run)
+        _check_monthly_daily_alignment(conn)
 
     conn.close()
     return rc or 0      # run_load / run_update: RC_SOURCE_UNAVAILABLE when the NAV source was unavailable

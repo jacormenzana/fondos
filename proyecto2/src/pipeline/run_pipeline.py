@@ -89,7 +89,7 @@ from shared import p2_dq_gate                                 # FND-0438: the da
 from shared.eur_nav import is_excluded as eur_excluded, ATTR as EUR_ATTR   # FND-0243
 from shared.eur_nav import assert_release_coupling                          # FND-0243 D4
 from src.readers.db_readers import (
-    load_nav, get_isins_with_nav, nav_universe_exclusions, p2_01_check, load_ipc, ipc_available, load_nav_daily,
+    load_nav, load_nav_class_currency, get_isins_with_nav, nav_universe_exclusions, p2_01_check, load_ipc, ipc_available, load_nav_daily,
     load_rf_rate,                    # §4g — historical risk-free rate (€STR proxy)
     count_isins_with_new_nav,        # P2-04 preflight
     load_ts_cohort,                  # observability: load_ts cohort (two-timestamp model)
@@ -599,6 +599,34 @@ def _quarantine_invalid_nav(
         conn.execute("ROLLBACK")
         raise
     return n
+
+
+def _validate_ccy_excluded_nav(conn: "psycopg.Connection", isin: str) -> tuple:
+    """FND-0501 step 4: the price checks for a fund the EUR view excludes, run on its class-currency series (load_nav
+    returns such a fund empty, so validate_nav never ran and LU2536453348 / LU2536454403, x1013 and x0.028 jumps, stayed
+    'OK'). Same two checks as the main path's monthly series: validate_nav, then validate_nav_stale_flat. (ok, err)."""
+    raw = load_nav_class_currency(conn, isin)
+    if raw.empty:
+        return True, None
+    ok, err = validate_nav(raw)
+    if ok:
+        ok, err = validate_nav_stale_flat(raw)
+    return ok, err
+
+
+def _reset_invalid_nav_flag(conn: "psycopg.Connection", isin: str, dry_run: bool) -> None:
+    """FND-0501 step 4: an excluded fund never reaches the compute, so the reset after a successful compute never runs
+    for it; once its class-currency series passes the checks again, INVALID_NAV goes back to 'OK' here. Own transaction,
+    like _quarantine_invalid_nav."""
+    if dry_run:
+        return
+    begin_immediate(conn)
+    try:
+        conn.execute("UPDATE nav_sources SET data_status='OK' WHERE isin=%s AND data_status='INVALID_NAV'", (isin,))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
 
 
 def _delete_fund_derived_rows(conn: "psycopg.Connection", isin: str) -> int:
@@ -1422,6 +1450,19 @@ def run(
                 # metrics an earlier run wrote on the class-currency NAV are cleared (fail-closed, same as
                 # FND-0168) so P3 never scores them. It recovers by itself once the currency is resolved.
                 if eur_excluded(nav_df):
+                    # FND-0501 step 4: the price checks first, on the class-currency series, so a garbage series shows INVALID_NAV, not 'OK'
+                    if shared_config.NAV_VALIDATE_CCY_EXCLUDED_ENABLED:
+                        ok_x, err_x = _validate_ccy_excluded_nav(conn, isin)
+                        if not ok_x:
+                            n_warnings += 1
+                            _log(conn, isin, "NAV_LOAD", "WARN", None, f"{err_x} (serie en divisa de clase; excluido de la vista EUR)", dry_run)
+                            n_cleared = _quarantine_invalid_nav(conn, isin, dry_run)   # FND-0164
+                            n_quarantined += 1
+                            _log(conn, isin, "NAV_LOAD", "QUARANTINE", None,
+                                 f"{n_cleared} filas fund_metrics eliminadas; data_status=INVALID_NAV", dry_run)
+                            n_skipped += 1
+                            continue
+                        _reset_invalid_nav_flag(conn, isin, dry_run)
                     n_cleared = _clear_insufficient_history(conn, isin, dry_run)
                     _log(conn, isin, "NAV_LOAD", "CCY_EXCLUDED", None,
                          f"{nav_df.attrs[EUR_ATTR]}: sin divisa de clase convertible a EUR; "
