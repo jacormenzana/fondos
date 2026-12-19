@@ -1290,7 +1290,7 @@ _LIVE_REOPEN = ("kind = 'REOPEN' AND NOT EXISTS (SELECT 1 FROM backlog.reopen_ev
 def autopilot_track_record(window_days: int = 30, *, conn=None) -> dict:
     """What shared.backlog_autopilot.mode_change decides from: {'mode', 'decisions', 'contradicted', 'reopened_closures'}. `decisions` = the distinct SHADOW decisions (to act, not to wait) noted by
     system:autopilot since the latest mode event; `contradicted` = how many of them were followed by a (not rescinded) reopening of their ticket; `reopened_closures` = the (not rescinded) reopenings
-    of the last `window_days` days of tickets whose latest closure before the reopening was made by system:autopilot. Read-only; needs the `events` DDL."""
+    of the last `window_days` days, and after the latest ON set by a person (FND-0510), of tickets whose latest closure before the reopening was made by system:autopilot. Read-only; needs the `events` DDL."""
     with _session(conn) as c:
         mode = c.execute("SELECT backlog.fn_autopilot_mode()").fetchone()[0]
         decisions, contradicted = c.execute(
@@ -1300,11 +1300,22 @@ def autopilot_track_record(window_days: int = 30, *, conn=None) -> dict:
             "          ORDER BY l.action_point_id, substring(l.comment from '\\(key [^)]*\\)'), l.log_id) "
             "SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM backlog.reopen_event r WHERE r.action_point_id = n.action_point_id AND r.event_ts > n.log_ts AND " + _LIVE_REOPEN + ")) FROM notes n",
             (AUTOPILOT_ACTOR, _SHADOW_NOTE)).fetchone()
-        (reopened,) = c.execute(
-            "SELECT count(*) FROM backlog.reopen_event r WHERE " + _LIVE_REOPEN + " AND r.event_ts >= now() - make_interval(days => %s) "
-            "AND (SELECT s.actor FROM backlog.status_event s WHERE s.action_point_id = r.action_point_id AND s.to_status = 'CLOSED' AND s.event_ts < r.event_ts ORDER BY s.event_id DESC LIMIT 1) = %s",
-            (int(window_days), AUTOPILOT_ACTOR)).fetchone()
+        (reopened,) = c.execute("SELECT count(*) " + _REOPENED_AUTOPILOT_CLOSURES, (int(window_days), AUTOPILOT_ACTOR)).fetchone()
     return {"mode": str(mode), "decisions": int(decisions), "contradicted": int(contradicted), "reopened_closures": int(reopened)}
+
+
+# FND-0510 (A1): the (not rescinded) reopenings of autopilot closures that the demotion counts. The window starts at the LATER of now - window_days and the latest ON set by a person: the person's
+# ON is a review of the reopenings before it (autopilot_mode.py --set ON names each one), so they never demote it again. A system demotion, SHADOW or OFF never moves the start.
+_REOPENED_AUTOPILOT_CLOSURES = (
+    "FROM backlog.reopen_event r WHERE " + _LIVE_REOPEN + " "
+    "AND r.event_ts >= GREATEST(now() - make_interval(days => %s), (SELECT max(m.event_ts) FROM backlog.autopilot_mode_event m WHERE m.mode = 'ON' AND m.actor LIKE 'human:%%')) "
+    "AND (SELECT s.actor FROM backlog.status_event s WHERE s.action_point_id = r.action_point_id AND s.to_status = 'CLOSED' AND s.event_ts < r.event_ts ORDER BY s.event_id DESC LIMIT 1) = %s")
+
+
+def autopilot_reopened_closures(window_days: int = 30, *, conn=None) -> list:
+    """The ids of the tickets behind autopilot_track_record()['reopened_closures'] (same window, same anchor), sorted. Read-only; needs the `events` DDL."""
+    with _session(conn) as c:
+        return [r[0] for r in c.execute("SELECT DISTINCT r.action_point_id " + _REOPENED_AUTOPILOT_CLOSURES + " ORDER BY 1", (int(window_days), AUTOPILOT_ACTOR)).fetchall()]
 
 
 # --- Backlog v3 W4b (FND-0360): db/pg_backlog/99_modules.sql -- which modules a ticket targets, touched or cites -----------------------------------------------------------------------

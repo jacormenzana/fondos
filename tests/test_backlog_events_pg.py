@@ -409,3 +409,22 @@ def test_only_reopened_autopilot_closures_inside_the_window_count_and_a_rescinde
     assert record(db)["reopened_closures"] == 1
     rescind(db, mine)
     assert record(db)["reopened_closures"] == 0
+
+
+def test_a_persons_on_reviews_the_reopenings_before_it_and_a_system_demotion_never_hides_them(db):
+    """FND-0510 (A1): the reopen window starts at the later of now - 30 d and the latest ON set by a person; the promotion counter is unchanged."""
+    from shared import backlog_client as bc
+    set_mode(db, "ON", AUTO, "twenty uncontradicted decisions: promoted")
+    first = autopilot_closed(db)
+    reopen(db, first)
+    set_mode(db, "SHADOW", AUTO, "two reopened closures in 30 days: demoted")                     # a system demotion is not a review
+    assert record(db)["reopened_closures"] == 1 and bc.autopilot_reopened_closures(conn=db) == [first]
+    set_mode(db, "OFF", OWNER, "a person turns it off: not a review either")
+    assert record(db)["reopened_closures"] == 1
+    set_mode(db, "ON", OWNER, f"owner review: {first} was a real incomplete fix")                 # the person's ON reviews it
+    assert record(db)["reopened_closures"] == 0 and bc.autopilot_reopened_closures(conn=db) == []
+    second = autopilot_closed(db)
+    reopen(db, second)                                                                            # a reopening after the review counts again
+    assert record(db)["reopened_closures"] == 1 and bc.autopilot_reopened_closures(conn=db) == [second]
+    set_mode(db, "ON", OWNER, f"owner review while ON: {second} reviewed")                        # the routine accepts ON -> ON: a review recorded while ON
+    assert mode(db) == "ON" and record(db)["reopened_closures"] == 0
