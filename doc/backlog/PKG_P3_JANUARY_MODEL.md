@@ -3,7 +3,11 @@
 One page, rewritten in place (never amended). Source of scope: owner ruling FND-0438 log 3789, adjusted by log 3791; plan `HANDOFF_P3_JANUARY_MODEL.md`.
 
 **Exit metric.** The January 2027 DRAFT is built on the corrected model (A + A' ON), after its baseline was pre-registered (PIT ON vs OFF) on FND-0438 and in
-`doc/decisiones/D5_STOP_REDESIGN.md`. Time box: 3 sessions. Hard dates: 2026-12-25 (scheduled P1+P2), about 2027-01-02 (scheduled DRAFT).
+`doc/decisiones/D5_STOP_REDESIGN.md`. Time box: 3 sessions. Hard dates: 2026-12-25 (scheduled P1+P2), about 2027-01-05 (scheduled DRAFT, on the 31-Dec close).
+
+**Reopening of 2026-12-20 (owner).** The model settings of this package stay as signed off. What changes: the January DRAFT is labelled `PRE_R6` (excluded from R6),
+the official R6 baseline becomes baseline v2 (rebuild of 2027-01-18 to 01-20), and R6 runs 2027-02-01 to 2027-07-31. Scope, calendar and gates:
+`doc/backlog/PKG_R6_FREEZE.md`, which carries the remaining steps below from now on.
 
 ## 1. State (2026-12-13)
 **Decided by the owner on 2026-12-13:** manager rule `weight:0.15`; `P3_CLASS_ACCESS_ENABLED`, `P3_FEE_AWARE_CLASS_ENABLED`, `CREDIT_QUALITY_FACTSHEET_ENABLED` and `P3_EXIT_TERMS_ENABLED` ON. The official baseline is in
@@ -20,13 +24,13 @@ One page, rewritten in place (never amended). Source of scope: owner ruling FND-
 | PIT comparison and baseline | Done: plan FND-0438 log 3844, results log 3849, baseline run `jan2027_baseline` |
 | Check of the live builder, read-only, 2026-12-13 | 30 funds, 25 houses, largest house 9 %, currency 30 %, no excluded class held, no sub-fund twice |
 
-**Left, in this order:**
-1. 2026-12-25, scheduled P1+P2 cycle: the credit tier reaches `fund_master`. Afterwards compare the changed funds with the 282 of the simulation.
-2. About 2027-01-02, scheduled DRAFT: the first one on this model, and the first R6 month.
-3. Last of that sequence: the final rebuild of the December DRAFT with `--no-shadow`. Until then it is not touched.
-4. FND-0499, the survivorship haircut (C6 of D5), before any R6 figure is read.
+**Left, in this order (2026-12-20; tracked in `PKG_R6_FREEZE.md`):**
+1. 2026-12-25, scheduled P1+P2 cycle. The credit tier already reached `fund_master` with the manual cycles of 12-18/19 (426 universe funds sourced `factsheet`); compare the changed funds with the 282 of the simulation after the cycle.
+2. About 2027-01-05, scheduled DRAFT: the first one on this model, labelled `PRE_R6` (not an R6 month).
+3. The final rebuild of the December DRAFT with `--no-shadow`: not before the seal of 2027-01-28 (no manual build until then).
+4. FND-0499 (C6 haircut): CLOSED 2026-12-16; its part 2 runs after the 12-25 cycle.
 
-PRODUCTION does not change before 2027-06-30.
+PRODUCTION does not change before the R6 reading (`P3_PROMOTION_FREEZE` until 2027-07-31 from the seal).
 
 ## 2. Compact transversal audit (FND-0444, FND-0490, FND-0489, FND-0470)
 Read-only, 2026-12-12, scoring run of that day (942 eligible funds), `DUPLICATE_FUND_*` thresholds unchanged.

@@ -57,13 +57,21 @@ A return above 4.0 % passes; the band's upper edge is the mandate's reference, n
 Sources: owner rulings of 2026-12-12 (FND-0438 logs 3789 and 3791) and the owner's order of 2026-12-13. **The criteria, their values and the matrix (sections 3 and 4) do not change.**
 
 **What this section replaces**
-- **R6 window:** January to June 2027, one homogeneous block. The review is held after June 2027, not about 2027-05 (section 1).
-- **December 2026** (`b20261212145027`) is labelled `PRE_A_PRIME` and is **excluded** from the assessment (section 2 named it as the first row).
-- **No change to PRODUCTION before 2027-06-30.**
+- **R6 window (reopening of 2026-12-20, owner; replaces January to June 2027):** **2027-02-01 to 2027-07-31**, one homogeneous block, after a reopening that fixes
+  the defects known today (scope, calendar and gates: `doc/backlog/PKG_R6_FREEZE.md`). The review is held after July 2027. A single slip, decided at the NO-GO
+  of 2027-01-26, would move it to 2027-03-01 to 2027-08-31. No R6 figure had been read when the window moved.
+- **December 2026** (`b20261212145027`) is labelled `PRE_A_PRIME` and is **excluded** from the assessment (section 2 named it as the first row). The other
+  December DRAFTs and the January 2027 DRAFT are labelled `PRE_R6` and are excluded as well; the first R6 row is the February 2027 DRAFT.
+- **No change to PRODUCTION before the R6 reading** (`P3_PROMOTION_FREEZE` `until` moves to 2027-07-31 in the seal commit of 2027-01-28). PRODUCTION
+  `b20261115113822` is an inherited historical exception: the zero-tolerance portfolio invariants apply to baseline v2 and to every R6 DRAFT, not to it.
 - **C4** can be read during R6: the class access rule is ON from the January build (section 3 expected it only after R6).
 
 **The model R6 judges** (`shared/config.py`, ON since 2026-12-13): `P3_CLASS_ACCESS_ENABLED`, `P3_FEE_AWARE_CLASS_ENABLED`, `P3_EXIT_TERMS_ENABLED`, `CREDIT_QUALITY_FACTSHEET_ENABLED` and
 `P3_MANAGER_RULE = "weight:0.15"` (no house above 15 % of the portfolio; no sub-fund held twice). Hysteresis, the fee penalty and the other levers stay OFF. None of these settings changes before the R6 reading.
+
+**Baseline v2 replaces the table below as the official R6 baseline** (owner, 2026-12-20). It is run in the consolidated rebuild of 2027-01-18 to 01-20, after the
+in-scope fixes, with the same model settings. Reason: `jan2027_baseline` holds the NAV mirror pair of FND-0434 (LU0146864797 and LU3261874021, one series) together in
+10 months. The historical compliance figure the Freeze Record ratifies is read on baseline v2. The table below stays as the record of the 2026-12-13 run.
 
 **Official January baseline** (point-in-time run `jan2027_baseline`, code `6799a79`, clean tree, 2005-01 to 2026-11, 262 monthly returns, 25 bp per side).
 **PROVISIONAL, sin custodia DB (pendiente D1), before the C6 haircut (FND-0499).**
