@@ -232,13 +232,14 @@ slip (R6 03-01 to 08-31) or a documented exception.
 - One full receipt per slice delivery, started in the background on the slice's last commit.
 - The owner handles `.claude/settings.local.json` (modified) and the root `SKILL.md` (untracked): never touch them.
 
-## 9. Sealed folders (reference until the seal; `git rev-parse --short=12 HEAD:<folder>` on 2026-12-20, HEAD `36e9284`)
+## 9. Sealed folders (reference until the seal; `git rev-parse --short=12 HEAD:<folder>` on 2026-12-20, HEAD `0bfdcf5`, after the core fixes)
 | Folder | Hash | Last change |
 |---|---|---|
 | `proyecto1` | 0ccbeec151c4 | |
-| `proyecto2` | 14db6a476ba8 | FND-0501 (`3eac1f1`, `4144289`), owner-approved |
-| `proyecto3` | 03a67a150a4e | |
-| `shared` | 131a5bfaaa33 | FND-0510 (`603fdaa`, `shared/backlog_client.py` only) |
+| `proyecto2` | 9a1a07a3a42e | FND-0498 (`325f1da`), owner go 12-21 |
+| `proyecto3` | 16f31227993f | FND-0454 item 6 (`9b4250d`), FND-0434 (`018c1cc`, `7bcee90`) |
+| `shared` | f1479d46bb12 | FND-0434 / FND-0498 switches, `nav_weekend_repeat.py`, test fixture lock (`9e4a9b5`) |
 | `scripts/launch` | 6f089b7dfb37 | |
 
 A hash that changes during a no-commit window (12-25 cycle, 01-01 to the January DRAFT) means a sealed folder changed: stop and report.
+The 12-26 after-cycle steps are listed in `doc/backlog/HANDOFF_R6_1226.md`.
