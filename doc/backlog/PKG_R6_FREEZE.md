@@ -111,6 +111,15 @@ Note on the run times: the 4 h 15 min of the P1+P2 cycle INCLUDE the P2 recomput
 | Validation: full receipt, owner's statistical audit (2 runs, 5 to 10 min each), restore test from D:, SQL reconciliation | Rebuild | About half a day | Yes |
 | GO / NO-GO, seal | Validation | Owner decision; about 1 h | Yes |
 
+**Status 2026-12-20 (owner go "CONDITIONAL GO-AHEAD", dated 12-21):** the three core fixes are committed, each with its own tests; full receipts run in sequence.
+| Fix | Commit | What changed | Effect, measured on live data |
+|---|---|---|---|
+| FND-0454 item 6 | `9b4250d` | `hysteresis_shadow._last_row`: the chain's base is the newest row of an EARLIER month (all three shadows) | Shadow measurement only |
+| FND-0434 | `018c1cc` | Duplicate rule 3 (`duplicate_holdings`): identical monthly NAV on >= 36 moving month-ends = one fund, any manager or family; builder, PIT, gate. `DUPLICATE_FUND_IDENTICAL_NAV_ENABLED` | Adds 2 twin pairs (the mirror pair, LU0099730524 / LU0787086031); none held live. The defect is holding one fund twice, which the twin map stops, so no P2 exclusion was built |
+| FND-0498 | `325f1da` | `shared/nav_weekend_repeat.py` in P2 `load_nav_daily` and the PIT daily chunks; `NAV_DAILY_WEEKEND_REPEAT_DROP_ENABLED`, a bundle flag of the short family | 130,427 repeated weekend rows dropped (181 genuine kept); 29 universe funds regain their short gates, 18 of them then fail one in some sub-portfolio; none held |
+With passing receipts before 12-25 18:00, the 12-25 cycle recomputes the short family (variant b+); FND-0434 and FND-0454 act at build time and in the PIT, no recompute needed.
+FND-0434 and FND-0454 carry a confirmed DEPENDS_ON FND-0438, so their commits cite `Refs: FND-0438` and the tickets stay BLOCKED until the owner retracts the link or FND-0438 closes.
+
 **Independent of the 12-25 cycle (can start on the owner's go):** the code of FND-0434, FND-0498, FND-0454 item 6 and credit (ii); the diff generator; the D3 manifest; the preflight fix;
 the first credit quantification. **Dependent on it:** the credit re-check, the after-cycle checks of section 6. Order of slices: FND-0434 → FND-0498 → FND-0454 item 6 → credit (ii) →
 diff generator and D3 manifest → FND-0507 + D6, one full receipt per slice delivery. Commits to sealed folders start only after the owner decides between January and February (owner rule).
@@ -190,6 +199,18 @@ slip (R6 03-01 to 08-31) or a documented exception.
   narrow and the full set (an exact simulation of the exclusion, since only the Defensiva filter reads the value), with the same settings as `jan2027_baseline`; plus the same overlay on
   the live builder. Read: eligible funds, the Defensiva selection (expected: the two held funds replaced by the next confirmed candidates, LU0987193777 0.840 and LU1046547540 0.827),
   net return, volatility, Sharpe, maximum drawdown, turnover. Run once on today's data and again after the 12-25 cycle.
+- **Result (2026-12-20, `out/credit_opt_ii_eval_20261220/comparison.md`; three PIT arms, same flags, weight:0.15, January switches ON; control = today's attributes).**
+  **Look-ahead:** every arm applies today's credit tier and overlay to 2005-2026; the figures isolate the rule under that assumption and are not out of sample.
+  | Arm | Return | Vol | Sharpe | Max DD | Defensiva eligible, mean / last |
+  |---|---|---|---|---|---|
+  | Control | 3.57 % | 4.76 % | 0.587 | -11.07 % | 231 / 344 |
+  | Narrow (112 default IG -> HY) | 3.46 % | 4.82 % | 0.557 | -12.77 % | 203 / 300 |
+  | Full (294 default -> HY) | 3.49 % | 4.75 % | 0.571 | -12.74 % | 167 / 248 |
+  The whole difference is 2008 (narrow -1.68 pp, full -1.42 pp; trough 2008-09 in every arm): both scopes push out of Defensiva four short-term funds whose tier is
+  only a default (DWS Float Rate Notes, UBS (Lux) Bond EUR, Invesco Euro Ultrashort, DWS Covered Bond, about 7 % each) and the replacements lost more. At the last date both
+  replace ES0175414012 (narrow by LU1799936510, full by LU1748855837). Reading: "default" is not evidence of high yield; on this history (ii) costs Sharpe and drawdown in both
+  scopes. Re-run after the 12-25 cycle as ordered. Side finding: LU3105996113 (a 2026-vintage ISIN) is held at 7 % in 2008 by control and full: a possible back-filled history
+  that rule 3 does not catch (no identical twin stored).
 - **Tests:** the filter on a pure frame (default IG excluded, confirmed IG kept, HY excluded as before, other blocks unchanged, switch OFF identical bit for bit); the PIT carries the
   source column into the score cache key; a portfolio test with no default-sourced fund in Defensiva. **Effort:** 1.5 to 2 sessions plus the two PIT runs.
 
@@ -199,6 +220,7 @@ slip (R6 03-01 to 08-31) or a documented exception.
 - **Finding:** Man is now stored High Yield from the factsheet, so the Defensiva filter already excludes it: its hold is redundant. The two Neuberger classes are still a default Investment Grade.
 - **Option A (recommended, zero manual load):** if credit (ii) is approved, the rule excludes the Neuberger classes by evidence, and all three holds are deleted in the seal commit:
   no hold can lapse inside R6. Check before deleting: the overlay run shows the three funds excluded without their holds.
+- **If (ii) is rejected:** the Neuberger classes have no evidence-based exclusion, so Option A falls away; Option B (or keeping the holds past the seal with a dated owner decision) applies.
 - **Option B:** a standing hold class reviewed at the R6 verdict (a small change in `shared/data_hold.py` with tests, before the code cut-off).
 - **Option C (not recommended):** two 90-day renewals inside R6, about 03-01 and 05-30. That is two commits to a sealed folder during the window [CARGA MANUAL], and a missed one changes the universe mid-window.
 
