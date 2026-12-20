@@ -111,7 +111,7 @@ Note on the run times: the 4 h 15 min of the P1+P2 cycle INCLUDE the P2 recomput
 | Validation: full receipt, owner's statistical audit (2 runs, 5 to 10 min each), restore test from D:, SQL reconciliation | Rebuild | About half a day | Yes |
 | GO / NO-GO, seal | Validation | Owner decision; about 1 h | Yes |
 
-**Status 2026-12-20 (owner go "CONDITIONAL GO-AHEAD", dated 12-21):** the three core fixes are committed, each with its own tests; full receipts run in sequence.
+**Status 2026-12-20 (owner go "CONDITIONAL GO-AHEAD", dated 12-21):** the three core fixes are committed, each with its own tests. Receipts: `9b4250d` full PASS; `018c1cc` and `325f1da` full FAIL on test defects only (toy schema without `fund_nav_monthly`, a bare `src` import, a cluster-wide role-DDL race in `pg_fresh_db`), fixed in `7bcee90` and `9e4a9b5`; full receipt on `9e4a9b5` PASS (10,059 passed), published. Condition 1 of the January criterion is met for the core (credit (ii) pending the owner's ruling).
 | Fix | Commit | What changed | Effect, measured on live data |
 |---|---|---|---|
 | FND-0454 item 6 | `9b4250d` | `hysteresis_shadow._last_row`: the chain's base is the newest row of an EARLIER month (all three shadows) | Shadow measurement only |
