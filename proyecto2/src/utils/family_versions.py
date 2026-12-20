@@ -90,6 +90,8 @@ FLAG_FAMILIES: dict = {
     "HEDGING_CLASS_TOKEN_ENABLED": "fx",
     "ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED": "fx",     # FND-0325 fixes (a), (b) of 2026-12-15 (OFF: no hash changes)
     "ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED": "fx",
+    # FND-0498: weekend repeats dropped from the daily NAV, which only the short family reads (load_nav_daily).
+    "NAV_DAILY_WEEKEND_REPEAT_DROP_ENABLED": "short",
 }
 
 

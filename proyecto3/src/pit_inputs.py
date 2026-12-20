@@ -24,6 +24,7 @@ from shared.config import REGION_IPC
 from shared.doc_eligibility import wrong_doc_reasons   # FND-0323 D1
 from shared.eur_nav import apply_eur_view_frame   # FND-0243
 from shared.nav_month_end import MONTH_CLOSE_TOLERANCE_DAYS, align_nav_long   # FND-0300
+from shared.nav_weekend_repeat import drop_weekend_repeats   # FND-0498
 
 ATTRIBUTE_FRAME_COLUMNS = ["ISIN", "Fund_Name", "Fund_Nature", "srri_kiid", "Investment_Focus", "Credit_Quality",
                            "Ongoing_Charge", "SRRI_Quality_Flag", "fund_family_id", "Management_Company",
@@ -240,4 +241,5 @@ def iter_daily_chunks(conn: "psycopg.Connection", isins: list, chunk_size: int =
         df = pd.DataFrame([tuple(r) for r in rows], columns=["isin", "date", "nav"])
         df["date"] = pd.to_datetime(df["date"])
         df["nav"] = df["nav"].astype(float)
+        df = drop_weekend_repeats(df, group_col="isin").reset_index(drop=True)   # FND-0498: same rule as P2 load_nav_daily, before the EUR view
         yield apply_eur_view_frame(conn, df)   # FND-0243: EUR view, identity while the switch is off

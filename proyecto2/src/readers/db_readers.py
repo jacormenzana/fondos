@@ -36,6 +36,7 @@ import pandas as pd
 
 from shared.eur_nav import apply_eur_view   # FND-0243
 from shared.nav_month_end import align_nav_long   # FND-0300
+from shared.nav_weekend_repeat import drop_weekend_repeats   # FND-0498
 
 
 # ============================================================
@@ -243,6 +244,9 @@ def load_nav_daily(conn: "psycopg.Connection", isin: str) -> pd.DataFrame:
     df = pd.DataFrame(rows, columns=["date", "nav"])
     df["date"] = pd.to_datetime(df["date"])
     df["nav"]  = df["nav"].astype(float)
+    # FND-0498: a Saturday / Sunday row that only repeats the previous NAV is not a price (identity while NAV_DAILY_WEEKEND_REPEAT_DROP_ENABLED is off);
+    # dropped on the class-currency NAV, before the EUR view (no weekend ECB rate either)
+    df = drop_weekend_repeats(df).reset_index(drop=True)
     # FND-0243: EUR view of the class-currency NAV (identity while EUR_NAV_CONVERSION_ENABLED is off)
     return apply_eur_view(conn, isin, df)
 

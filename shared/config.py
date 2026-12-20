@@ -1258,6 +1258,14 @@ SHORT_WINDOW_MIN_OBS: dict[str, int] = {
     "rolling_6m":  90,
 }
 
+# FND-0498 (owner go 2026-12-20, R6 acceleration core fix 2): a Saturday / Sunday row of fund_nav_daily whose NAV equals the row before it (a source carrying
+# Friday forward) is dropped when the daily series is read (shared/nav_weekend_repeat.py; P2 load_nav_daily and the PIT daily chunks); a genuine weekend price
+# and every weekday row are kept, nothing is deleted from the table. Live census 2026-12-20: 130,608 weekend rows in 112 funds, 130,427 of them repeats and
+# 181 genuine; short_liquidity_flag changes for 102 funds (43 in the universe), and 29 universe funds fall from above 0.20 (short gates skipped) to 0.20 or
+# less, 18 of which then fail a short gate in at least one sub-portfolio; none is held by PRODUCTION or the newest DRAFTs. A P2 bundle flag (short family,
+# proyecto2/src/utils/family_versions.FLAG_FAMILIES): flipping it recomputes that family on the next P2 run. Rollback = False (and the short family recomputes).
+NAV_DAILY_WEEKEND_REPEAT_DROP_ENABLED: bool = True
+
 # Versión de métrica para la serie corta diaria — separa 'd1' de 'v1'
 # (mensual) en fund_metrics. Nunca mezclar en queries sin filtrar por esta.
 METRIC_VERSION_SHORT: str = "d1"
@@ -1337,7 +1345,8 @@ P2_BUNDLE_FLAGS: tuple = ("MACRO_VIF_ITERATIVE_ENABLED", "MACRO_FACTOR_CLEAN_ENA
                           "ASSET_CURRENCY_CLASS_TAIL_ENABLED", "ASSET_CURRENCY_FACTSHEET_ENABLED", "HEDGING_CLASS_TOKEN_ENABLED",
                           "ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED", "ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED",   # FND-0325 fixes (a), (b)
                           "CLOSED_MONTH_12M_ENABLED",   # FND-0492 A1: the report-only trailing_12m_closed horizon of the risk family
-                          "TRAILING_WINDOW_CLOSED_MONTH_ENABLED")   # FND-0438 2b: the closed-month window of the risk, rolling and momentum families
+                          "TRAILING_WINDOW_CLOSED_MONTH_ENABLED",   # FND-0438 2b: the closed-month window of the risk, rolling and momentum families
+                          "NAV_DAILY_WEEKEND_REPEAT_DROP_ENABLED")   # FND-0498: weekend repeats of the daily NAV, short family only
 # FND-0240: annualise a NAV window over its INTERVALS (N points span N - 1 periods) instead of its points. OFF = the stored
 # convention (years = N / 12), bit-for-bit. ON changes the stored return_ann / sharpe / sortino of the risk family and the
 # rolling timeseries: about +0.5 pp on rolling_1y, -1.2 pp on the crisis windows, +0.04 pp since inception -- and nothing in the

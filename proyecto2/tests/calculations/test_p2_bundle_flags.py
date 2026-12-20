@@ -70,7 +70,8 @@ def test_bundle_flags_are_listed_and_are_booleans():
                                       "HEDGING_CLASS_TOKEN_ENABLED",
                                       "ASSET_CURRENCY_FACTSHEET_COHERENCE_ENABLED", "ASSET_CURRENCY_FACTSHEET_NULL_POLICY_ENABLED",   # FND-0325 (a), (b)
                                       "CLOSED_MONTH_12M_ENABLED",                             # FND-0492 A1
-                                      "TRAILING_WINDOW_CLOSED_MONTH_ENABLED")                 # FND-0438 2b
+                                      "TRAILING_WINDOW_CLOSED_MONTH_ENABLED",                 # FND-0438 2b
+                                      "NAV_DAILY_WEEKEND_REPEAT_DROP_ENABLED")                # FND-0498
     assert all(isinstance(getattr(config, name), bool) for name in config.P2_BUNDLE_FLAGS)
 
 
