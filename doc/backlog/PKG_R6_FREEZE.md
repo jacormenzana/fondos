@@ -3,8 +3,12 @@
 One page, rewritten in place (never amended). Source of scope: owner decisions of 2026-12-20 (reopening, then conditional approval), logged on FND-0438.
 It replaces `HANDOFF_AFTER_BATCH_0B.md` (deleted; its after-cycle steps and standing orders are in sections 6 and 8).
 
-**Exit metric.** Baseline v2 and the rebuilt DRAFT pass the GO gate of 2027-01-26 and the seal is recorded on 2027-01-28, so that R6 runs on one homogeneous block
-from **2027-02-01 to 2027-07-31** (6 calendar months). Time box: to 2027-01-28. One slip only, decided by the owner at NO-GO: R6 2027-03-01 to 2027-08-31.
+**Exit metric.** Baseline v2 and the rebuilt DRAFT pass the GO gate and the seal is recorded, so that R6 runs on one homogeneous block of 6 calendar months:
+**2027-02-01 to 2027-07-31** by default, or **2027-01-01 to 2027-06-30** if the acceleration track of section 3b meets its criterion. Time box: to 2027-01-28.
+One slip only, decided by the owner at NO-GO: R6 2027-03-01 to 2027-08-31.
+
+**Dates are maximum limits (owner, 2026-12-20, second decision).** Every date in this page is a deadline, not a waiting date: as soon as a gate closes with valid
+evidence, the next task starts. Quality before calendar: advancing never skips a test, a receipt, the owner's statistical audit or an HITL gate.
 
 ## 1. Decisions (owner, 2026-12-20)
 - **Reopening.** The freeze start is postponed to fix the defects that can be fixed with what is known today. It supersedes: the 12-23 code cut-off
@@ -41,7 +45,7 @@ after the seal), FND-0500 (P1 exit writer and backfill), FND-0507 + D6 (report `
 | D6 | The preflight's "7" are 7 funds (2,265 rows) on 20261003, all STALE_FROZEN since 2022-02, out of the universe, no family token, never scored or held. The preflight compares the raw family token (`20261213.xxxxxxxx`) with `CALC_VERSION`: false positive | Fix the preflight comparison (in scope, small) |
 | `bronze.series_benchmark` | 0 rows, never written; no production reader (seed and one backlog probe only); planned factor library, never built | Placeholder, out of scope |
 | FND-0421 | Entry pair conflicts 6 in the universe (1 eligible, 0 held); exit 1 (1 eligible, 0 held). An unknown fee never wins the fee-aware choice (`fund_scorer._fee_aware_pick`) | Immaterial, out |
-| FND-0455 | 12-20 eligible set: 157 twin pairs, 148 across families, 5 in the audited distinct-sub-fund allowlist; 0 allowlisted pairs touch a held fund; the 7 pairs touching held funds are classes of one sub-fund (PIMCO Income vs Income II the only doubtful one) | Immaterial, out |
+| FND-0455 | 12-20 eligible set: 157 twin pairs, 148 across families, 5 in the audited distinct-sub-fund allowlist; 0 allowlisted pairs touch a held fund; the 7 pairs touching held funds are classes of one sub-fund except PIMCO Income (IE00B8K7V925, held, since 2012, FAM_001681) vs Income II (IE00BDTM8703, since 2018, FAM_001682): probably two distinct sub-funds matched by the returns rule, but Income II scores 0.354 against 0.885 and would not be selected anyway | Immaterial, out (FND-0455 stays BLOCKED) |
 | FND-0384 | P3 reads neither `fund_cost_schedule` nor ACI; the ticket is the register of 8 accepted residual funds | No decision effect, out |
 | Credit, Defensiva | Factsheet tier already live (426 universe funds sourced `factsheet`, landed with the 12-18/19 cycles). Eligible Defensiva 228, of which **43 (19 %) Investment Grade by default**; **2 held Defensiva funds rest on a default** (ES0175414012, FR00140081Y1, 5.5 % each) | **Material. Owner decision on 12-28** (section 7) |
 
@@ -80,6 +84,46 @@ DRAFT are `PRE_R6` and excluded from the R6 assessment.
 | Statistical audit | p2 FULL 4.9 min mean, 9 min max (49 runs); costs under 1 min | `control.audit_run` |
 | Full receipt | 11.4 to 12.5 min | `out/audit/delivery_receipts.jsonl` |
 | Dump of `fondos` + `gestion` | about 1.5 min + copy to D: | `C:\data\backups\backup_rotating.log` |
+
+Note on the run times: the 4 h 15 min of the P1+P2 cycle INCLUDE the P2 recompute (12-18: P1 part 20:25 to 22:17, P2 22:17 to about 00:33, reports to 00:40).
+
+## 3b. Acceleration track (proposed 2026-12-20; every step needs the owner's HITL go)
+**Criterion for the January 2027 DRAFT to be the first R6 row (all five, before that DRAFT is built; otherwise it stays `PRE_R6` and R6 is February to July, with no action needed):**
+1. The core fixes (FND-0434, FND-0498, FND-0454 item 6) and, if approved, credit option (ii) are committed with a full receipt PASS by 2026-12-31.
+2. The consolidated rebuild is done (P2 recomputed with the fixes) and baseline v2 is run and logged on FND-0438 before the January DRAFT is built (pre-registration).
+3. The GO verdict of section 4 is recorded: invariants, tolerances, the owner's statistical audit, the restorability test on D:, the SQL reconciliation.
+4. The seal (Freeze Record, tag, dumps) is recorded before the January DRAFT build starts, and the build's seal check finds the sealed hashes.
+5. The owner's decision is logged on FND-0438 and D5 section 6 returns to 2027-01-01 to 2027-06-30 (`P3_PROMOTION_FREEZE` `until` stays 2027-06-30: no config change).
+
+**Critical path.** The January DRAFT builds by itself on the 31-Dec close, which loads about 01-05 (`p1p2_monthly_refresh.py` close wait). Everything must be sealed before then.
+| Step | Depends on | Effort | Blocks the January start? |
+|---|---|---|---|
+| Credit (ii) quantification, PIT overlay (section 7b), on today's data | Owner go for a read-only PIT run | 0.5 session, 2 runs of 6 to 32 min | Yes: it decides whether (ii) enters |
+| FND-0434 mirror exclusion (generic identical-NAV detector, PIT panel and P2 alert) | Code go | 1.5 to 2 sessions | Yes (core) |
+| FND-0498 weekend-row filter in the liquidity flag | Code go | 1 session | Yes (core) |
+| FND-0454 item 6, shadow chain anchored on the previous month | Code go | 1 session | Yes (core) |
+| Credit (ii) rule (section 7b) | Owner approval after the quantification | 1.5 to 2 sessions | Yes, if approved |
+| Diff and evidence generator (rebuild vs reference, baseline v2 vs v1) | None | 1 session | Yes (GO needs it) |
+| D3 checksum manifest of sealed rows (outside sealed folders) | None | 1 session | Yes (seal needs it) |
+| FND-0507 + D6 preflight | None | 0.5 session | No |
+| FND-0511 B-Minimal, FND-0513, FND-0500 | Seal scope | 1, 1, 1 sessions | No, if the seal is scoped to model files (below); else they move after R6 |
+| Consolidated rebuild: P1+P2 cycle with the fixes, PIT baseline v2, rebuilt DRAFT | All code | About 5.5 h machine time | Yes |
+| Validation: full receipt, owner's statistical audit (2 runs, 5 to 10 min each), restore test from D:, SQL reconciliation | Rebuild | About half a day | Yes |
+| GO / NO-GO, seal | Validation | Owner decision; about 1 h | Yes |
+
+**Independent of the 12-25 cycle (can start on the owner's go):** the code of FND-0434, FND-0498, FND-0454 item 6 and credit (ii); the diff generator; the D3 manifest; the preflight fix;
+the first credit quantification. **Dependent on it:** the credit re-check, the after-cycle checks of section 6. Order of slices: FND-0434 → FND-0498 → FND-0454 item 6 → credit (ii) →
+diff generator and D3 manifest → FND-0507 + D6, one full receipt per slice delivery. Commits to sealed folders start only after the owner decides between January and February (owner rule).
+
+**Conditions that make it feasible:**
+- **(a) Code closed in December (by 12-30):** code go for the core on 12-21; credit (ii) decided on the pre-cycle quantification by 12-23 (re-checked after the 12-25 cycle);
+  about 7 to 8 agent sessions between 12-21 and 12-30, outside the 12-25 cycle (20:00 to about 01:00); the ops items (FND-0511, 0513, 0500) taken off the critical path.
+- **(b) R6 from 2027-01-01:** (a), plus the rebuild by 12-31 [HITL], the owner available for the statistical audit on 12-31 or 01-02, D: connected on 01-02 for the restore test,
+  GO / NO-GO by 01-03 and the seal by 01-04. No buffer: any failed gate moves the start to February by itself (the January DRAFT is then `PRE_R6`).
+- **Variant (b+):** if the core lands with its receipts before 12-25 18:00, the scheduled 12-25 cycle performs the P2 recompute and the separate rebuild is not needed. It needs the code go on 12-21.
+- **Seal scoped to model files (proposal, owner decision):** the D3 manifest seals the model files (scoring, selection, construction, metrics, `CALC_VERSION`, switches) instead of whole
+  folders, so operational code (backup status, launchers' scheduling, the backlog client, the exit writer) can still change during R6 without touching the model. Without it,
+  FND-0511, FND-0513 and FND-0500 wait until after R6.
 
 ## 4. GO / NO-GO (2027-01-26)
 **Deterministic invariants, zero tolerance, never overridden by a statistical tolerance**, on baseline v2 and the rebuilt DRAFT: 30 funds; no sub-fund twice
@@ -124,11 +168,39 @@ slip (R6 03-01 to 08-31) or a documented exception.
 ## 7. Open owner decisions
 | Date | Decision |
 |---|---|
-| 12-28 | **Credit gap** (43 eligible Defensiva funds and 2 held on a default Investment Grade): (i) documented exception, (ii) a fix that fits before 01-15 (store "not confirmed" instead of the default, with an explicit P3 treatment of an unconfirmed grade), or (iii) the single slip to 03-01 |
-| 01-08 | D4, data holds: a standing hold class reviewed at the R6 verdict, or a 90-day renewal plan; zero universe changes inside R6 either way |
+| 12-28 at the latest | **Credit gap**: the owner leans to (ii), conditional on the measurements of section 7b; else (i) documented exception or (iii) the single slip to 03-01 |
+| 12-28 at the latest | **Acceleration track** (section 3b): code in December, R6 from January, seal scoped to model files |
+| With the credit decision | D4, data holds (section 7c) |
 | 01-12 | FND-0281 / FND-0282 acceptances |
 | 01-15 | GAM and Man: keep or sell (real holdings, outside the model) |
 | 01-26 | GO / NO-GO |
+
+### 7b. Credit option (ii): design and test plan (2026-12-20, no code before the owner's approval)
+- **Facts (2026-12-20, DRAFT `b20261220001410`).** The portfolio sums to 1; Defensiva weighs 55 % with 10 funds at 10 % of the block each, so **5.5 % is of the whole portfolio**.
+  The two held funds on a default are ES0175414012 (Dunas Valor Equilibrio, rank 7 in Defensiva, score 0.867) and FR00140081Y1 (Carmignac Credit 2027, rank 10, 0.842).
+  Eligible Defensiva funds whose credit source is `default`: 43 Renta Fija Corto Plazo stored Investment Grade and 53 Renta Fija Flexible stored Mixed.
+  The only P3 reader is the hard filter "High Yield is excluded from Defensiva" (`fund_scorer.check_hard_filters`); a default value passes it unchecked.
+- **Rule proposed, P3 only, no P1 change and no data migration.** "Not confirmed" is already stored: `credit_quality_source = 'default'`. New switch, OFF until the seal:
+  in Defensiva, a fund whose credit source is `default` is excluded with the reason "credit not confirmed". Two scopes for the owner: **narrow** (default AND Investment Grade: 43 funds)
+  or **full** (any default: 96 funds; a default Mixed passes the High Yield filter the same way). Equilibrada and Dinamica are unchanged.
+  Storing a literal "not confirmed" value in P1 and reading the KID's credit limits stay among the 5 deferred FND-0402 improvements.
+- **History 2005 to 2026.** The point-in-time backtest already applies today's attributes to every past date (D5 section 6, the documented look-ahead limit, as for class
+  access, exit terms and the credit tier). The rule therefore uses today's credit source on every date; no historical factsheet is needed and the 5 deferred improvements stay closed.
+- **Quantification before any code (read-only, writes only under `out/`).** Two PIT runs with `--attribute-overlay`, setting `Credit_Quality = 'High Yield'` in memory for the
+  narrow and the full set (an exact simulation of the exclusion, since only the Defensiva filter reads the value), with the same settings as `jan2027_baseline`; plus the same overlay on
+  the live builder. Read: eligible funds, the Defensiva selection (expected: the two held funds replaced by the next confirmed candidates, LU0987193777 0.840 and LU1046547540 0.827),
+  net return, volatility, Sharpe, maximum drawdown, turnover. Run once on today's data and again after the 12-25 cycle.
+- **Tests:** the filter on a pure frame (default IG excluded, confirmed IG kept, HY excluded as before, other blocks unchanged, switch OFF identical bit for bit); the PIT carries the
+  source column into the score cache key; a portfolio test with no default-sourced fund in Defensiva. **Effort:** 1.5 to 2 sessions plus the two PIT runs.
+
+### 7c. D4, data holds (proposal 2026-12-20)
+- **Today:** 3 holds, all owned by FND-0402: IE00008TZ2E8 (Man, until 03-05) and IE00BDZRWZ54 / IE00BDZRXR46 (Neuberger, until 03-14). `shared/data_hold.py` caps a hold at
+  90 days and a renewal is a commit to `shared/config.py`.
+- **Finding:** Man is now stored High Yield from the factsheet, so the Defensiva filter already excludes it: its hold is redundant. The two Neuberger classes are still a default Investment Grade.
+- **Option A (recommended, zero manual load):** if credit (ii) is approved, the rule excludes the Neuberger classes by evidence, and all three holds are deleted in the seal commit:
+  no hold can lapse inside R6. Check before deleting: the overlay run shows the three funds excluded without their holds.
+- **Option B:** a standing hold class reviewed at the R6 verdict (a small change in `shared/data_hold.py` with tests, before the code cut-off).
+- **Option C (not recommended):** two 90-day renewals inside R6, about 03-01 and 05-30. That is two commits to a sealed folder during the window [CARGA MANUAL], and a missed one changes the universe mid-window.
 
 ## 8. Standing orders
 - No live switch flips, promotions, ticket closes, launcher runs or DDL by the agent. Owner steps: one cmd command each, full paths, never a typed password.
