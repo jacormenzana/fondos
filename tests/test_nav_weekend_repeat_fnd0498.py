@@ -20,9 +20,8 @@ import pandas as pd
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
-for _p in (_ROOT, _ROOT / "proyecto2"):
-    if str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
 from shared import config
 from shared.nav_weekend_repeat import drop_weekend_repeats, weekend_repeat_mask
@@ -98,7 +97,7 @@ def test_empty_frame():
 
 
 def test_p2_liquidity_flag_equals_flag_without_weekend_rows():
-    from src.calculations.short_horizon import _liquidity_flag
+    from proyecto2.src.calculations.short_horizon import _liquidity_flag     # package path: a bare `src` clashes in the full suite
 
     bus = _business_series(200)
     raw = _with_weekend_repeats(bus)
@@ -143,7 +142,7 @@ _ROWS = [(pd.Timestamp("2026-12-04").date(), 10.5), (pd.Timestamp("2026-12-05").
 
 @pytest.mark.parametrize("on, expected", [(True, ["Fri", "Mon"]), (False, ["Fri", "Sat", "Sun", "Mon"])])
 def test_p2_load_nav_daily_drops_the_repeats_before_the_eur_view(monkeypatch, on, expected):
-    from src.readers import db_readers
+    from proyecto2.src.readers import db_readers
     seen = {}
 
     def _eur(_conn, _isin, df):

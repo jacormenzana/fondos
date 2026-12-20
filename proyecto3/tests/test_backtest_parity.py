@@ -60,7 +60,9 @@ CREATE TABLE fund_scores (
     isin TEXT, block TEXT, score_version TEXT, regime TEXT, as_of_date DATE,
     score_total REAL, score_detail TEXT, eligible INTEGER
 );
+CREATE TABLE fund_nav_monthly (isin TEXT, date DATE, nav DOUBLE PRECISION);
 """
+# fund_nav_monthly: read by duplicate rule 3 (FND-0434, duplicate_holdings.load_identical_nav_pairs) on every build; empty here, so no pair and parity is untouched.
 # Fase 3a (P3 optimization plan, migracion SQLite 2026-09-19): fund_scores'
 # PK se extendio a (isin, block, score_version, regime, as_of_date) -- ver
 # db/pg/30_gold.sql. Ambos caminos de este test ahora filtran
