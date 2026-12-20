@@ -242,6 +242,7 @@ def pg_app_conn(pg_conn: "psycopg.Connection") -> "psycopg.Connection":
 
 _DDL_DIR = Path(__file__).resolve().parents[2] / "db" / "pg"
 _DDL_FILES = ("00_roles_schemas", "10_bronze", "20_silver", "30_gold", "35_control", "40_matviews")
+_FRESH_DB_DDL_LOCK = 4980434                     # pg_advisory_lock key of the fresh-database DDL load (a constant no other code uses)
 
 
 @pytest.fixture()
@@ -257,9 +258,15 @@ def pg_fresh_db(monkeypatch) -> Iterator["psycopg.Connection"]:
     own_dsn = make_conninfo(**{**conninfo_to_dict(dsn), "dbname": name})
     conn = None
     try:
-        with psycopg.connect(own_dsn, autocommit=True) as ddl:
-            for stem in _DDL_FILES:
-                ddl.execute((_DDL_DIR / f"{stem}.sql").read_text(encoding="utf-8"))
+        # The DDL creates and grants ROLES, which are cluster-wide: two shards loading it at once fail with "tuple concurrently updated" (receipts of 2026-12-20,
+        # a test that passes alone). A session advisory lock on the shared admin database (advisory locks are per database) serialises the loads only.
+        with psycopg.connect(dsn, autocommit=True) as gate, psycopg.connect(own_dsn, autocommit=True) as ddl:
+            gate.execute("SELECT pg_advisory_lock(%s)", (_FRESH_DB_DDL_LOCK,))
+            try:
+                for stem in _DDL_FILES:
+                    ddl.execute((_DDL_DIR / f"{stem}.sql").read_text(encoding="utf-8"))
+            finally:
+                gate.execute("SELECT pg_advisory_unlock(%s)", (_FRESH_DB_DDL_LOCK,))
         monkeypatch.setenv("FONDOS_PG_DSN", own_dsn)
         monkeypatch.setenv("FONDOS_DB_BACKEND", "postgres")
         for var in ("FONDOS_BACKLOG_PG_DSN", "FONDOS_BACKLOG_PG_DSN_AGENT", "FONDOS_BACKLOG_PG_DSN_HUMAN", "FONDOS_PG_DSN_OWNER"):
