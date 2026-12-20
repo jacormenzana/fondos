@@ -9,6 +9,10 @@ Two holdings are one fund when:
        * EUR view (shared/eur_nav.py): two UNHEDGED classes of one portfolio earn the same in EUR whatever their class currency;
        * local view (each class in its own currency): a HEDGED class earns what its base class earns in the base currency, plus a carry difference.
      Two different portfolios match in neither view.
+  3. (FND-0434, DUPLICATE_FUND_IDENTICAL_NAV_ENABLED) their monthly NAV is the SAME number, to DUPLICATE_FUND_IDENTICAL_NAV_DECIMALS, on at least
+     DUPLICATE_FUND_IDENTICAL_NAV_MIN_MONTHS month-ends where both moved, over the whole stored history, whatever the manager string or family: a class whose
+     history was mirrored or back-filled from its source class (LU3261874021, a 2026 ISIN, carried LU0146864797's 239 NAVs back to 2002 under another
+     manager string and family, and the PIT baseline held both).
 Rule 2 does not rest on fund_family_id, the key that split the EUR and USD classes of ABN US ESG (FND-0444); it names no fund (P#5). Thresholds
 (shared/config.py DUPLICATE_FUND_*) from the read-only calibration of 2026-11-26 over the live universe (last 36 months): the ABN pair has EUR-view
 correlation 0.998 and a mean absolute monthly difference of 0.18 pp, inside correlation >= 0.995 and difference <= 0.20 pp.
@@ -115,6 +119,41 @@ def duplicate_pairs(holdings: list, returns: dict, *, min_corr: float, max_mad: 
     return out
 
 
+def identical_nav_pairs(rows, *, min_months: int, decimals: int) -> list:
+    """Rule 3 (FND-0434): [(isin_a, isin_b, reason)] of the funds whose MONTHLY NAV, rounded to `decimals`, is the same number on at least `min_months`
+    month-ends where both moved (a month whose value equals the fund's previous month never counts, so two constant-NAV series cannot match). Two portfolios
+    do not print the same NAV to four decimals month after month: the pair is one fund (a class whose history was mirrored or back-filled from its source
+    class), whatever its manager string or family id. `rows` = (isin, date, nav) in any order; isin_a < isin_b, sorted."""
+    series: dict = {}
+    for isin, d, nav in rows:
+        if nav is None:
+            continue
+        series.setdefault(isin, []).append((str(d)[:10], round(float(nav), decimals)))
+    by_point: dict = {}
+    for isin, pts in series.items():
+        pts.sort()
+        for (_d0, v0), (d1, v1) in zip(pts, pts[1:]):
+            if v1 != v0:
+                by_point.setdefault((d1, v1), []).append(isin)
+    counts: dict = {}
+    for isins in by_point.values():
+        if len(isins) > 1:
+            isins = sorted(set(isins))
+            for i, a in enumerate(isins):
+                for b in isins[i + 1:]:
+                    counts[(a, b)] = counts.get((a, b), 0) + 1
+    return sorted((a, b, f"identical monthly NAV on {n} moving month-ends") for (a, b), n in counts.items() if n >= min_months)
+
+
+def merge_pairs(*lists) -> list:
+    """The union of pair lists, one entry per (isin_a, isin_b): the first reason found is kept."""
+    out: dict = {}
+    for pairs in lists:
+        for a, b, why in pairs:
+            out.setdefault((a, b), why)
+    return sorted((a, b, why) for (a, b), why in out.items())
+
+
 def twins_from_pairs(pairs: list) -> dict:
     """{isin: frozenset of its twins} from duplicate_pairs output. Symmetric and NOT transitive: only the pairs the rule found."""
     out: dict = {}
@@ -210,6 +249,23 @@ def load_returns(conn, isins: list, window_months: int) -> dict:
     return {"loc": monthly_returns(rows), "eur": monthly_returns(eur[["isin", "date", "nav"]].itertuples(index=False, name=None))}
 
 
+def identical_nav_enabled() -> bool:
+    """FND-0434 switch (shared.config.DUPLICATE_FUND_IDENTICAL_NAV_ENABLED), read at call time."""
+    from shared import config as cfg
+    return bool(getattr(cfg, "DUPLICATE_FUND_IDENTICAL_NAV_ENABLED", False))
+
+
+def load_identical_nav_pairs(conn, isins: list) -> list:
+    """Rule 3 pairs among `isins` over their WHOLE stored monthly history (a mirrored class may have stopped pricing long ago, so the 36-month window of
+    rule 2 would miss it). [] when the switch is OFF or fewer than two funds."""
+    if not identical_nav_enabled() or len(set(isins)) < 2:
+        return []
+    from shared import config as cfg
+    rows = conn.execute("SELECT isin, date, nav FROM fund_nav_monthly WHERE isin = ANY(%s) AND nav > 0", (sorted(set(isins)),)).fetchall()
+    return identical_nav_pairs(((r[0], r[1], r[2]) for r in rows), min_months=cfg.DUPLICATE_FUND_IDENTICAL_NAV_MIN_MONTHS,
+                               decimals=cfg.DUPLICATE_FUND_IDENTICAL_NAV_DECIMALS)
+
+
 def family_collisions(conn, on: date) -> "dict | None":
     """{'split': n, 'allowed': n, 'examples': [(isin, isin)]} over the active universe: pairs of one manager that rule 2 calls one fund while their fund_family_id differ or are missing; `allowed` are
     the pairs of an allowlist couple in force on `on` (not counted). None when it cannot be judged: the EUR view is off (a EUR and a USD class would never match) or no fund has enough months."""
@@ -248,7 +304,7 @@ def check_scenario(conn, isins) -> "tuple[list | None, str | None]":
     try:
         holdings = load_holdings(conn, isins)
         returns = load_returns(conn, isins, cfg.DUPLICATE_FUND_WINDOW_MONTHS)
-        return _pairs(holdings, returns), None
+        return merge_pairs(_pairs(holdings, returns), load_identical_nav_pairs(conn, isins)), None
     except Exception as exc:                                     # noqa: BLE001 -- the gate fails closed on unreadable inputs
         conn.rollback()
         return None, f"{type(exc).__name__}: {str(exc).splitlines()[0][:160]}"
@@ -270,4 +326,4 @@ def twins_of(conn, isins, manager_rule: "str | None" = None) -> dict:
             count[key] = count.get(key, 0) + 1
     shared_mgr = sorted(h["isin"] for h in holdings if count.get(key_of(h["manager"]), 0) > 1)
     returns = load_returns(conn, shared_mgr, cfg.DUPLICATE_FUND_WINDOW_MONTHS) if shared_mgr else {}
-    return twins_from_pairs(_pairs(holdings, returns, manager_rule))
+    return twins_from_pairs(merge_pairs(_pairs(holdings, returns, manager_rule), load_identical_nav_pairs(conn, isins)))

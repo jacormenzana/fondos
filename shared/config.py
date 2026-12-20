@@ -767,6 +767,16 @@ DUPLICATE_FUND_WINDOW_MONTHS: int = 36
 # 2026-11-27: below this annualised volatility monthly returns cannot identify a sub-fund (two different money-market or floating-rate funds of one manager
 # match), so the returns rule does not judge such a view; same value as the SRRI class-1 boundary (DATA_SUSPECT_LOW_VOL_FLOOR). The family rule is unaffected.
 DUPLICATE_FUND_MIN_VOL: float = 0.005
+# FND-0434 (owner go 2026-12-20, R6 acceleration core fix 1): rule 3 of the duplicate rule. Two funds whose MONTHLY NAV, rounded to DUPLICATE_FUND_IDENTICAL_NAV_DECIMALS,
+# is the same number on at least DUPLICATE_FUND_IDENTICAL_NAV_MIN_MONTHS month-ends where both moved (whole stored history) are one fund, whatever their manager
+# string or family: a class whose history was mirrored or back-filled from its source class. It joins the twin map of the builder and of the PIT (twins_of) and the
+# promotion gate (check_scenario). Live scan 2026-12-20 (fund_nav_monthly, 3,777 funds): 40 pairs reach 36 such months, 30 share a family, 8 more were already twins
+# by rule 2; it adds LU0146864797 / LU3261874021 (239 identical NAVs since 2002, held together by the jan2027 PIT baseline in 10 months) and LU0099730524 /
+# LU0787086031, both pairs with one fund out of the universe. Chance matches fade out by 12 months (pairs at 24-35: 3; at 36+: only true duplicates).
+# Rollback = False (rules 1 and 2 only).
+DUPLICATE_FUND_IDENTICAL_NAV_ENABLED: bool = True
+DUPLICATE_FUND_IDENTICAL_NAV_MIN_MONTHS: int = 36
+DUPLICATE_FUND_IDENTICAL_NAV_DECIMALS: int = 4
 # FND-0444 fallback (owner order 2026-11-27): the family key splits share classes of one sub-fund and could not be repaired and validated before the first
 # counted R6 month, so the BUILDER applies the duplicate rule above itself: the shared selection function skips a candidate whose twin is already chosen. It
 # acts on every live build and on the forward shadows (they share the builder); the PIT backtest dedupes by family only. Unreadable inputs fail the build.

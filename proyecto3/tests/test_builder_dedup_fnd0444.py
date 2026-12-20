@@ -125,6 +125,8 @@ def test_the_rotation_gate_never_reinstates_a_twin_of_a_held_fund():
 class _Conn:
     def __init__(self, holdings): self.holdings = holdings
     def execute(self, sql, params=()):
+        if "FROM fund_nav_monthly" in sql:
+            return type("C", (), {"fetchall": lambda _s: []})()     # rule 3's whole-history read (FND-0434): no NAV here, tested in test_identical_nav_twins_fnd0434
         rows = [(h["isin"], h["family"], h["manager"]) for h in self.holdings if h["isin"] in params[0]]
         return type("C", (), {"fetchall": lambda _s: rows})()
 

@@ -189,6 +189,7 @@ def test_the_gate_itself_applies_the_volatility_floor(monkeypatch):
     flat = [0.0021, 0.0023, 0.0022, 0.0024, 0.0020, 0.0022, 0.0023, 0.0021, 0.0022, 0.0024, 0.0023, 0.0022] * 3
     monkeypatch.setattr(dh, "load_holdings", lambda conn, isins: [_h("A", "F1"), _h("B", "F2")])
     monkeypatch.setattr(dh, "load_returns", lambda conn, isins, window: {"loc": {"A": _series(flat), "B": _series(flat)}, "eur": {}})
+    monkeypatch.setattr(dh, "load_identical_nav_pairs", lambda conn, isins: [])      # rule 3 (FND-0434) has its own tests
     assert dh.check_scenario(None, ["A", "B"]) == ([], None)
     monkeypatch.setattr(cfg, "DUPLICATE_FUND_MIN_VOL", 0.0)
     assert len(dh.check_scenario(None, ["A", "B"])[0]) == 1

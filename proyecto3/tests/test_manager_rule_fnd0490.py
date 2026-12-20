@@ -77,6 +77,7 @@ def test_the_promotion_gate_follows_the_same_switch(monkeypatch):
     holdings, returns = _dws_pair()
     monkeypatch.setattr(dh, "load_holdings", lambda conn, isins: holdings)
     monkeypatch.setattr(dh, "load_returns", lambda conn, isins, window: returns)
+    monkeypatch.setattr(dh, "load_identical_nav_pairs", lambda conn, isins: [])      # rule 3 (FND-0434) has its own tests
     ids = [h["isin"] for h in holdings]
     monkeypatch.setattr(cfg, "P3_MANAGER_RULE", "legacy")
     assert dh.check_scenario(None, ids) == ([], None)
