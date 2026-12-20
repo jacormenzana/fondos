@@ -256,6 +256,7 @@ def test_the_chain_reads_its_own_previous_row_never_the_hysteresis_stream():
     first["chain"]["weights"] = [{"isin": "Z", "subportfolio": "Defensiva", "weight": 1.0, "score": 1.0}]
     hyst = json.loads(conn.log[0][3])
     hyst["chain"]["weights"] = [{"isin": "H", "subportfolio": "Defensiva", "weight": 1.0, "score": 1.0}]
+    first["built_at"] = hyst["built_at"] = "2000-01-31T10:00:00+00:00"          # last month's rows (FND-0454 item 6: the base is a previous month's row)
     conn2 = Conn(stored=[(1, fp.STEP, "SHADOW", json.dumps(first)), (2, hs.STEP, "SHADOW", json.dumps(hyst))])
     b2 = Builder()
     fp.shadow_after_build(conn2, b2, SimpleNamespace(regime="R"), "draft2", OFF, enabled=True, band=0.10, h_years=0.58, rescore=Rescore())
@@ -401,7 +402,7 @@ def test_build_threads_the_frame_to_every_subportfolio_and_defaults_to_none():
 
 def test_hysteresis_shadow_io_helpers_take_a_step_and_default_to_their_own():
     conn, _b, _l = _run()
-    row = conn.log[0][3]
+    row = json.dumps({**json.loads(conn.log[0][3]), "built_at": "2000-01-31T10:00:00+00:00"})      # a previous month's row (FND-0454 item 6)
     other = Conn(stored=[(1, "OTHER_STEP", "SHADOW", row)])
     assert hs.read_rows(other) == [] and hs._last_row(other) is None                    # the default is the hysteresis stream's own step
     assert len(hs.read_rows(other, step="OTHER_STEP")) == 1 and hs._last_row(other, step="OTHER_STEP")["arm"] == "AC"

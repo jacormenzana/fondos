@@ -8,12 +8,15 @@ import copy
 import json
 import sys
 from pathlib import Path
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proyecto3" / "src"))
 sys.path.insert(0, str(ROOT))
 import hysteresis_shadow as hs  # noqa: E402
+
+PREVIOUS_MONTH = "2000-01-31T10:00:00+00:00"      # a stored row from an earlier month: the chain's base (FND-0454 item 6)
 
 SRC = ROOT / "proyecto3" / "src" / "hysteresis_shadow.py"
 SCRIPT = ROOT / "scripts" / "launch" / "p3_build_portfolio.py"
@@ -157,6 +160,7 @@ def test_the_chain_starts_from_the_previous_rows_on_portfolio():
     conn, builder, _ = _run()
     first = json.loads(conn.log[0][3])
     first["chain"]["weights"] = [{"isin": "Z", "subportfolio": "Defensiva", "weight": 1.0, "score": 1.0}]       # last month's ON portfolio held only Z
+    first["built_at"] = PREVIOUS_MONTH
     conn2 = Conn(stored=[(1, hs.STEP, "SHADOW", json.dumps(first))])
     b2 = Builder()
     hs.shadow_after_build(conn2, b2, object(), "draft2", OFF, enabled=True, band=0.10)
@@ -164,6 +168,45 @@ def test_the_chain_starts_from_the_previous_rows_on_portfolio():
     assert {f["isin"] for sp in one_step_call["previous"].sub_portfolios for f in sp.funds} == {"A", "B"}      # PRODUCTION
     assert {f["isin"] for sp in chain_call["previous"].sub_portfolios for f in sp.funds} == {"Z"}              # its own history
     assert hs.parse_row(conn2.log[-1][3])["chain_base_scenario"] == "draft"
+
+
+# ---- FND-0454 item 6: the chain's base is the previous MONTH's row -------------------------------------------------------------------------------------
+def _stored_row(scenario: str, built_at: str, chain_isin: str) -> str:
+    row = hs.build_row(scenario_id=scenario, band=0.10, off_rows=[], production_rows=[], one_step_rows=[], chain_rows=[], chain_base_rows=[],
+                       chain_base_scenario="prod", calc_versions={}, identity=None, rotation_gate_enabled=False)
+    row["built_at"] = built_at
+    row["chain"]["weights"] = [{"isin": chain_isin, "subportfolio": "Defensiva", "weight": 1.0, "score": 1.0}]
+    return json.dumps(row)
+
+
+NOW = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+ROWS = [(1, hs.STEP, "SHADOW", _stored_row("nov", "2026-11-02T10:00:00+00:00", "N")),
+        (2, hs.STEP, "SHADOW", _stored_row("dec_1", "2026-12-02T10:00:00+00:00", "D1")),
+        (3, hs.STEP, "SHADOW", _stored_row("dec_2", "2026-12-05T10:00:00+00:00", "D2"))]
+
+
+def test_a_same_month_rebuild_starts_from_the_previous_months_row():
+    base = hs._last_row(Conn(stored=ROWS), now=NOW)
+    assert base["scenario_id"] == "nov" and base["chain"]["weights"][0]["isin"] == "N"          # not dec_2: the rebuild replaces December's step
+
+
+def test_next_month_starts_from_the_newest_row_of_the_month_before():
+    assert hs._last_row(Conn(stored=ROWS), now=datetime(2027, 1, 3, tzinfo=timezone.utc))["scenario_id"] == "dec_2"
+
+
+def test_only_rows_of_this_month_restart_from_production():
+    assert hs._last_row(Conn(stored=ROWS[1:]), now=NOW) is None
+
+
+def test_a_row_without_built_at_counts_as_an_earlier_month():
+    row = json.loads(ROWS[0][3])
+    row.pop("built_at")
+    assert hs._last_row(Conn(stored=[(1, hs.STEP, "SHADOW", json.dumps(row)), ROWS[2]]), now=NOW)["scenario_id"] == "nov"
+
+
+def test_anchor_off_is_the_newest_row_of_any_date(monkeypatch):
+    monkeypatch.setattr(hs, "CHAIN_MONTH_ANCHOR", False)
+    assert hs._last_row(Conn(stored=ROWS), now=NOW)["scenario_id"] == "dec_2"
 
 
 def test_bad_json_in_the_previous_row_restarts_the_chain_from_production():

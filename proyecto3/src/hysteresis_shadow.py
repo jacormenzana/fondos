@@ -32,6 +32,11 @@ STATUS_ERROR = "ERROR"
 ROW_VERSION = 1
 TX_COST_BPS = 25.0                    # PIT convention (pit_backtest.hysteresis_experiment default)
 _MAX_MESSAGE = 200000                 # ingestion_log.message is text; a row is about 10 KB, this only guards against a runaway
+# FND-0454 item 6 (owner go 2026-12-20, before R6): the chain stream of the three forward shadows (this one, fee penalty, baseline: all read _last_row) starts
+# from the newest row of an EARLIER calendar month, so a same-month rebuild replaces the month's step instead of advancing the chain twice. A module constant,
+# not a shared.config switch: this module reads no configuration (test_the_module_never_reads_the_live_flag). False = the newest row of any date (until 2026-12-20).
+CHAIN_MONTH_ANCHOR = True
+_CHAIN_SCAN_ROWS = 50                 # rows read back to find the previous month's base (at most 3 builds a month: p3_monthly_draft.MAX_STREAM_ATTEMPTS)
 
 
 class ShadowSkip(Exception):
@@ -207,13 +212,34 @@ def read_rows(conn, limit: int = 120, step: str = STEP) -> list:
     return out
 
 
-def _last_row(conn, step: str = STEP):
-    cur = conn.execute("SELECT message FROM ingestion_log WHERE step = %s ORDER BY id DESC LIMIT 1", (step,))
-    row = cur.fetchone()
-    if not row:
+def _row_month(message) -> "str | None":
+    """'YYYY-MM' of a stored row's built_at (the reader's month rule, counts_text); None when the row has no readable built_at."""
+    try:
+        built = parse_row(message).get("built_at")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return str(built)[:7] if built else None
+
+
+def _last_row(conn, step: str = STEP, *, now: "datetime | None" = None):
+    """The chain's base row of `step`: the incumbents of the next chain build.
+
+    Anchor OFF (legacy): the newest row of any date, so a same-month rebuild starts from the rebuild before it and the chain advances twice in one month.
+    Anchor ON (FND-0454 item 6, CHAIN_MONTH_ANCHOR): the newest row built in an EARLIER calendar month than `now` (UTC, the reader's
+    month rule), so every build of one month starts from the same base and a rebuild replaces the month's step instead of adding one. A row without a
+    readable built_at counts as an earlier month (the legacy rule for it). Either way, bad JSON in the base row restarts the chain from PRODUCTION."""
+    if not CHAIN_MONTH_ANCHOR:
+        cur = conn.execute("SELECT message FROM ingestion_log WHERE step = %s ORDER BY id DESC LIMIT 1", (step,))
+        row = cur.fetchone()
+        message = row[0] if row else None
+    else:
+        month = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()[:7]
+        cur = conn.execute("SELECT id, message FROM ingestion_log WHERE step = %s ORDER BY id DESC LIMIT %s", (step, _CHAIN_SCAN_ROWS))
+        message = next((m for _id, m in cur.fetchall() if (_row_month(m) or "") < month), None)
+    if message is None:
         return None
     try:
-        return parse_row(row[0])
+        return parse_row(message)
     except (ValueError, TypeError):
         return None                                                          # bad JSON in the previous row: the chain restarts from PRODUCTION
 
