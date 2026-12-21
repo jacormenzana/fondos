@@ -162,6 +162,7 @@ PDFs and `Raw_KIID_Text` (in `fund_kiid_metadata`) are **never deleted**.
 | `io.py` | `proyecto1/core` |
 | `kid_access_terms.py` | `proyecto1/core` |
 | `kid_exit_terms.py` | `proyecto1/core` |
+| `kiid_class_launch.py` | `proyecto1/core` |
 | `kiid_official_name.py` | `proyecto1/core` |
 | `kiid_parser.py` | `proyecto1/core` |
 | `mark_stale.py` | `proyecto1/core` |

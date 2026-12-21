@@ -93,7 +93,7 @@ CONTROL_ALLOWLIST: dict = {
     "config:FACTSHEET_REFRESH_DAYS": ("ingestion", "the harvest's refresh cadence"),
     "audit_rule:FACTSHEET_VOL_AGREES": ("audit_only", "P2 vol_ann vs the factsheet's 3-year volatility: a review item, never a write"),
 }
-NAMED_CONTROLS = ("HEDGING_RETRACTION_ENABLED", "GEO_MANDATE_FALLBACK_ENABLED")
+NAMED_CONTROLS = ("HEDGING_RETRACTION_ENABLED", "GEO_MANDATE_FALLBACK_ENABLED", "NAV_VALID_FROM_ENABLED")
 
 
 def _files():

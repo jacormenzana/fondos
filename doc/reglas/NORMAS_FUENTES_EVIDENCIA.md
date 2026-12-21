@@ -239,6 +239,7 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 | `Asset_Currency` | EFFECTIVE | KIID, nombre | ficha | NOT_DISCOVERED, SECONDARY_HELD | `asset_currency_source` | enforced:FACTSHEET_M1_FX_ENABLED | enforced:ASSET_CURRENCY_FACTSHEET_ENABLED | `ACY_SRC_DIVERGENCE` | — | `asset_currency` |
 | `Fund_Nature` | DECLARED | KIID, nombre, benchmark KIID | Morningstar, P2 realizado, ficha | — | — | enforced:FACTSHEET_M1_NATURE_ENABLED | forbidden | `NAT_SRC_DIVERGENCE` | — | `fund_nature` |
 | `Benchmark_Asset_Class` | EFFECTIVE | benchmark KIID | Morningstar | — | — | not_a_defect | forbidden | — | — | — |
+| `NAV_Valid_From` | DECLARED | KIID | ficha (`inception_date`, solo vía `EXC-NAVVF-LU-VINTAGE`) | — | — | planned:FND-0517 | planned:FND-0517 | — | — | — |
 | `Fund_Currency` | DECLARED | KIID, nombre | ficha (`currency`) | — | — | enforced:FACTSHEET_M1_FX_ENABLED | forbidden | `FCY_SRC_DIVERGENCE` | — | `fund_currency` |
 | `SRRI` | DECLARED | KIID | ficha (`risk_level`) | — | — | enforced:FACTSHEET_M1_SRRI_ENABLED | forbidden | `SRRI_SRC_DIVERGENCE` | — | `srri` |
 | `Ongoing_Charge` | DECLARED | KIID | ficha (`ogc_pct`) | — | — | enforced:FACTSHEET_M1_OGC_ENABLED | forbidden | `OGC_SRC_DIVERGENCE` | — | `ongoing_charge_recurrent` |
@@ -250,6 +251,9 @@ El test comprueba que el interruptor de un estado conmutado está como dice el e
 Las siete últimas son hechos que el KID fija para la clase (`One_Off_Fees` y `Class_Access_KID` agrupan columnas de un mismo hecho). Su M2 está prohibido:
 el KID es el documento regulatorio de la clase, y la ficha publica otro hecho (lo que DB cobra o exige) o la misma cifra con otra fecha. Abrirlo exige una
 decisión del propietario (§6).
+
+`NAV_Valid_From` (FND-0517) no es una columna de `fund_master`: es la fecha desde la que el NAV de una clase es suyo (`silver.fund_nav_valid_from`). Decide la fecha de lanzamiento de la clase que declara el KIID (`kiid_class_launch`); sin ella, la fecha de la ficha solo actúa por `EXC-NAVVF-LU-VINTAGE`.
+Los estados REVIEW y FLAG nunca cortan; el NAV de bronze nunca se borra.
 
 **Columnas de la selección exentas** (columnas comparadas por el test: la columna; el motivo es obligatorio):
 
@@ -280,6 +284,7 @@ decisión del propietario (§6).
 | `EXC-NAT-ARB1` | Fund_Nature | enforced | un voto KIID que ninguna otra señal respalda cede ante dos señales independientes (nombre / benchmark KIID / `asset_class` de Morningstar) que coinciden en otra naturaleza, salvo que la volatilidad realizada encaje peor | FND-0288 (ARB-1), medido sobre todo el universo antes de adoptarlo |
 | `EXC-NAT-SRRI-NAV` | Fund_Nature | enforced | P1 lee la banda de volatilidad realizada de P2 (`srri_nav`) para vetar o arbitrar `Fund_Nature`, nunca para derivarla; sin NAV, clasificación solo ex ante | aceptada 2026-07-17 (`AGENTS.md`, excepción acotada P1 ← P2; ámbito de P#6) |
 | `EXC-BM-MORNINGSTAR` | Benchmark_Asset_Class | enforced | con las dos filas de `fund_benchmarks`, prevalece el `asset_class` de Morningstar (salvo que sea NULL) | 2026-09-26 (`MODELO_SEMANTICO.md` §7: las dos etiquetas responden a preguntas distintas) |
+| `EXC-NAVVF-LU-VINTAGE` | NAV_Valid_From | planned:FND-0517 | sin fecha de lanzamiento de la clase en el KIID, la fecha de la ficha DB fija la fecha de validez del NAV solo donde la antigüedad del ISIN LU la corrobora (precisión fuera de muestra 89,6 %, bajo el listón del 90 % para una segunda señal) y no la supera en más de 2 años; otros prefijos: sin corte | 2026-12-21, decisiones S0 de FND-0517 (punto 1: LU aceptado al 89,6 % como excepción explícita; punto 2: FR rechazado) |
 
 ---
 

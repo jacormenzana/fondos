@@ -1022,6 +1022,13 @@ NAV_MONTHLY_DAILY_MAX_RATIO: float = 1.5
 # counted in the quarantine alert) instead of staying 'OK'; a passing one resets INVALID_NAV to 'OK'. Live 2026-12-18: 15 excluded funds, 2 fail
 # (LU2536453348, LU2536454403: >8x jumps). Metrics are unchanged either way (an excluded fund has none). Rollback = False: excluded funds are not price-checked.
 NAV_VALIDATE_CCY_EXCLUDED_ENABLED: bool = True
+# FND-0517 (owner rulings 2026-12-21, FND-0438 log 4151 + the S0 decisions): some classes carry NAV from before their own launch (back-fill). One recorded
+# valid-from date per class (silver.fund_nav_valid_from, S2) is applied at load time through the views silver.v_fund_nav_{monthly,daily}_valid;
+# bronze is never deleted or updated. shared/nav_valid.nav_relation(kind) is the one switch point the metric readers use (S4). The state rule
+# (shared/nav_valid.decide): CUT at a class-level KIID launch date, or at the DB factsheet date where the LU ISIN vintage corroborates it (owner
+# exception at 89.6 % held-out precision); REVIEW / FLAG never cut. Ships OFF: S1 builds the rule only; the table, its writer and the readers follow.
+# Rollback = False: every reader reads the raw bronze tables again; no NAV row is touched either way.
+NAV_VALID_FROM_ENABLED: bool = False
 # FND-0392 (WS0.5 of the P2 audit escalation epic FND-0391, plan amendment A5): a MONTHLY NAV that moves by NAV_UNSHARED_JUMP_MIN_ABS_RET or more in ONE calendar month while the funds of its
 # Fund_Nature did not is a level shift, not a traded price (DE000DWS3LN1: 565 -> 1,090 in 2026-08, +92.9 %, which put momentum_1y at +2,264 %; validate_nav's 8x test and the stale-flat rule both pass it).
 # "Not shared" = at least NAV_UNSHARED_JUMP_MIN_PEERS peers report that month AND at most NAV_UNSHARED_JUMP_MAX_PEER_SHARE of them moved the same way by at least half as much AND the fund's move differs from

@@ -325,6 +325,15 @@ POLICIES: tuple = (
         feeders=_ACC_LOADERS + (f"{_PL}::_access_m1_issues", f"{_PL}::run_block"), loaders=_ACC_LOADERS,
         controls=("config:FACTSHEET_M1_ACCESS_ENABLED",),
         columns=("investor_restriction", "kid_min_initial", "kid_min_ccy")),
+    # ── NAV valid-from (FND-0517): from which date a class's NAV is its own; not a fund_master column (silver.fund_nav_valid_from, S2)
+    SourcePolicy(
+        attribute="NAV_Valid_From", semantics="DECLARED", primary=("kiid_text",), secondary_sources=("factsheet_db",),
+        allowed_states=(), source_column=None, m1_status="planned:FND-0517", m2_status="planned:FND-0517",
+        divergence_code=None, divergence_level=None, materiality="planned:FND-0517", derived_attributes=(),
+        conflict_rule="a class-level KIID launch date decides (kiid_class_launch); without one, the DB factsheet launch date acts only through "
+                      "EXC-NAVVF-LU-VINTAGE (the ISIN vintage corroborates it); REVIEW / FLAG never cut; bronze NAV is never deleted",
+        code_sources=("proyecto1/core/kiid_class_launch.py::class_launch", "shared/nav_valid.py::decide"),
+        controls=("config:NAV_VALID_FROM_ENABLED",)),
 )
 
 # fund_master columns the selection path reads that need no source policy, each with its reason (§8). The test fails on a selection column that is
@@ -396,6 +405,14 @@ EXCEPTIONS: tuple = (
         status="enforced",
         code_sources=("proyecto1/core/benchmark_normalizer.py::merge_benchmark_sources",),
         feeders=(f"{_FB}::_load_family_evidence", f"{_PL}::run_block"), loaders=(f"{_FB}::_load_family_evidence",)),
+    SourceException(
+        id="EXC-NAVVF-LU-VINTAGE", attribute="NAV_Valid_From",
+        rule="with no class-level KIID launch date, the DB factsheet launch date sets the NAV valid-from date only where the LU ISIN vintage corroborates "
+             "it (held-out precision 89.6 %, under the 90 % bar for a second signal) and is not more than 2 years after the vintage edge; other prefixes: no cut",
+        owner_decision="owner ruling 2026-12-21, FND-0517 S0 decisions (item 1: LU accepted at 89.6 % as an explicit exception; item 2: FR rejected)",
+        status="planned:FND-0517",
+        code_sources=("shared/nav_valid.py::decide", "shared/isin_vintage.py::calibrate", "shared/isin_vintage.py::younger_than_first_nav"),
+        controls=("config:NAV_VALID_FROM_ENABLED",)),
 )
 
 # The closed divergence-code catalogue, derived from the policies (one derivation, no second literal).
