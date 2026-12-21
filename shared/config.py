@@ -730,6 +730,12 @@ CLASS_ACCESS_RESTRICTION_FILTER_ENABLED: bool = False
 P3_EXIT_TERMS_ENABLED: bool = True
 P3_EXIT_WINDOW_MAX_BD: int = 10
 P3_EXIT_KID_MAX_AGE_YEARS: int = 3
+# Credit option (ii) (FND-0438, owner ruling 2026-12-21, log 4151; shared/credit_default_rule.py: one predicate for the live scorer and the PIT inputs). A Credit_Quality whose
+# credit_quality_source is 'default' carries no evidence (NORMAS_FUENTES_EVIDENCIA.md, state DEFAULT), so Defensiva, the sub-portfolio the High Yield hard filter protects, treats
+# it as High Yield: 'narrow' = only a default 'Investment Grade'; 'full' = any default value; 'off' = no extra query, no extra column (today's behaviour). Defensiva only, like the
+# High Yield filter; the stored attribute is never changed (P1 untouched). The default 'narrow' is PROVISIONAL (owner ruling: the final narrow / full choice waits for FND-0517
+# fixed and re-tested). Any other value raises (a typo must not run the wrong rule). Rollback = 'off'.
+P3_CREDIT_DEFAULT_AS_HY: str = "narrow"
 # Unattended cost recompute (owner directive 2026-11-04, Directive D-0): scripts/launch/p1_cost_recompute.py --if-changed OLD NEW, the call the owner's deploy watcher makes for
 # every origin/master move, runs run_block --recompute-costs, the costs audit (--persist) and certifies the OPEN cost incidents by itself when OLD..NEW touched the cost
 # extraction code and NEW was not processed yet. It is a 12-minute WRITE job on the live store, so it ships OFF: the owner flips it once after reading one dry run

@@ -90,6 +90,12 @@ def load_attributes(conn: "psycopg.Connection", isins: "list | None" = None) -> 
         from shared.exit_terms import load_exit_terms, oldest_kid_date, reasons_and_warnings
         reasons, _ = reasons_and_warnings(load_exit_terms(conn), _config.P3_EXIT_WINDOW_MAX_BD, oldest_kid_date(date.today(), _config.P3_EXIT_KID_MAX_AGE_YEARS))
         df["exit_terms_reason"] = pd.Series([reasons.get(i) for i in df.index], index=df.index, dtype=object)
+    if _config.P3_CREDIT_DEFAULT_AS_HY != "off":
+        # Credit option (ii), FND-0438: the same predicate as the live scorer (shared/credit_default_rule.py); part of the score cache key, only when not 'off'.
+        # Today's stored pair at every date (look-ahead, like Credit_Quality itself). A credit --attribute-overlay does not recompute it: run those with the mode 'off'.
+        from shared.credit_default_rule import load_default_credit_reasons
+        cdr = load_default_credit_reasons(conn, _config.P3_CREDIT_DEFAULT_AS_HY)
+        df["credit_default_reason"] = pd.Series([cdr.get(i) for i in df.index], index=df.index, dtype=object)
     return df
 
 

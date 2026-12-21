@@ -12,7 +12,8 @@ def model_before_jan2027():
     several modules, so its field is set on the instance and put back."""
     from proyecto3.src.portfolio_engine import DEFAULT_CONSTRAINTS
     from shared import config
-    values = {"P3_FEE_AWARE_CLASS_ENABLED": False, "P3_CLASS_ACCESS_ENABLED": False, "P3_EXIT_TERMS_ENABLED": False, "P3_MANAGER_RULE": "legacy"}
+    values = {"P3_FEE_AWARE_CLASS_ENABLED": False, "P3_CLASS_ACCESS_ENABLED": False, "P3_EXIT_TERMS_ENABLED": False, "P3_MANAGER_RULE": "legacy",
+              "P3_CREDIT_DEFAULT_AS_HY": "off"}                     # credit option (ii), owner ruling 2026-12-21 (FND-0438): off = the model before it
     rule = DEFAULT_CONSTRAINTS.manager_rule
     with pytest.MonkeyPatch.context() as mp:
         for name, value in values.items():

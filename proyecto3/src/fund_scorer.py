@@ -464,6 +464,12 @@ def load_fund_metrics_for_scoring(
         out["exit_terms_warning"] = pd.Series([warnings.get(i) for i in out.index], index=out.index, dtype=object)
         print(f"  [Scorer] exit terms: {out['exit_terms_reason'].notna().sum()} funds excluded, "
               f"{out['exit_terms_warning'].notna().sum()} kept with a warning (terms not stated, or a KID too old)")
+    if _shared_config.P3_CREDIT_DEFAULT_AS_HY != "off":         # credit option (ii), FND-0438: a default Credit_Quality is High Yield for Defensiva; 'off' = no extra query, no extra column
+        from shared.credit_default_rule import load_default_credit_reasons
+        cdr = load_default_credit_reasons(conn, _shared_config.P3_CREDIT_DEFAULT_AS_HY)
+        out["credit_default_reason"] = pd.Series([cdr.get(i) for i in out.index], index=out.index, dtype=object)
+        print(f"  [Scorer] credit option (ii) {_shared_config.P3_CREDIT_DEFAULT_AS_HY}: {out['credit_default_reason'].notna().sum()} funds on a default "
+              f"Credit_Quality, ineligible in Defensiva only")
     return out
 
 
@@ -919,6 +925,12 @@ def check_hard_filters(
         cq = row.get("Credit_Quality")
         if cq == "High Yield":
             return "Credit_Quality=High Yield excluido de Defensiva"
+        # Credit option (ii), FND-0438 (shared/credit_default_rule.py): a Credit_Quality that rests on a default is treated as High Yield here. The column exists only when
+        # P3_CREDIT_DEFAULT_AS_HY was not 'off' at load time; absent or None never excludes.
+        if _shared_config.P3_CREDIT_DEFAULT_AS_HY != "off":
+            cdr = row.get("credit_default_reason")
+            if isinstance(cdr, str) and cdr:
+                return cdr
 
     # -- v24: gate corto diario (aplica a las 3 sub-carteras) ---------------
     # Si liquidity_flag > threshold, los datos diarios no son fiables:

@@ -213,6 +213,8 @@ def pit_scores(
             frame["class_access_reason"] = attrs.loc[isins, "class_access_reason"]
         if "exit_terms_reason" in attrs.columns:                # FND-0495: likewise, only with P3_EXIT_TERMS_ENABLED ON at load time
             frame["exit_terms_reason"] = attrs.loc[isins, "exit_terms_reason"]
+        if "credit_default_reason" in attrs.columns:            # credit option (ii), FND-0438: likewise, only with P3_CREDIT_DEFAULT_AS_HY not 'off' at load time
+            frame["credit_default_reason"] = attrs.loc[isins, "credit_default_reason"]
         for name, s in snaps.items():
             frame[name] = s.iloc[i].reindex(isins)
         if momentum is not None and t in momentum.index:
