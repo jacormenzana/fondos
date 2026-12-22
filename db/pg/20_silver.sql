@@ -490,3 +490,90 @@ SELECT isin, fund_name, management_company, fund_nature, heuristic_block,
 FROM   silver.fund_master;
 
 GRANT SELECT ON silver.v_fund_master_label TO superset_ro;
+
+-- -----------------------------------------------------------------------------
+-- silver.fund_nav_valid_from — FND-0517: from which date a share class's NAV is its own, with its append-only history and the two
+-- views that apply the CUT rows (bronze NAV is never deleted). Applied by the owner with scripts/mig/fondos/migrate_nav_valid_from.py
+-- (dry run by default); written by P1 in S3; read only behind NAV_VALID_FROM_ENABLED.
+-- -----------------------------------------------------------------------------
+-- BEGIN fund_nav_valid_from
+-- From which date a share class's NAV is its own (FND-0517). One row per class with a decision; no row = no decision (the raw series stands).
+-- Written by the P1 step of S3 (shared/nav_valid.decide); bronze NAV is never deleted or updated: the two views below apply the CUT rows.
+-- KIID_FACTSHEET_CONFLICT: the KIID's class launch date is later than the first NAV while the factsheet date matches the first NAV; REVIEW only, it cuts nothing.
+CREATE TABLE IF NOT EXISTS silver.fund_nav_valid_from (
+    isin             varchar(12)  PRIMARY KEY REFERENCES silver.fund_master (isin) ON DELETE RESTRICT,
+    state            text         NOT NULL CHECK (state IN ('CUT', 'REVIEW', 'FLAG')),
+    basis            text         NOT NULL CHECK (basis IN ('KIID_CLASS_LAUNCH', 'FACTSHEET_CORROBORATED', 'ISIN_VINTAGE_ONLY', 'SOURCE_CONFLICT', 'DATE_DISAGREES',
+                                                        'KIID_FACTSHEET_CONFLICT')),
+    valid_from       date,                         -- CUT only: the first NAV date that is the class's own
+    first_nav        date         NOT NULL,        -- the first monthly NAV row at decision time
+    documented_date  date,                         -- the DB factsheet launch date (silver.fund_factsheet_profile.inception_date)
+    kiid_launch_date date,                         -- the class-level KIID launch date (proyecto1/core/kiid_class_launch.py)
+    vintage_lo       numeric(7,2),                 -- the ISIN vintage lower edge (shared/isin_vintage.py), decimal year
+    rule_version     text         NOT NULL,        -- shared/nav_valid.RULE_VERSION
+    evidence         jsonb        NOT NULL DEFAULT '{}'::jsonb,
+    decided_at       timestamptz  NOT NULL DEFAULT now(),
+    decided_by       text         NOT NULL,
+    CONSTRAINT fund_nav_valid_from_cut_has_date CHECK ((state = 'CUT') = (valid_from IS NOT NULL)),
+    CONSTRAINT fund_nav_valid_from_after_first CHECK (valid_from IS NULL OR valid_from > first_nav),
+    CONSTRAINT fund_nav_valid_from_conflict_is_review CHECK (basis <> 'KIID_FACTSHEET_CONFLICT' OR state = 'REVIEW')
+);
+-- silver.fund_nav_valid_from_history: append-only (the silver.fund_universe_exit pattern, FND-0500). One row per change the writer makes to the
+-- current table, in the same transaction: INSERT and UPDATE rows hold the decision as written, a DELETE row the decision as removed; an UPDATE row also
+-- names the decision it replaced (prior_*). The pipeline role may INSERT and SELECT only. No FK: to the current table, because the history must outlive
+-- a DELETE there; to fund_master, because a RESTRICT FK would keep a removed fund's row forever and a CASCADE one would erase its history (the current
+-- table's RESTRICT FK already guards live decisions).
+CREATE TABLE IF NOT EXISTS silver.fund_nav_valid_from_history (
+    history_id       bigint       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    isin             varchar(12)  NOT NULL,
+    action           text         NOT NULL CHECK (action IN ('INSERT', 'UPDATE', 'DELETE')),
+    state            text         NOT NULL CHECK (state IN ('CUT', 'REVIEW', 'FLAG')),
+    basis            text         NOT NULL CHECK (basis IN ('KIID_CLASS_LAUNCH', 'FACTSHEET_CORROBORATED', 'ISIN_VINTAGE_ONLY', 'SOURCE_CONFLICT', 'DATE_DISAGREES',
+                                                        'KIID_FACTSHEET_CONFLICT')),
+    valid_from       date,
+    first_nav        date         NOT NULL,
+    documented_date  date,
+    kiid_launch_date date,
+    vintage_lo       numeric(7,2),
+    rule_version     text         NOT NULL,
+    evidence         jsonb        NOT NULL DEFAULT '{}'::jsonb,
+    decided_at       timestamptz  NOT NULL,        -- the snapshot's decided_at in the current table
+    decided_by       text         NOT NULL,
+    prior_state      text         CHECK (prior_state IN ('CUT', 'REVIEW', 'FLAG')),
+    prior_basis      text         CHECK (prior_basis IN ('KIID_CLASS_LAUNCH', 'FACTSHEET_CORROBORATED', 'ISIN_VINTAGE_ONLY', 'SOURCE_CONFLICT', 'DATE_DISAGREES',
+                                                        'KIID_FACTSHEET_CONFLICT')),
+    prior_valid_from date,
+    prior_rule_version text,
+    recorded_at      timestamptz  NOT NULL DEFAULT now(),
+    recorded_by      text         NOT NULL,
+    CONSTRAINT fund_nav_valid_from_history_cut_has_date CHECK ((state = 'CUT') = (valid_from IS NOT NULL)),
+    CONSTRAINT fund_nav_valid_from_history_after_first CHECK (valid_from IS NULL OR valid_from > first_nav),
+    CONSTRAINT fund_nav_valid_from_history_conflict_is_review CHECK (basis <> 'KIID_FACTSHEET_CONFLICT' OR state = 'REVIEW'),
+    CONSTRAINT fund_nav_valid_from_history_prior_on_update CHECK (
+        (action = 'UPDATE') = (prior_state IS NOT NULL) AND (prior_state IS NULL) = (prior_basis IS NULL)
+        AND (prior_state IS NULL) = (prior_rule_version IS NULL) AND (prior_valid_from IS NOT NULL) = (prior_state IS NOT DISTINCT FROM 'CUT')
+        AND (prior_basis IS DISTINCT FROM 'KIID_FACTSHEET_CONFLICT' OR prior_state = 'REVIEW'))
+);
+CREATE INDEX IF NOT EXISTS ix_fnvfh_isin ON silver.fund_nav_valid_from_history (isin, recorded_at DESC);
+CREATE OR REPLACE VIEW silver.v_fund_nav_monthly_valid AS
+    SELECT n.* FROM bronze.fund_nav_monthly n
+    LEFT JOIN silver.fund_nav_valid_from v ON v.isin = n.isin AND v.state = 'CUT'
+    WHERE v.valid_from IS NULL OR n.date >= v.valid_from;
+CREATE OR REPLACE VIEW silver.v_fund_nav_daily_valid AS
+    SELECT n.* FROM bronze.fund_nav_daily n
+    LEFT JOIN silver.fund_nav_valid_from v ON v.isin = n.isin AND v.state = 'CUT'
+    WHERE v.valid_from IS NULL OR n.date >= v.valid_from;
+-- DELETE: the writer removes a decision the current rule no longer makes (a derived decision table, never NAV); every removal leaves a history row
+GRANT SELECT, INSERT, UPDATE, DELETE ON silver.fund_nav_valid_from TO fondos_app;
+GRANT SELECT, INSERT ON silver.fund_nav_valid_from_history TO fondos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON silver.fund_nav_valid_from_history FROM fondos_app;   -- append-only; the schema's default privileges grant them (00_roles_schemas.sql)
+GRANT SELECT ON silver.v_fund_nav_monthly_valid, silver.v_fund_nav_daily_valid TO fondos_app;
+-- the schema's default privileges (00_roles_schemas.sql) give fondos_app write privileges on every new relation, views included: SELECT only on the views
+REVOKE INSERT, UPDATE, DELETE ON silver.v_fund_nav_monthly_valid, silver.v_fund_nav_daily_valid FROM fondos_app;
+GRANT SELECT ON silver.fund_nav_valid_from, silver.fund_nav_valid_from_history, silver.v_fund_nav_monthly_valid, silver.v_fund_nav_daily_valid TO superset_ro;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fondos_ro') THEN
+        EXECUTE 'GRANT SELECT ON silver.fund_nav_valid_from, silver.fund_nav_valid_from_history, silver.v_fund_nav_monthly_valid, silver.v_fund_nav_daily_valid TO fondos_ro';
+    END IF;
+END $$;
+-- END fund_nav_valid_from

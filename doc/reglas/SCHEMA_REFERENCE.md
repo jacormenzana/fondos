@@ -536,6 +536,50 @@ el propietario). Lectura BI: `superset_ro` sí. Vacía hasta que P1 la escriba; 
 
 ---
 
+## TABLA 8: validez del NAV por clase (FND-0517)
+
+### `silver.fund_nav_valid_from` — desde qué fecha el NAV de una clase es suyo (FND-0517)
+
+**Clave primaria:** `isin` (FK a `silver.fund_master (isin)`, `ON DELETE RESTRICT`: no se borra un fondo con decisión registrada). Una fila por clase con decisión; sin fila, la serie bronze vale entera.
+**Permisos:** `fondos_app` tiene `SELECT` / `INSERT` / `UPDATE` / `DELETE` sobre la tabla y **solo `SELECT`** sobre las dos vistas (los privilegios de escritura que darían los
+privilegios por defecto del esquema se revocan explícitamente y la migración comprueba que no queda ninguno). Cada cambio de la tabla deja una fila en
+`silver.fund_nav_valid_from_history`, en la misma transacción (S3).
+Migración: `scripts/mig/fondos/migrate_nav_valid_from.py` (dry run por defecto). Escribe el paso P1 de S3 (`shared/nav_valid.decide`). Lectura BI: `superset_ro` sí.
+El NAV de bronze nunca se borra ni se modifica: las vistas `silver.v_fund_nav_monthly_valid` / `silver.v_fund_nav_daily_valid` aplican las filas `CUT`
+(`n.date >= valid_from`); con la tabla vacía devuelven todas las filas de bronze. Las leen los lectores de métricas vía `shared/nav_valid.nav_relation`
+solo con `NAV_VALID_FROM_ENABLED`. Las vistas son `SELECT n.*`: su lista de columnas se fija al crearlas (una columna nueva de bronze exige recrearlas).
+
+| Columna | Tipo | Nota |
+|---------|------|------|
+| isin | VARCHAR(12) | |
+| state | TEXT | `CUT` \| `REVIEW` \| `FLAG`. Solo `CUT` recorta; `REVIEW` y `FLAG` nunca |
+| basis | TEXT | `KIID_CLASS_LAUNCH` \| `FACTSHEET_CORROBORATED` \| `ISIN_VINTAGE_ONLY` \| `SOURCE_CONFLICT` \| `DATE_DISAGREES` \| `KIID_FACTSHEET_CONFLICT`. `KIID_FACTSHEET_CONFLICT` (la fecha de lanzamiento de la clase en el KIID es posterior al primer NAV mientras la fecha de la ficha coincide con él) es **solo `REVIEW`**: un CHECK lo impone y no recorta nada |
+| valid_from | DATE | Primera fecha de NAV propia de la clase; obligatoria si y solo si `CUT`, y posterior a `first_nav` |
+| first_nav | DATE | Primer NAV mensual en el momento de la decisión |
+| documented_date | DATE | Fecha de lanzamiento de la ficha DB (`fund_factsheet_profile.inception_date`) |
+| kiid_launch_date | DATE | Fecha de lanzamiento de la clase en el KIID (`proyecto1/core/kiid_class_launch.py`; mes o año = su primer día) |
+| vintage_lo | NUMERIC(7,2) | Borde inferior de la antigüedad del ISIN (`shared/isin_vintage.py`), año decimal; solo LU |
+| rule_version | TEXT | `shared/nav_valid.RULE_VERSION` |
+| evidence | JSONB | Evidencia de la decisión (desfase en días, margen de antigüedad, ...) |
+| decided_at / decided_by | TIMESTAMPTZ / TEXT | Cuándo y qué proceso decidió |
+
+### `silver.fund_nav_valid_from_history` — historia de las decisiones de validez del NAV (FND-0517)
+
+**Solo se añade** (el patrón de `silver.fund_universe_exit`, FND-0500): una fila por cada `INSERT`, `UPDATE` o `DELETE` que el escritor hace en `silver.fund_nav_valid_from`,
+en la misma transacción. **Clave primaria:** `history_id` (`BIGINT GENERATED ALWAYS AS IDENTITY`). **Sin FK**: ni a la tabla actual (la historia sobrevive a un `DELETE` allí)
+ni a `fund_master` (un FK `RESTRICT` retendría para siempre la fila de un fondo retirado y uno `CASCADE` borraría su historia; el FK `RESTRICT` de la tabla actual ya protege las decisiones vivas).
+**Permisos:** `fondos_app` solo `SELECT` e `INSERT`; `UPDATE`, `DELETE` y `TRUNCATE` revocados explícitamente (los darían los privilegios por defecto del esquema) y comprobados por la migración.
+Lectura BI: `superset_ro` y `fondos_ro` `SELECT`.
+
+| Columna | Tipo | Nota |
+|---------|------|------|
+| history_id | BIGINT | Identidad |
+| isin | VARCHAR(12) | Sin FK |
+| action | TEXT | `INSERT` \| `UPDATE` \| `DELETE` |
+| state, basis, valid_from, first_nav, documented_date, kiid_launch_date, vintage_lo, rule_version, evidence, decided_at, decided_by | | Copia completa de la decisión: la escrita (`INSERT` / `UPDATE`) o la retirada (`DELETE`); mismos CHECK que la tabla actual (incluido `KIID_FACTSHEET_CONFLICT` solo `REVIEW`) |
+| prior_state / prior_basis / prior_valid_from / prior_rule_version | TEXT / TEXT / DATE / TEXT | La decisión reemplazada; presentes si y solo si `action = 'UPDATE'` (`prior_valid_from` presente si y solo si la anterior era `CUT`; una `prior_basis` `KIID_FACTSHEET_CONFLICT` exige `prior_state` `REVIEW`; la CHECK de coherencia nunca evalúa a NULL, así que no deja pasar una fila incoherente) |
+| recorded_at / recorded_by | TIMESTAMPTZ / TEXT | Cuándo y qué proceso escribió la fila de historia |
+
 ## RELACIONES ENTRE TABLAS
 
 ```
