@@ -38,6 +38,11 @@ manifest of sealed scenarios, weights and scores, checked daily by the preflight
 B-Minimal, FND-0513 skip design; **FND-0513 is either delivered by 01-15 or explicitly deferred until after the seal**, so `scripts/launch` does not change
 after the seal), FND-0500 (P1 exit writer and backfill), FND-0507 + D6 (report `generator_clean` flag; preflight version comparison).
 
+**Privilege hardening (owner, 2026-12-22):** FND-0520 (LOW): the two auto-updatable silver views writable by `fondos_app` (`v_fund_master_label`, `v_cost_arbitration_overall`)
+and the `db/pg/00_roles_schemas.sql:92` re-grant that undoes the append-only REVOKEs (`20_silver.sql:474`, `:569`, `:572`): view REVOKEs in the DDL, an owner migration,
+a retroactive block that keeps the REVOKEs, a hermetic privilege checker. Code slice 12-28 to 12-31 (sealed-folder commits are allowed then, so its one `OWNER_TOOLS` line in
+`shared/owner_vault.py` needs no seal exception), after FND-0517 S3, so the two do not collide on `OWNER_TOOLS` and section 9.
+
 **Measured read-only on 2026-12-20:**
 | Item | Result | Verdict |
 |---|---|---|
