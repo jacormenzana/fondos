@@ -48,3 +48,13 @@ python scripts/gov/repo/sync_agents_md.py --write    # update all governed files
 **Hook installer:** `scripts/gov/repo/hooks/pre-commit.sh` — portable, resolves Python via Conda env `des`.
 
 **Splitting or moving governed text:** `python scripts/gov/repo/check_agents_md_split.py --base HEAD --receivers <files> --ledger scripts/gov/repo/agents_md_split_ledger.txt` must report 0 unaccounted lines (every line the source lost is in a receiver or in the ledger with a reason). Calibrated by `tests/test_check_agents_md_split.py`.
+
+## D3 seal manifest of the R6 model files (`d3_manifest.py`)
+
+`doc/backlog/PKG_R6_FREEZE.md` section 3b seals the files whose edit can change R6 portfolio or metric outputs or what gets promoted, by content, instead of whole folders.
+`d3_manifest.py` builds `d3_manifest.json` (explicit globs + the AST import closure of every sealed Python file + a static supplement for what AST cannot see; three
+operational exclusions, each with its guard) and checks it read-only; the pre-flight runs the file check as section `[7]`.
+```bash
+python scripts/gov/repo/d3_manifest.py --verify     # exit 0 sealed | 1 drift or violation | 2 manifest missing
+python scripts/gov/repo/d3_manifest.py --rebuild    # in the commit that changes a sealed file (before the seal only); refused while the closure is not clean
+```

@@ -1,0 +1,1870 @@
+{
+ "schema": 1,
+ "spec": "doc/backlog/PKG_R6_FREEZE.md section 3b; out/audit/fnd0519_20261222/D3_BOUNDARY_DRAFT.md",
+ "rebuild": "python scripts/gov/repo/d3_manifest.py --rebuild",
+ "digest": "a64d6080b9e38bbbf98670f57ad3cacdaa4eb11051bb8944ed9311c21bbece6a",
+ "counts": {
+  "explicit": 190,
+  "import-closure": 95,
+  "static-supplement": 1,
+  "operational_exclusions": 3
+ },
+ "entries": [
+  {
+   "path": "db/pg/00_roles_schemas.sql",
+   "sha256": "cde4dce997a11f38fb61645dc8eaed95396920aad2e965c15fd3ed747cb06369",
+   "category": "explicit",
+   "reason": "schema: tables, views and functions read by P1/P2/P3 and the FND-0517 views (section 3b)"
+  },
+  {
+   "path": "db/pg/10_bronze.sql",
+   "sha256": "9911741475f4cf5e39717bac5c5059aa9a76c14bc89eab42482f618b69b156ea",
+   "category": "explicit",
+   "reason": "schema: tables, views and functions read by P1/P2/P3 and the FND-0517 views (section 3b)"
+  },
+  {
+   "path": "db/pg/20_silver.sql",
+   "sha256": "3060485b863815db426e58e34ed1efbfbcfd89051eb903f105f7c9d818bd39d7",
+   "category": "explicit",
+   "reason": "schema: tables, views and functions read by P1/P2/P3 and the FND-0517 views (section 3b)"
+  },
+  {
+   "path": "db/pg/30_gold.sql",
+   "sha256": "1f29c233d22ba5637d8966d0d7e5b60319ded4570a93a9c71602b14e7546c74e",
+   "category": "explicit",
+   "reason": "schema: tables, views and functions read by P1/P2/P3 and the FND-0517 views (section 3b)"
+  },
+  {
+   "path": "db/pg/35_control.sql",
+   "sha256": "5ebd357c44c4888d77b90f7627b591c4f0cf251eb559aa5e0cbcd01521a0c1cb",
+   "category": "explicit",
+   "reason": "schema: tables, views and functions read by P1/P2/P3 and the FND-0517 views (section 3b)"
+  },
+  {
+   "path": "db/pg/40_matviews.sql",
+   "sha256": "8fed198f8f548415be8dea5530923de959965c33b7a76be689d649a6144eae0b",
+   "category": "explicit",
+   "reason": "schema: tables, views and functions read by P1/P2/P3 and the FND-0517 views (section 3b)"
+  },
+  {
+   "path": "db/pg/rename_map.yaml",
+   "sha256": "9b32ed6e95d8fbc24b8664973c20acb2fb4d39350d939a57493ee710d5330468",
+   "category": "explicit",
+   "reason": "column rename map read by the P2 readers, portfolio_builder and schema_checks"
+  },
+  {
+   "path": "proyecto1/blocks/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "explicit",
+   "reason": "P1 classification blocks"
+  },
+  {
+   "path": "proyecto1/blocks/alternativos.py",
+   "sha256": "f36082bddce9a8059de0e84511b8e799952152017cfea5da352293886fa2ae7e",
+   "category": "explicit",
+   "reason": "P1 classification blocks"
+  },
+  {
+   "path": "proyecto1/blocks/mixtos.py",
+   "sha256": "b74ff88f4d49da8d9e87a75083ced006291f97293e3e5611d4967184c7ce3e23",
+   "category": "explicit",
+   "reason": "P1 classification blocks"
+  },
+  {
+   "path": "proyecto1/blocks/monetarios.py",
+   "sha256": "0f4ee32bfef8a3afd384e4176d46f71199d84c9e621e26632f88c37255e68f04",
+   "category": "explicit",
+   "reason": "P1 classification blocks"
+  },
+  {
+   "path": "proyecto1/blocks/renta_variable.py",
+   "sha256": "14fa6992e2578cf33725f729b69ac12ecba8f9f11ffbf1f33b51b5c58d2da16a",
+   "category": "explicit",
+   "reason": "P1 classification blocks"
+  },
+  {
+   "path": "proyecto1/blocks/restantes.py",
+   "sha256": "1ae7c7bec5b64afac8e8b1761e77aa52c876bd07c4a693a75f06d6bd3a331628",
+   "category": "explicit",
+   "reason": "P1 classification blocks"
+  },
+  {
+   "path": "proyecto1/blocks/rf_corto.py",
+   "sha256": "95837a68f00b341da0cdf8ae1ffd68802f53cd5d76c24a9f9a30865e683ff100",
+   "category": "explicit",
+   "reason": "P1 classification blocks"
+  },
+  {
+   "path": "proyecto1/blocks/rf_flexible.py",
+   "sha256": "284d7042afd359a1098dbbcde02a43681373ded8f37d7d537f082ea67cfa08a7",
+   "category": "explicit",
+   "reason": "P1 classification blocks"
+  },
+  {
+   "path": "proyecto1/core/PATCHES_pipeline.py",
+   "sha256": "a17344a339637ee3e6c03ffb6fbeba3fb906e9ea600048639d9af1b60433b2b7",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/_db_utils.py",
+   "sha256": "134fe640515e45f5ca05a73cb60f3903d07ac308c22d41b401cdeebef5259391",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/benchmark_normalizer.py",
+   "sha256": "36e25d27cbb2db090d160fd4abaf634c4862b8b1eb5def1afc1e8048fdf1b549",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/classify_utils.py",
+   "sha256": "5d32cdda2a1b521e712c4d0fe84e1afd98e38186351c3bbc9ae2be16d2f7f78b",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/cost_arbitration.py",
+   "sha256": "92be490e6c6a4f073c381e525abbeebb3a3464fbe6f0c817c9f64a024a39b9b2",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/cost_cross_validator.py",
+   "sha256": "fd48088880e6eb0a2f700444faf9858439121660e1b62df71979e352426eca43",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/cost_currency.py",
+   "sha256": "9df421a1ba4b2fbb263f141a4053a8baa89a463a6706e537c47d76e71d924c96",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/cost_format_router.py",
+   "sha256": "40d61711a3970b4e4f546ef7873cc16e8dd822fae8d69573ecdaf8b504cae573",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/cost_format_signals.py",
+   "sha256": "6721a51bd3bb69e2792ad1e5010683de137e5f192da5b6a0e410f4aa7e6b5283",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/cost_pct_anchored.py",
+   "sha256": "c8e2e03646d8ad779c6a15b7559e500973ce522d9b19f6431ae231483c06c59b",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/cost_scale.py",
+   "sha256": "5f13cff2e0af7f37ee344204d8f3bf38e9eea38af787e0d147a8f27f5a7c30f9",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/cost_table_parser.py",
+   "sha256": "1737e0d9558868658258a54ed9142d38574b4bdc2726c5c3cf77144abf09835d",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/cost_totals_arbitration.py",
+   "sha256": "e618ddade5b8050b316fea76117c8ad5a32e2bcf5bb693627f6dee1839e0c929",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/dla2_dual_strategy_compare.py",
+   "sha256": "959c84279ba558576d6c637bb602d78ba544435dd5bdfd2755c70cc4e19d43ba",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/dla2_ocr_fallback.py",
+   "sha256": "01b495af2ddfec8a43c69be888bf1f2b61537b974f112c1315274636ae7a9d14",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/dla2_xband_prototype.py",
+   "sha256": "30eb9533c5b57c9a03967f0633306b2b9d58e65bcdf89adabf1ba2486fd5cbff",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/dla_extractor.py",
+   "sha256": "00c733a16df5e9211d182633b26c0ffbd09fec2e26959b7174babb80f9a58c17",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/dla_table_serializer.py",
+   "sha256": "bf068541040901f07b13b4a08c0a93631dfd8bf099a9e88e20451c168694db73",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/dla_table_serializer_last.py",
+   "sha256": "5396c5a3eb0bdf32d875e3a1e31ebda878e19983c87b60839c83f1b0a1865830",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/dq_signals.py",
+   "sha256": "b411770aba98285124c851f303a4cc23afb5575eb698dcd75f4c68dd1a491f10",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/fund_characterizer.py",
+   "sha256": "637798bbc14327474ec3f2d1da94ac29768ef2ec37eedc410c3e3b07574f66cd",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/fund_family_builder.py",
+   "sha256": "645bfdd3eb37252d52a10467ca6fea24337186793c09e5653c95b9335893df81",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/fund_writer.py",
+   "sha256": "d4b367772759c59ca3e6b72aaedb7b1f4955b25989cc4061418a230ec36cbe8d",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/io.py",
+   "sha256": "be8b71f31380997942f81982a6981f135b7cfd0531fd4f0cc690df6e54937cc1",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/kid_access_terms.py",
+   "sha256": "65fcc56633234b6cf8d69e7f61a002675c157879cf61f0b5b903a5b6bfb21fcf",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/kid_exit_terms.py",
+   "sha256": "2b9266a51eaf91053689678b27db89fbbf7649536113ad2b4834cda38bc4a85a",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/kiid_class_launch.py",
+   "sha256": "4557c23f96e326941415f777223c3a5d68ea4cc9e7c3f58d8cc724d8da3acd5f",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/kiid_official_name.py",
+   "sha256": "de21cf7d89229446fb0f444d475b779fbb70d825c60e3088bed1793784094393",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/kiid_parser.py",
+   "sha256": "81b408b90b01113544234479d731267148ab1d74b5f5c4fba26dc5f93fe7a2b6",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/mark_stale.py",
+   "sha256": "17dc0e677d1478859baff01ed9ac5a3929c5cf2a2b7b6fbd5a5ae25d9d4549fd",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/oc_resolution.py",
+   "sha256": "45890f1c9cbe76c98ee5059eb813c33b83ecbfc45a27f91ff2e6a15d40ad17b8",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/pipeline.py",
+   "sha256": "0869ce9eb646c5dffd8876f26ea688355570c1a98c48866f358c670eaa3ad8c0",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/priips_cost_extractor.py",
+   "sha256": "9528e514f58d3a01faf64d5cae6829514df26c505f0eef5bed1810b548a3af44",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/source_m1.py",
+   "sha256": "a8dbbc469863abd3d55f379d57081171f5aa8aa34295e638cd6a429e8dc46a68",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/srri_text.py",
+   "sha256": "cdd89ad84e52f72e1306c0adb5133869d5bd714981db12fc571062628cc7de2d",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/srri_v4_geometric.py",
+   "sha256": "8c4a27c11506f39bae52a057437e9df6d1434b16d8b9c8992dd5aa11a580c7ac",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/srri_v5_geometric.py",
+   "sha256": "d559d7116a74920f43360547b8a03efc67d1860eb939e67dbbb9111642e64a82",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/core/ucits_cost_extractor.py",
+   "sha256": "292d70115d0374ebfae96379b590bd7999e192fc833469737859a1fe64cc2cb9",
+   "category": "explicit",
+   "reason": "P1 extraction and classification"
+  },
+  {
+   "path": "proyecto1/db/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "explicit",
+   "reason": "P1 db artefacts"
+  },
+  {
+   "path": "proyecto1/db/dla2_serializer_audit.csv",
+   "sha256": "6c00f40288c641f34de9e0b65253b0e37af3168cfd29c99425447323bf46d131",
+   "category": "explicit",
+   "reason": "P1 db artefacts"
+  },
+  {
+   "path": "proyecto1/db/dla2_serializer_audit_MUESTRA23.csv",
+   "sha256": "1555f38daeb21cd62b9d61d049235c4db5271ecf284bc057b724fcea10535996",
+   "category": "explicit",
+   "reason": "P1 db artefacts"
+  },
+  {
+   "path": "proyecto1/db/dla2_serializer_backlog.csv",
+   "sha256": "889bca32f20d9b7f39115257ea3c381acfdb192c683351c45b04f13f0da9b440",
+   "category": "explicit",
+   "reason": "P1 db artefacts"
+  },
+  {
+   "path": "proyecto1/db/dla2_serializer_conflicts.csv",
+   "sha256": "e7bbb4cc996b496d4cdece2de03f855d3e21b8c86be8365de67fc1bf27303684",
+   "category": "explicit",
+   "reason": "P1 db artefacts"
+  },
+  {
+   "path": "proyecto1/db/dla2_serializer_conflicts_muestra.ods",
+   "sha256": "8959d3ce22e0ebc07e50373af51896f866bfd9cba4d418ce85d71486da163467",
+   "category": "explicit",
+   "reason": "P1 db artefacts"
+  },
+  {
+   "path": "proyecto1/db/dla2_table_inventory.csv",
+   "sha256": "852b792534e78ae6cc433ddb9dea2e8a6a652c00b76413679d5c780f8aafa850",
+   "category": "explicit",
+   "reason": "P1 db artefacts"
+  },
+  {
+   "path": "proyecto1/db/dla_layout_inventory.csv",
+   "sha256": "deb74f376b64745f3569f9f142258c6486f936ad75de7732ad790c324f3209eb",
+   "category": "explicit",
+   "reason": "P1 db artefacts"
+  },
+  {
+   "path": "proyecto1/db/dla_table_inventory.csv",
+   "sha256": "6ad2867a87d2ec6e4b79ef6104f7cc2b57960f0367ebf821f6ed47e456b9bf1c",
+   "category": "explicit",
+   "reason": "P1 db artefacts"
+  },
+  {
+   "path": "proyecto1/harvest/factsheet_text.py",
+   "sha256": "3d5e8e5142b1917e17f9791d496d16a2047459a47e72361c8c15f9960543ae58",
+   "category": "explicit",
+   "reason": "P1 KIID / factsheet harvest: the attributes the model reads"
+  },
+  {
+   "path": "proyecto1/harvest/fmdb_fields.py",
+   "sha256": "b599cf953338e199c36d4aa301935d45f7af76c67a4b4002998463eec6417f12",
+   "category": "explicit",
+   "reason": "P1 KIID / factsheet harvest: the attributes the model reads"
+  },
+  {
+   "path": "proyecto1/harvest/fmdb_parser.py",
+   "sha256": "2b76f676f16a4a577e567f812304fac292ef0aca0b711c40ba9036fd6875b648",
+   "category": "explicit",
+   "reason": "P1 KIID / factsheet harvest: the attributes the model reads"
+  },
+  {
+   "path": "proyecto1/harvest/p1_db_harvest.py",
+   "sha256": "b3a93356c8ec72c98ad745e995ce924ec1a4e9f2f34d28651d9ecd9e63a6d4e7",
+   "category": "explicit",
+   "reason": "P1 KIID / factsheet harvest: the attributes the model reads"
+  },
+  {
+   "path": "proyecto1/harvest/p1_factsheet_sync.py",
+   "sha256": "8be590620deb8a90a2715d43766e696a02a4b017f822745282ba610909530c69",
+   "category": "explicit",
+   "reason": "P1 KIID / factsheet harvest: the attributes the model reads"
+  },
+  {
+   "path": "proyecto1/harvest/p1_kiid_sync.py",
+   "sha256": "e3bddf09a3f0ba9ca33c74cb13d6afd2ead5c87e2b29776eb45832b0ed95f673",
+   "category": "explicit",
+   "reason": "P1 KIID / factsheet harvest: the attributes the model reads"
+  },
+  {
+   "path": "proyecto1/run_block.py",
+   "sha256": "991b146698d5ffc44415b067fe3970b01ae6ec44357f83fd9b163579902eb447",
+   "category": "explicit",
+   "reason": "P1 entry point"
+  },
+  {
+   "path": "proyecto1/sql/P1_CuadroDeMando.sql",
+   "sha256": "421b8fe5073fd411335e6e1af9916083aa8bca9e95e7508122ec47499cc69291",
+   "category": "explicit",
+   "reason": "P1 SQL"
+  },
+  {
+   "path": "proyecto1/sql/control_sql_sprint2.sql",
+   "sha256": "f84663153b9f3a5be633171bb94c5517225f08c05d6c98a8fae0bb0cae2a87f5",
+   "category": "explicit",
+   "reason": "P1 SQL"
+  },
+  {
+   "path": "proyecto1/sql/controlesPA_calidad.sql",
+   "sha256": "05953d0aac0b5566656374b0a1254cb62794d4931b9a36c81965e6909cd8c349",
+   "category": "explicit",
+   "reason": "P1 SQL"
+  },
+  {
+   "path": "proyecto1/sql/fichero_control_sql_sprint2.sql",
+   "sha256": "86439e97faa8e82c67d019f7e7296cfca3ce653c439e6e2d841047aac7abe371",
+   "category": "explicit",
+   "reason": "P1 SQL"
+  },
+  {
+   "path": "proyecto1/sql/salida_control_sql_sprint2.sql",
+   "sha256": "3120f443032dc71dfa9082bb9ccec834abd78c6ef319694a6fbee91ae8ddd18e",
+   "category": "explicit",
+   "reason": "P1 SQL"
+  },
+  {
+   "path": "proyecto1/src/loaders/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "import-closure",
+   "reason": "imported by proyecto1/src/loaders/benchmark_loader.py"
+  },
+  {
+   "path": "proyecto1/src/loaders/benchmark_loader.py",
+   "sha256": "69580b5fe14164c7e6b7f59997d08b7bf741c2e22b3786e97efc181c2a6825b6",
+   "category": "explicit",
+   "reason": "P1 benchmark loader"
+  },
+  {
+   "path": "proyecto2/db/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "explicit",
+   "reason": "P2 db artefacts"
+  },
+  {
+   "path": "proyecto2/db/schema.sql",
+   "sha256": "b36c527ee0a42ba12cdceda29986519049837849e1c398e16dcdab6fb1ccd228",
+   "category": "explicit",
+   "reason": "P2 db artefacts"
+  },
+  {
+   "path": "proyecto2/db/schemaOriginalProyecto2.sql",
+   "sha256": "b36c527ee0a42ba12cdceda29986519049837849e1c398e16dcdab6fb1ccd228",
+   "category": "explicit",
+   "reason": "P2 db artefacts"
+  },
+  {
+   "path": "proyecto2/sql/P2_CuadroDeMando.sql",
+   "sha256": "f0a8a9f9a2d7358a6c183eccb3cd11e68bddde2d735cddd17a9cab4a094e6b4e",
+   "category": "explicit",
+   "reason": "P2 SQL"
+  },
+  {
+   "path": "proyecto2/sql/cuadroDeMando.sql",
+   "sha256": "f0a8a9f9a2d7358a6c183eccb3cd11e68bddde2d735cddd17a9cab4a094e6b4e",
+   "category": "explicit",
+   "reason": "P2 SQL"
+  },
+  {
+   "path": "proyecto2/src/calculations/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/capture_ratios.py",
+   "sha256": "a470f7dc1aecd67f87b19c424d54ccb17ec84eeb8cf6153d1beeb221e85b1452",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/consistency.py",
+   "sha256": "35a40c33f57f6ef762a93af2483a0456671c2904d15f675852490297a41e0b8e",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/currency_factor.py",
+   "sha256": "c15c2a91747ae951f4296b966bae6cd6fe427e530b5550496fcbf6950fda961b",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/deflation.py",
+   "sha256": "f720ab82d3597ad19c6819c6d93271e970def0057bceb05f848b915349d0a836",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/drawdown.py",
+   "sha256": "c7f102126910ae05e53eb7eaaf74e9bfe8245536abfcb8dfb82b1021b53c4788",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/m2_global_builder.py",
+   "sha256": "764e2786bbf01765948a060b0a36a3be7d97c2fba0184db13971039656f1752f",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/macro_sensitivity.py",
+   "sha256": "52b658865b36e94e2a17b89e7e207211447a191873700e7a882aebb710917f94",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/momentum.py",
+   "sha256": "303f6a0d63e794a60238b74cc19f840f5adadeda2d5300ed18bde169be61bb83",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/peer_panel.py",
+   "sha256": "154658df31384745cd213087c44e0826e1fd1b6b5ae90c12ca938b3596127343",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/persistence.py",
+   "sha256": "06c2afb3d7e1060d7a34f8270c6d82de70fa600bfafea3c8eb0f98faa8f61285",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/regime_returns.py",
+   "sha256": "d98483b2fc96366b4ae860e31e5a9031c3a69fdf0d68c4a765f44ec1ce3ab70b",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/returns.py",
+   "sha256": "2e6d717879f608b8ad2dc475f430981ffc81f1d122e5994ae3162dce26bcb45d",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/risk_metrics.py",
+   "sha256": "bcf1a96cc4916703d04546aa0469e3b5cfe9a0f4b665ed714b767a27dc6717bb",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/rolling_stats.py",
+   "sha256": "2d862f6ad17630536c209ec12188c1ee7ff2a7a2138968106f6d2bf91b39fc88",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/short_horizon.py",
+   "sha256": "019d8393b904fb055d8610bed419ba3b813b7c3b60613eae73eb0eac19c291fb",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/srri.py",
+   "sha256": "19cb4b0befd13076f1f05e67ee78a3b4fc84194a883c848d41f17049e5ad7373",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/calculations/srri_20260315.py",
+   "sha256": "12c5823263944c1f918e12d0b54688653c8da3af3e16b63e30c769442ac69eb0",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/discovery/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/discovery/macro_discovery.py",
+   "sha256": "1fecd7ad01bb5f648fb51edce6c29fefed4356daccc09428d743e2ddf22c7fdf",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/discovery/nav_discovery.py",
+   "sha256": "e570130e089428fcd743115c15fb752342beee669fb4d037cf0214f91d9692c7",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/discovery/source_chain.py",
+   "sha256": "c58c945fbf69691c437dbf34f592ed6cef8cf4200280b2736a092c11422f2e42",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/pipeline/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/pipeline/run_pipeline.py",
+   "sha256": "b3656dd403d03a4e2dd5c7e91e64263db4a6186c8e322c23e2de36c729f7e198",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/readers/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/readers/db_readers.py",
+   "sha256": "757a9237bf751de2970dfe8c154f331431fe45ad80fa5dc01f6bec8e8b65c000",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/utils/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/utils/family_versions.py",
+   "sha256": "f197bdbb67ae2a8ad64c5641c7e3c41f649cc72286fdb0d0639d4781e15648fd",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/utils/fingerprint.py",
+   "sha256": "21f0ce4f68c8e3e4949da717272eb31d07eba1abf74f49ab0b1a79d9b16b7e84",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/utils/logger.py",
+   "sha256": "35091380cf1f7cb48ff473dac59f5183d243e60859aa525e44bf5c59012aa437",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/utils/peer_returns.py",
+   "sha256": "b0f8835783e40bf95e1e7b2d551b4757e1a82e84e080b27dd491a59889684433",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/utils/time_windows.py",
+   "sha256": "1c20e2135a405a0bb0c8fa0a19574e17ee1d1c5bc873e1f51ab3981ffbc46761",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/utils/validators.py",
+   "sha256": "85ad96fad1417694eeb0dbaa23521626a6c3097cc99b35f6f9d8168d991323e4",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/writers/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto2/src/writers/metrics_writer.py",
+   "sha256": "7e2ee0ea04ee34019c8cd584d95d08c69e370277112a4b355cf9aa6f080d5f6d",
+   "category": "explicit",
+   "reason": "P2 metrics (CALC_VERSION: src/pipeline/run_pipeline.py)"
+  },
+  {
+   "path": "proyecto3/config/scorer_params.yaml",
+   "sha256": "488fd4c5ce87e2b98ac99b90daaf629807f22b0854e07a52aa4a35a1780a34d1",
+   "category": "explicit",
+   "reason": "scorer parameters"
+  },
+  {
+   "path": "proyecto3/src/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/scenario_lifecycle.py"
+  },
+  {
+   "path": "proyecto3/src/backtest_inference.py",
+   "sha256": "aa29aa2f568f2b222e60363002a07711080fdd91aa4055a16351c0c5fca94e9f",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/backtest_report.py",
+   "sha256": "e07a96ed0b7068328a2a8930c1b30f782d166ebe4e62a79f06250fa47d6ba1b6",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/backtesting.py",
+   "sha256": "2f0521c7242b93ce3f61660d2d22cba8c74538c16abcc97614562440dc1edb0f",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/baseline_shadow.py",
+   "sha256": "59862da4066b31fc203c7e0f84f5e1ed3a5bca924887aabcff57ed67db58800c",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/data_freshness.py",
+   "sha256": "47ea07f49ccd436e0123e6079187c26e80bf9aebdd0120a8aa6a38c34c1aad7f",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/duplicate_holdings.py",
+   "sha256": "543b247c79b7389b6b04968452be328cd17b7766972fea0147bcd71271c32804",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/fee_penalty_shadow.py",
+   "sha256": "0cab2d545695ebb2666890fa6be51dddfb94a46d67977a82eb8753e9a4b0a084",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/fund_scorer.py",
+   "sha256": "508f0688ca5098b8c1bebed567a0a830b89ae38bdb3e5e318e9b46f450610fcc",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/hysteresis_shadow.py",
+   "sha256": "08d4ec31e5a1178a98de3cb6eb439d58784d739a7fd01f914fb075dbf4a94c79",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/macro_legs.py",
+   "sha256": "d36a551c8e31cd4b995394757c22e69caee6c30547c7f0dd43d24d9c107ad62b",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/manager_rule.py",
+   "sha256": "dbe73350957ac29f5cd4753752679a9dc62aeda56ff3d10353277772f4723fe5",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/monthly_report.py",
+   "sha256": "8ee2745b244fd5e398fcf86e224389cac99ceb740a8aa10c0052083cd52b1355",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_monthly_draft.py"
+  },
+  {
+   "path": "proyecto3/src/pit_backtest.py",
+   "sha256": "c2441ffe810a40fccaa1c81d6d3e50f68b4965d9eaaf9fc83958293c3fa61047",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_baselines.py",
+   "sha256": "f782e8ad13bc5ccf722ae8b5a74121a6a2236364a206dde804d17df9910f87fc",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_benchmarks.py",
+   "sha256": "19acb6f60f1c99410963dfa352377ec6eaaff7ca6fbca573f47c9b0ccf4585fc",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_cache.py",
+   "sha256": "a31ddcd2c7aee8fec86caba0ed3da05ea887eb4d0a35375024980dfd66524e41",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_candidates.py",
+   "sha256": "e1c99ca833e1ce51bc46926aa2c2dd7e50fe84b076f05ac9c9b3446129abaaab",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_cost_check.py",
+   "sha256": "71cd9362579ea8ce841dde99a82c0854b3f985703ba7687e355dccfbe9e41a68",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_crisis_variants.py",
+   "sha256": "51673b5c4dd0b0104d914b1667a1c76b41d8ef138cb01030ea56d2ed59fe32c1",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_inputs.py",
+   "sha256": "085b6b7880d9f8c856e1a4f7380064d5495000d2d6ffd5f57a29e398ac4b2c58",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_macro.py",
+   "sha256": "166d268be0181c6c0d3ccb777ede59e93e2618c99c03b97d073582ef11c08724",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_metrics.py",
+   "sha256": "6edc61cff8a175e3c7058b9109904b0330d03911c6fcca85fd1d4e57f4b2c82b",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_peer_metrics.py",
+   "sha256": "d5df425f2726ebf73e4e9b7017dc59e9e9c80fbc0615c537cea9a27651528a95",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_run.py",
+   "sha256": "c46d16cc98aa687688e89a06d6366a3a355aafbe63d40b148ad898cf8b23868e",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/pit_seal.py",
+   "sha256": "43f593f7983ef9da128b5a61e37c68fd4264aa51b0f51651e17089fa42bbcc26",
+   "category": "explicit",
+   "reason": "PIT panel seal"
+  },
+  {
+   "path": "proyecto3/src/pit_short_horizon.py",
+   "sha256": "db321c5f9a966f3648a6fecaa222419dd552398949d73d4d0375d7a7dd528183",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/portfolio_builder.py",
+   "sha256": "4aaa48bdf899e8b40a2c3fd3e942d9ebfcc31901aef5090dc5ae914b4b9521e3",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/portfolio_engine.py",
+   "sha256": "73ec81d7fd407519fdf27d9f31a7d77379eaef621f324532f966690fc7b9ab4a",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/ranking_levers.py",
+   "sha256": "8efa23c3f1f5f6e94a7c0be48501c408b9f63c86709f180446148d3897d41058",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/regime_classifier.py",
+   "sha256": "838dafb1b2f178fd508a486ee3bfc42a2838367b6a5533b3164780b5f63acdb9",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/report_seal.py",
+   "sha256": "d6f7c2bc437335c712d82915c78805534c22e117183c1114d2f49e9f1c2ee22d",
+   "category": "explicit",
+   "reason": "report seal (evidence integrity)"
+  },
+  {
+   "path": "proyecto3/src/report_warnings.py",
+   "sha256": "f166418d66629c25f9b6d8e25ccc31855c727b243566f462c4c77cd829e28b6a",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_promote_scenario.py"
+  },
+  {
+   "path": "proyecto3/src/scenario_lifecycle.py",
+   "sha256": "13f9f41340091b384b2a63208dc525375c6f74454534893d8b2d5701cad78138",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/score_candidates.py",
+   "sha256": "dabe69e5e376af23111bbb7c8cb280c89dbaa1ddf974010ad53dd3e7db9aa233",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/scorer_config.py",
+   "sha256": "ef0bc19dc2d4c3c078e020e4c3f2a2ed5a87845b444a0556ed34284ecbb42459",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "proyecto3/src/selection_health.py",
+   "sha256": "4a4a7dd71e4afa1df4794124e268ffa1b0f94071101e68b11806f0f29c4f5662",
+   "category": "explicit",
+   "reason": "P3 build / PIT closure"
+  },
+  {
+   "path": "scripts/audit/p1/verify_fund_currency.py",
+   "sha256": "df61cb134a01e2b463c8152c7a948e5a2ba91b5380d4c37abdf678140f11382e",
+   "category": "static-supplement",
+   "reason": "subprocess gate of scripts/launch/FND-0246.bat (step 2/4): P2 would convert with a stale currency"
+  },
+  {
+   "path": "scripts/audit/stat/run_statistical_audit.py",
+   "sha256": "006cd5d27ff5e8381d00acf902029085d58fe529ca5655c4a58c472758b40f4d",
+   "category": "explicit",
+   "reason": "writes the p2 audit run the scenario_lifecycle data gates read"
+  },
+  {
+   "path": "scripts/launch/FND-0246.bat",
+   "sha256": "376c32f232a46c3e772d5306dbbcd7b7a44c1b08a09e9fb6622d670bd1c5a055",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/FND-0246_V2.bat",
+   "sha256": "423fbdf9514cb4630ed9b32f23d4e28a921109120cc57adb8e6d15dadd7b82d7",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P1P2P3_runCycle.bat",
+   "sha256": "0cb6d2cafef5394f99e2750fcd548b06101cc4ecc7e6ad47bfc820da9b785c0b",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P1P2_auditStatistical.bat",
+   "sha256": "faa50bf34836bb4933648f6f81ebcef56c7be964b6eacf496440ba5e2a788aee",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P1P2_monthlyRefresh.bat",
+   "sha256": "1fb3d1f1be802961e132bd419d3a4983a8b049faca7a4629cbadd46744d307fb",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P1P2_runCycle.bat",
+   "sha256": "d7fc514741d798b53247a09c471daaad332f1d206f89d1b92b56169071530e6d",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P1_audit.bat",
+   "sha256": "ffe14e47122ca96a36d64357ad317b39785ebc7044fdbd763a1e0d5d857857d8",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P1_diagCost.bat",
+   "sha256": "324b7c9bdafacb1b545377fc2b15ece61ecbd35ca16325a7434ca78065f9345d",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P1_discoverAllFunds.bat",
+   "sha256": "31e279aa43eff5d51b9d57b1f5ea3d8d6f4c23b64e455534a6e7d332d452285e",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P1_harvestFunds.bat",
+   "sha256": "3db2e0f3f2b9be52fec891ae62a899bb6637c30417c256cc3e4d62d657eafeca",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P1_refreshBenchmarks.bat",
+   "sha256": "46362a01c42aaa3f98268be2dc36a9b5dd1ae418daa61941cd5a9ca329154422",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P1_runCycle.bat",
+   "sha256": "90228790b06161a93c6fb93e07f9974ad9d0f46c01710086303bc6f12a8f7f7d",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P2P3_runCycle.bat",
+   "sha256": "3f8ed0ee8094ab0641bfddbc6c184363db8e30f13f07868c402922d284575e7c",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P2_audit.bat",
+   "sha256": "a33050bbdc7bb6bbe9cb12b9daa1fbcb032fdc841549434673c86e9a307353e6",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P2_calculateIndicators.bat",
+   "sha256": "bf5d850a912b72df728f2539591d07c69171f5d2842196bc99cc64f851567fd1",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P2_discoverLoadMetrics.bat",
+   "sha256": "652caa45f630ff4911190efff4e9580a425fbc99f7dba7901a597dca1a49bbd4",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P2_runCycle.bat",
+   "sha256": "d6dc7e884e0b19cb119572053a6a29bb2967b0e086e859c4c10f5786998e1e4b",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P3_buildPortfolio.bat",
+   "sha256": "35be8cbae2c3bd2ad4481aedda99ed97bb81d995cb760ac7cb63c0075d9f0f9f",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P3_generateReport.bat",
+   "sha256": "df76159f9693ad2b3b19457b780d116738b8c9f877f315b50866d4904824f7e2",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P3_monthlyDraft.bat",
+   "sha256": "2762b77f5a499478fc3817d07a54c80337d09a698c67d4d0374939f513c97581",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/P3_runCycle.bat",
+   "sha256": "8f39c1879ecdd20457c5546aeef63b392100ba8139c8af038a7d857c0d01a9d7",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/_template.bat",
+   "sha256": "5dfee28a4ebeb26acc76c9e03f4f9f55158edd2e77aceab6286b4dc6542d537d",
+   "category": "explicit",
+   "reason": "launchers: python invocations, arguments, gate exit codes (incl. FND-0246*.bat, release recompute)"
+  },
+  {
+   "path": "scripts/launch/cycle_sequence.py",
+   "sha256": "68d02486d35fcf2ea272df03b2fd39a9f30ad6cc07c67056006872b4ae222e98",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/harvest_gate.py",
+   "sha256": "aac444e5c6e272c23c560287b42d34a059760b30576d568f545891ef32cd6d11",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/lib/batch_helpers.py",
+   "sha256": "1f608fab4a59a4e42be76dd41b9f0e92d72301f3e525ee1a1b9b578088f1c524",
+   "category": "explicit",
+   "reason": "launcher library"
+  },
+  {
+   "path": "scripts/launch/lib/common.bat",
+   "sha256": "889ec0da04d5b96934ff1a2a0832597c20691f1980c329ff5cfad198a3d78cae",
+   "category": "explicit",
+   "reason": "launcher library"
+  },
+  {
+   "path": "scripts/launch/lib/cyclePhases.bat",
+   "sha256": "9bf326d86bf9dcb5f23ada99b37e6effb19e59bb0b7828c51cc4daecec4a1cd3",
+   "category": "explicit",
+   "reason": "launcher library"
+  },
+  {
+   "path": "scripts/launch/lib/p1p2_options.bat",
+   "sha256": "adc17cfa8c241e7b104b8a6fdedfe46956a4a5e0222c00281ad4f6f7d11738f8",
+   "category": "explicit",
+   "reason": "launcher library"
+  },
+  {
+   "path": "scripts/launch/mark_stale.py",
+   "sha256": "5420472bf6945f6cebc354d1ba14d51b2d5ac62e6ff37529d7ad01511742bb61",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/p1_cost_recompute.py",
+   "sha256": "547cca833d578b2e2f896465b2c677f7288f68773a6286d296e3cd4df5e8074d",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/p1p2_monthly_refresh.py",
+   "sha256": "c7ba6f536785ff70dda20abee8604e4764c900d9b3a4caeace85b53c52537c8d",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/p1p2_state.py",
+   "sha256": "7c5b613b37aee8855e3a0432d9557835f48ebcd47a0d7fd88bdf296914c59a29",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/p3_build_portfolio.py",
+   "sha256": "2230cf92853060b641b93a64d1075e1ed18d1091e1bd0745f228986dcfda57f0",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/p3_freshness_check.py",
+   "sha256": "1b6e9d8d3732afd4aa1c0ef1d8fe1ee43456ddf8d6ef23210b7ec803a81bdd13",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/p3_monthly_draft.py",
+   "sha256": "7cbd82070fe19407f40c34ffbfbe6bdfeeade358f3dee083b8647b10721c82c4",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/p3_pit_backtest.py",
+   "sha256": "5ee94fc2bf6e1e6fd44bed1873f280040790494f6a154580ce3e87ab8d6e7767",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/p3_pit_variants.py",
+   "sha256": "cc84cb815851206d8f5e88845ec4cad957ac135801f6ffd3888b6a6baec15c52",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/p3_promote_scenario.py",
+   "sha256": "063c3dc7e581e35a57ff891bd3a31caec5cbc4a6a187d4115b10fdae0990bc38",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "scripts/launch/release_check.py",
+   "sha256": "ac6468f50400cefb93811cbc2df2d39d39ea5a5abc6e00d0a60c8a29e1539dc4",
+   "category": "explicit",
+   "reason": "sealed launch script (build, PIT, gate or gate-bearing orchestration)"
+  },
+  {
+   "path": "shared/annualization.py",
+   "sha256": "ca1c1a2e926d3c9273d85c2546a395c78a2f5cbe07abfd6b4f27f13fc31352ef",
+   "category": "import-closure",
+   "reason": "imported by shared/period_key.py"
+  },
+  {
+   "path": "shared/class_access.py",
+   "sha256": "c0152b95d355e6795881c08b29c590ef38598c25f3e151709451f700ce9a9a5a",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_promote_scenario.py"
+  },
+  {
+   "path": "shared/closed_month.py",
+   "sha256": "e8e00e8cc7b34675471fd6d9961dcc85188a5020168decf1479f5c5d6fb9e200",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/pit_run.py"
+  },
+  {
+   "path": "shared/config.py",
+   "sha256": "dd3a7201f734ecffb7b268a76d98c1719308faf61bba07ce932b3432a569f47a",
+   "category": "import-closure",
+   "reason": "imported by shared/eur_nav.py"
+  },
+  {
+   "path": "shared/cost_rounding.py",
+   "sha256": "85d29ee9791b041da247fb0687c54e4dfea8882138b90c1e15b91c87b734f4fd",
+   "category": "import-closure",
+   "reason": "imported by shared/statistical_audit/tolerances.py"
+  },
+  {
+   "path": "shared/credit_breakdown.py",
+   "sha256": "8437d6b40054e14e57f1a876a358a4a515bb10c44c437c33ff70f99f7ac6b0fc",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_promote_scenario.py"
+  },
+  {
+   "path": "shared/credit_default_rule.py",
+   "sha256": "0662353b1bec86f150d266fafa4ea48eb11965c8549d46e4ae25872faab056a9",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/pit_inputs.py"
+  },
+  {
+   "path": "shared/cycle_telemetry.py",
+   "sha256": "741a4398604e927cb019ac5fbbb83e15cabceaa1469944a8e6156242e6ddfca1",
+   "category": "import-closure",
+   "reason": "imported by shared/gate_bypass.py"
+  },
+  {
+   "path": "shared/cycle_telemetry_flags.py",
+   "sha256": "9bcdd3f5398c70a47e931ea089396800034743de25a862818e00684d77cf92ad",
+   "category": "import-closure",
+   "reason": "imported by shared/cycle_telemetry.py"
+  },
+  {
+   "path": "shared/cycle_telemetry_ingest.py",
+   "sha256": "331017e845c4832ec4be0c5ef028f1d805d24a33f590c8f6e6c00d7baa53a6ea",
+   "category": "import-closure",
+   "reason": "imported by shared/cycle_telemetry.py"
+  },
+  {
+   "path": "shared/data_exemption.py",
+   "sha256": "6ddf83c1618742ae58cb47366943329121c133bfa55d6f06d38fb1c0300cec75",
+   "category": "import-closure",
+   "reason": "imported by shared/data_suspect.py"
+  },
+  {
+   "path": "shared/data_hold.py",
+   "sha256": "56ffe729bd2ffb6752761fd0196203f6580451d40c94d21b5e941eb6b31a98a4",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/scenario_lifecycle.py"
+  },
+  {
+   "path": "shared/data_suspect.py",
+   "sha256": "2f11853f15a13c54d5f0bc294d1a7f26de21c2ba412cf87856324249d256e509",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_promote_scenario.py"
+  },
+  {
+   "path": "shared/db.py",
+   "sha256": "576e3a4f8e340158bd4522d5828daaf9eea9660c63c030a51a5d20ac13bbdde0",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p1p2_state.py"
+  },
+  {
+   "path": "shared/deflation_alignment.py",
+   "sha256": "516e214ff2f3867c2f2663e666f32181a52d3f5f5185609a9b105c1e0082ca6f",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/pit_metrics.py"
+  },
+  {
+   "path": "shared/doc_eligibility.py",
+   "sha256": "23b6c237769ba5ec01acd9b353af5a2f0cb1f1d6806d130f032a0871ea305290",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/pit_inputs.py"
+  },
+  {
+   "path": "shared/dq_guards.py",
+   "sha256": "1ff2ab6894d1d7749352c33ac324fda02987d38cc734a8ceebad24a7c8413163",
+   "category": "import-closure",
+   "reason": "imported by proyecto2/src/calculations/macro_sensitivity.py"
+  },
+  {
+   "path": "shared/env_guard.py",
+   "sha256": "13e2aa6fe2bbffeee215a995f9d7f4d38e66f9487a63175fea84f403a2df256a",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p1p2_state.py"
+  },
+  {
+   "path": "shared/eur_nav.py",
+   "sha256": "63978ea7a52f558c17fdd8a3a19260a0524d5d63809df7f789c9b720c31e593d",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/release_check.py"
+  },
+  {
+   "path": "shared/exit_terms.py",
+   "sha256": "66678b8eb39b2d3d20df9daf33f7c6fee6cd231d7f10afebd7990cd9692a3038",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/report_warnings.py"
+  },
+  {
+   "path": "shared/factsheet_evidence/__init__.py",
+   "sha256": "edffe0a32c692710e0cb0db299a48906582df82d2022e735efd15f8ed0bf683f",
+   "category": "import-closure",
+   "reason": "imported by shared/factsheet_evidence/store.py"
+  },
+  {
+   "path": "shared/factsheet_evidence/divergence.py",
+   "sha256": "180a3406c8352216b46e9e30dcad063678ebad35a99fceb6a7c4678778f4a986",
+   "category": "import-closure",
+   "reason": "imported by proyecto1/core/pipeline.py"
+  },
+  {
+   "path": "shared/factsheet_evidence/measures.py",
+   "sha256": "ef2de5d15aa601f6ce935e552f0ea448021d8a6e1fe215b08c97ca6ee9307b91",
+   "category": "import-closure",
+   "reason": "imported by shared/credit_breakdown.py"
+  },
+  {
+   "path": "shared/factsheet_evidence/store.py",
+   "sha256": "72305af50aef938747def7a8c31d12b1b49ce4b17a882133775905926e07d344",
+   "category": "import-closure",
+   "reason": "imported by shared/credit_breakdown.py"
+  },
+  {
+   "path": "shared/factsheet_evidence/tier.py",
+   "sha256": "6b92f63794a3c1bfb32f3d9e3b754168024a31737e22946ef220ff38909aa31a",
+   "category": "import-closure",
+   "reason": "imported by proyecto1/core/classify_utils.py"
+  },
+  {
+   "path": "shared/family_refresh.py",
+   "sha256": "6811a022ec9908275943d0f63347351c1fd7ec53dd9ffc9df74da0f83859c712",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/data_freshness.py"
+  },
+  {
+   "path": "shared/family_scope.py",
+   "sha256": "6eb220fd025eaa685113661fb013c7283524fbebf840c5c8b10991ee8e1aaccc",
+   "category": "import-closure",
+   "reason": "imported by shared/data_suspect.py"
+  },
+  {
+   "path": "shared/fee_scales.py",
+   "sha256": "753e686d115d5c2067c76935d4004a466b3d26bd14e102e8bb929a06c137683b",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/monthly_report.py"
+  },
+  {
+   "path": "shared/fee_state.py",
+   "sha256": "29d2793b5fea2f15911555816ede542387351016f870ba4ecfefc31514c98eea",
+   "category": "import-closure",
+   "reason": "imported by proyecto1/core/pipeline.py"
+  },
+  {
+   "path": "shared/fund_currency_gate.py",
+   "sha256": "d34af442ecdb5c784b88ec9b0baf76fa3dfbefafff3d04ba35d018007bcf943d",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/data_freshness.py"
+  },
+  {
+   "path": "shared/fx_exposure.py",
+   "sha256": "f3c101c4707f0053f31698fec926eecb6a2f118121b726aa44ca66f990f75414",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_promote_scenario.py"
+  },
+  {
+   "path": "shared/gate_bypass.py",
+   "sha256": "234b01ace407c7f6f271e17dbe7a5848d034f2a4f98e1b612cd52d91022c956d",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_build_portfolio.py"
+  },
+  {
+   "path": "shared/geo_breakdown.py",
+   "sha256": "f9e95c1a6218d0a17fd7912b37f54222521dbb13e406af5a5f4397daa014b16a",
+   "category": "import-closure",
+   "reason": "imported by proyecto1/core/classify_utils.py"
+  },
+  {
+   "path": "shared/governance/__init__.py",
+   "sha256": "8616448c1837ef853ae6f924c8b00d9f462443036cfefd082f9a5b1439118168",
+   "category": "import-closure",
+   "reason": "imported by shared/governance/run_identity.py"
+  },
+  {
+   "path": "shared/governance/controls.py",
+   "sha256": "38a97a30e3003d171b1f52b466094e9500ad17352a72cb963fb3519bb51aa43c",
+   "category": "import-closure",
+   "reason": "imported by shared/governance/orchestrator.py"
+  },
+  {
+   "path": "shared/governance/lineage.py",
+   "sha256": "0008e0972ba9c1bfe4b57d4fe0acf7ba18d33163acdd99b47256ae23f0058870",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_promote_scenario.py"
+  },
+  {
+   "path": "shared/governance/orchestrator.py",
+   "sha256": "f6c47457bbc4a0c2ada2facf3fdbb72f511ecd644d630c44b78cdc034169f661",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_promote_scenario.py"
+  },
+  {
+   "path": "shared/governance/run_identity.py",
+   "sha256": "58c18c66a719724f425852e30fd1800308b240a903e2efa6ba486662bed430ff",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p1p2_state.py"
+  },
+  {
+   "path": "shared/macro_freshness.py",
+   "sha256": "761f78da2c739a0a402cd94ec78bcfb6549289139aa0fa29e6c7640a4d5e4be2",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/data_freshness.py"
+  },
+  {
+   "path": "shared/manager_groups.py",
+   "sha256": "f8632a52897f8782ca602129d6f707656fe27f9a25a67cde2ace7edea36e957c",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/report_warnings.py"
+  },
+  {
+   "path": "shared/metric_labels.py",
+   "sha256": "cee89a1bd6b06bf2a73a5387a0841d91a02e4e11222ef077631ae911ba25ba07",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/monthly_report.py"
+  },
+  {
+   "path": "shared/metric_run_version.py",
+   "sha256": "7abed3a9cb68a3dd66828555bc104dfea6855c2f0a148bb27420bf53f88496cc",
+   "category": "import-closure",
+   "reason": "imported by shared/p2_dq_gate.py"
+  },
+  {
+   "path": "shared/nav_continuity.py",
+   "sha256": "6309e8edb036ccc8c0b122b08175fdd0eabbf937434ddb81938bd2548db8b7dc",
+   "category": "import-closure",
+   "reason": "imported by shared/statistical_audit/window_coverage.py"
+  },
+  {
+   "path": "shared/nav_currency_label.py",
+   "sha256": "1b3b2d426a49a9b5c1dbf94ede1401b2799ba3fbd775184b702d04c3e7146ce2",
+   "category": "import-closure",
+   "reason": "imported by proyecto2/src/discovery/nav_discovery.py"
+  },
+  {
+   "path": "shared/nav_month_end.py",
+   "sha256": "36c68d6b5fa53ce5b084c277fdb950a512db783baaee3b6c6f3fbabd99c76caf",
+   "category": "import-closure",
+   "reason": "imported by proyecto2/src/readers/db_readers.py"
+  },
+  {
+   "path": "shared/nav_weekend_repeat.py",
+   "sha256": "1df82456e001e4e122adcdd01dcc4a4375dce13965bae0b516cf77aed9961136",
+   "category": "import-closure",
+   "reason": "imported by proyecto2/src/readers/db_readers.py"
+  },
+  {
+   "path": "shared/objective.py",
+   "sha256": "37c60fc7868030a3bfd457f5e166374003147da987054bbf60fe66002d9da8b3",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/regime_classifier.py"
+  },
+  {
+   "path": "shared/p1_quality.py",
+   "sha256": "dcd341064689925362056b2fcc1a301536793a69085a3747a1e1f1de746b0d6b",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/monthly_report.py"
+  },
+  {
+   "path": "shared/p2_dq_gate.py",
+   "sha256": "f5036ecc0be356b05e4e475513aca4e2694d2fe06d6f090761c1a0e31ebf4dec",
+   "category": "import-closure",
+   "reason": "imported by shared/data_suspect.py"
+  },
+  {
+   "path": "shared/period_key.py",
+   "sha256": "4123ab99fff763ce64a3540fa7cb93039ac253a25e3b4696ba203184a7265177",
+   "category": "import-closure",
+   "reason": "imported by shared/statistical_audit/window_coverage.py"
+  },
+  {
+   "path": "shared/persistence_floor.py",
+   "sha256": "dfff37d3fd309c8f3e2d6d28e0e8bf46de61250850ed6b12458de770b04c015d",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/pit_run.py"
+  },
+  {
+   "path": "shared/ratio_floor.py",
+   "sha256": "2c6b015034b7cdfd1be38f95fb94c0c441f691c6cbe93dfcf806bbfae8a980f9",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/pit_run.py"
+  },
+  {
+   "path": "shared/regime_taxonomy.py",
+   "sha256": "f246aa28a87c0474cd14b8b061537bf49f71dc6f8a619b21d497a868b5bd6cbf",
+   "category": "import-closure",
+   "reason": "imported by shared/p2_dq_gate.py"
+  },
+  {
+   "path": "shared/report_reconciliation.py",
+   "sha256": "eb7d93a4fc708848b6409c08d1b4dadb21ead04edd33efc0e4c46274835505ee",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/monthly_report.py"
+  },
+  {
+   "path": "shared/risk_free.py",
+   "sha256": "e361b6434ea6d6217e0151f04b6d779edc1b90cb3855b17c48398c04b6a57c80",
+   "category": "import-closure",
+   "reason": "imported by proyecto3/src/pit_metrics.py"
+  },
+  {
+   "path": "shared/schema_checks.py",
+   "sha256": "6977a15dc794b8cd433490a389aa44cef478955ea3878e195c45cb7f79517fbc",
+   "category": "import-closure",
+   "reason": "imported by shared/credit_breakdown.py"
+  },
+  {
+   "path": "shared/sortino_reliability.py",
+   "sha256": "7e91fea03092e8dac9b11f19d757be0fca0cd1ad7d90b0d2ddadef5de33db6e1",
+   "category": "import-closure",
+   "reason": "imported by proyecto2/src/calculations/rolling_stats.py"
+  },
+  {
+   "path": "shared/source_policy.py",
+   "sha256": "6529fa4e523c7f616f060b53c5044e4f9d88e03112a92670620569d9a9575552",
+   "category": "import-closure",
+   "reason": "imported by shared/factsheet_evidence/divergence.py"
+  },
+  {
+   "path": "shared/sovereign_stress.py",
+   "sha256": "6b63d43c65d53d0369e6e42a4a1796b115e51c12532eac719308d1706635b87c",
+   "category": "import-closure",
+   "reason": "imported by proyecto2/src/discovery/macro_discovery.py"
+  },
+  {
+   "path": "shared/statistical_audit/__init__.py",
+   "sha256": "33c531e599cffc3c490d5470006e0ebd84fb42f2bdfcca4277cc064eee01785e",
+   "category": "import-closure",
+   "reason": "imported by shared/statistical_audit/criticality.py"
+  },
+  {
+   "path": "shared/statistical_audit/accepted_residuals.py",
+   "sha256": "0e42e30f62229de6c8263856d4fb6e159d97b40c0954408308b86255cf560a01",
+   "category": "import-closure",
+   "reason": "imported by shared/statistical_audit/persistence.py"
+  },
+  {
+   "path": "shared/statistical_audit/applicability.py",
+   "sha256": "a2da35e854b2aa8d32672af977641ddd8784fe93403c766e63f1f895f3252e0c",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/canaries.py",
+   "sha256": "150e42bd10deb8f61ec5e14df4182c8c86fc6aeab48f785d02eeadf58586e42f",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/catalog_cost_columns.py",
+   "sha256": "0a8eb33d9f1e1b9956249ccf013766c654c7034e9afd86131ef7440d01ffd0a9",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/catalog_group_checks.py",
+   "sha256": "597c3b7325be2e19422f734608f19a2461759d99b4c4f5d649a9ee1d31dc9082",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/catalog_invariants.py",
+   "sha256": "a75afe3af091587ad298beeb559c1a258db3a4c9d59b9e20e3ef965558d29da9",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/catalog_metric_bounds.py",
+   "sha256": "0a48a2c3c4a3459b0179ca14facf304971a8dda7850ae4c2528907119d18ddad",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/catalog_metrics.py",
+   "sha256": "c3285a2456a00db40617ec85fee8b55052c0226d4c86377383749a98daf4c40f",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/catalog_pairs.py",
+   "sha256": "e60ee454e7ffaa443d399052dcfacab9666bc8e3164ff1e1c3d501806c314277",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/catalog_retired.py",
+   "sha256": "7a50fa780d97f62bcd754fdbfacc28757856929b2ed2d547ce1c2815b00f914a",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/catalog_version.py",
+   "sha256": "77b7f3677c4d9e97fa185c047415f685bf3eb87f840fb2069a2d990c6af1d224",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/compare_runs.py",
+   "sha256": "89ef765478e945cb4f79477b485e5688f241e046543163d3a668ce57c7bbc2df",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/comparisons.py",
+   "sha256": "6c26bd5a8af2817230db842e72b9498a739a53a7ecf453be40db63bc5b71cd89",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/completeness.py",
+   "sha256": "e0025ef12249fe7235fff29b45caa2d2d89475d9623ec1d7ba1aa1d96df7377e",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/criticality.py",
+   "sha256": "2dc53b45751301420c295f9fef7b3a09e18fddf0eb4112d43c3aa2570dbdc713",
+   "category": "import-closure",
+   "reason": "imported by shared/statistical_audit/incidents.py"
+  },
+  {
+   "path": "shared/statistical_audit/distributions.py",
+   "sha256": "c9b23e1f49648eeeb3a01eb6fcae31311778961c9af5d30ec497bd4b9591bcbd",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/gating.py",
+   "sha256": "cf7aa54ec6256c04073d7a3adc5bd304974eb7b3977c1c40f258e8b782a1dcc0",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_promote_scenario.py"
+  },
+  {
+   "path": "shared/statistical_audit/group_checks.py",
+   "sha256": "b910253dd4951beb323e025aefb91fe453f248d6da5c0414d9ce6b44727812b6",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/incidents.py",
+   "sha256": "835992d58dcda5fd6d0a06a97b91f812e79865ee8e4327ed4c42345c82bcf848",
+   "category": "import-closure",
+   "reason": "imported by shared/statistical_audit/persistence.py"
+  },
+  {
+   "path": "shared/statistical_audit/invariants.py",
+   "sha256": "e5929213a599e1b39b4f7ad8ab8dbf44bcd9d4a691ee803a155df36117997f1e",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/outliers.py",
+   "sha256": "9103ceb1a8404a08b192eff281f36bd0f1c3bcaa9052da1d90cb8b148f901021",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/persistence.py",
+   "sha256": "b422ec96ecda54270ed6b0364d7dbd0654b8ade7b22cc5794f1fd78e23369803",
+   "category": "import-closure",
+   "reason": "imported by scripts/launch/p3_promote_scenario.py"
+  },
+  {
+   "path": "shared/statistical_audit/ratio_bounds.py",
+   "sha256": "6a44dfcf82973e0d7144007c6be11203a569aee88001e5399ed1981de94029c3",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/rca.py",
+   "sha256": "ea9ee667028de48a4fd441a835b41a95e65a6dc653d7bb2fee29eca38766249c",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/recompute_gate.py",
+   "sha256": "6445be9c2f26f91f2a6a04520d73e0767886fd664117487f027525ad81fb668c",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/reconcile.py",
+   "sha256": "0c9361eda72f936c403755b9eb68a669bec8f9a3e2c5f7f2c319e20d3453aae9",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/snapshot.py",
+   "sha256": "5572c17b9c1b34a428520189d7f6997e75049f022a05d099fcc29dcef2a728df",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/text_evidence.py",
+   "sha256": "c784485e76ec48873bc39c77b04515e64aa6ae38cc3b9fb476ca30f83f4157ce",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/timeseries.py",
+   "sha256": "f6571f00f696c3b3dba6c1cb37eae5e0b7273e10b999286a6adb595760abfc9c",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/tolerances.py",
+   "sha256": "432e260bde088e39912c0efffe8496a14214036af5fd0ff25cc772703f4bbe3f",
+   "category": "import-closure",
+   "reason": "imported by scripts/audit/stat/run_statistical_audit.py"
+  },
+  {
+   "path": "shared/statistical_audit/window_coverage.py",
+   "sha256": "26835c92fc3465b422fd1f61aad29c796c61d879fd32ec6dc2dab36545536679",
+   "category": "import-closure",
+   "reason": "imported by shared/p2_dq_gate.py"
+  }
+ ],
+ "operational_exclusions": [
+  {
+   "path": "shared/backlog_client.py",
+   "imported_by": "P1/P2/P3 (capture_exceptions, report_incident)",
+   "guard": "writes only to the gestion database; a no-op without FONDOS_BACKLOG_PG_DSN; never masks the original exception",
+   "reason": "backlog door; no model data read or written"
+  },
+  {
+   "path": "shared/backup_status.py",
+   "imported_by": "scripts/launch/p1p2_monthly_refresh.py (backup_lines, lazy import inside try/except Exception)",
+   "guard": "tests/test_backup_status.py stays in the receipt; owner ruling 2026-12-22, option 1",
+   "reason": "off-box backup warning lines only; never raises into the caller; FND-0511 edits it during R6"
+  },
+  {
+   "path": "shared/owner_vault.py",
+   "imported_by": "shared/config.py",
+   "guard": "tests/test_owner_vault.py stays in the receipt; every new OWNER_TOOLS entry needs an explicit owner review",
+   "reason": "owner-script registry and owner-DSN injection for owner tools at a real console; no model reader"
+  }
+ ],
+ "rulings": [
+  {
+   "path": "shared/env_guard.py",
+   "ruling": "MODEL-SEALED: it gates the start of every sealed entry point (RC 106) and imports the DB driver named by FONDOS_DB_DRIVER_MODULE; reached from scripts/launch/p1p2_state.py, scripts/launch/lib/batch_helpers.py, proyecto1/harvest/p1_factsheet_sync.py"
+  }
+ ],
+ "trace_supplement": {
+  "files": [
+   [
+    "scripts/audit/p1/verify_fund_currency.py",
+    "subprocess gate of scripts/launch/FND-0246.bat (step 2/4): P2 would convert with a stale currency"
+   ]
+  ],
+  "subprocess": [
+   [
+    "scripts/launch/*.bat",
+    "proyecto1/run_block.py, proyecto2/src/pipeline/run_pipeline.py, proyecto1/harvest/*.py, scripts/launch/*.py, scripts/audit/stat/run_statistical_audit.py, scripts/audit/p1/verify_fund_currency.py"
+   ],
+   [
+    "scripts/launch/p1_cost_recompute.py",
+    "proyecto1/run_block.py --recompute-costs"
+   ],
+   [
+    "scripts/launch/p1p2_state.py",
+    "relaunch of the cycle launcher"
+   ],
+   [
+    "scripts/launch/p3_pit_variants.py",
+    "scripts/launch/p3_pit_backtest.py"
+   ],
+   [
+    "scripts/launch/p1p2_monthly_refresh.py",
+    "scripts/launch/P1P2_monthlyRefresh.bat"
+   ]
+  ],
+  "subprocess_operational": [
+   [
+    "scripts/audit/p2/beta_shift_audit.py",
+    "warning-only: the cycle records RC_BETA and goes on"
+   ],
+   [
+    "scripts/audit/p2/shadow_reconciliation.py",
+    "warning-only post-P2 check"
+   ],
+   [
+    "scripts/audit/p2/period_key_invariance.py",
+    "warning-only post-P2 check"
+   ],
+   [
+    "scripts/launch/p1p2_cycle_report.py",
+    "read-only post-cycle report"
+   ],
+   [
+    "scripts/launch/p3_generate_report.py",
+    "renders the Excel report of a built scenario"
+   ],
+   [
+    "proyecto1/tools/audit_benchmark_consistency.py",
+    "read-only B1-B7 report (P1_audit.bat)"
+   ],
+   [
+    "scripts/audit/p1/diag_cost_extraction.py",
+    "read-only cost diagnosis (P1_diagCost.bat)"
+   ]
+  ],
+  "dynamic_import": [
+   [
+    "proyecto1/core/pipeline.py",
+    "importlib blocks.<name> -> proyecto1/blocks/*.py"
+   ],
+   [
+    "proyecto1/blocks/restantes.py",
+    "importlib blocks.<name> -> proyecto1/blocks/*.py"
+   ],
+   [
+    "proyecto1/core/cost_arbitration.py",
+    "__import__ dla2_xband_prototype, dla2_dual_strategy_compare, dla2_ocr_fallback -> proyecto1/core/*.py"
+   ],
+   [
+    "shared/env_guard.py",
+    "importlib FONDOS_DB_DRIVER_MODULE or psycopg (external package)"
+   ]
+  ],
+  "sql_objects": [
+   [
+    "silver.v_fund_nav_monthly_valid, silver.v_fund_nav_daily_valid",
+    "db/pg/20_silver.sql (read by shared/nav_valid.py)"
+   ],
+   [
+    "silver.v_fund_master_label, silver.v_cost_arbitration_overall",
+    "db/pg/20_silver.sql"
+   ],
+   [
+    "control views and 5 functions",
+    "db/pg/35_control.sql"
+   ],
+   [
+    "gold.mv_* matviews, views and 2 functions (refreshed by run_pipeline)",
+    "db/pg/40_matviews.sql"
+   ]
+  ],
+  "external_config": [
+   [
+    "proyecto3/config/scorer_params.yaml",
+    "proyecto3/src/scorer_config.py"
+   ],
+   [
+    "db/pg/rename_map.yaml",
+    "proyecto2/src/readers/db_readers.py, proyecto3/src/portfolio_builder.py, shared/schema_checks.py"
+   ]
+  ],
+  "env_overlay": [
+   [
+    "FONDOS_SCORER_PARAMS_OVERLAY",
+    "proyecto3/src/scorer_config.py (refused by the build and by p3_promote_scenario.assert_no_overlay)"
+   ]
+  ]
+ },
+ "violations": [],
+ "value_seals": {}
+}

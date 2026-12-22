@@ -221,6 +221,11 @@ def verdict(report: dict, audit_max_age_days: float = 3.0) -> dict:
         cautions.append(f"MONTHLY OVERDUE: {line}")
     for line in report.get("backup") or []:
         cautions.append(f"BACKUP OVERDUE: {line.split(BACKUP_PREFIX, 1)[-1].strip()}")
+    d3 = report.get("d3") or {}
+    if d3.get("rc"):
+        cautions.append(f"D3 SEAL: {len(d3.get('problems') or [])} problem(s) against scripts/gov/repo/d3_manifest.json (first: "
+                        f"{(d3.get('problems') or ['?'])[0][:90]}): a sealed R6 model file changed; before the seal, rebuild with "
+                        f"python scripts/gov/repo/d3_manifest.py --rebuild in the commit that changes it")
     db = report.get("db", {})
     if not db.get("error"):
         if db.get("lifecycle_installed") and not db.get("production"):
@@ -571,6 +576,18 @@ def read_env_secrets() -> list:
     return owner_vault.env_file_secret_names(Path(os.environ.get("FONDOS_ENV_FILE") or (ROOT / ".env")))
 
 
+def read_d3() -> dict:
+    """The D3 seal check of the R6 model files (PKG_R6_FREEZE section 3b), files only, no database; never raises."""
+    try:
+        sys.path.insert(0, str(ROOT / "scripts" / "gov" / "repo"))
+        import d3_manifest
+        rc, problems = d3_manifest.verify(values=False)
+        stored = d3_manifest.load() or {}
+        return {"rc": rc, "problems": problems, "digest": stored.get("digest"), "counts": stored.get("counts")}
+    except Exception as exc:                                   # noqa: BLE001 -- report, do not crash the checker
+        return {"rc": 2, "problems": [f"the D3 check could not run ({type(exc).__name__}: {str(exc)[:80]})"]}
+
+
 def build_report(args) -> dict:
     mine = tuple(args.mine or ())
     src = (ROOT / "proyecto2" / "src" / "pipeline" / "run_pipeline.py")
@@ -581,6 +598,7 @@ def build_report(args) -> dict:
         "db": {"error": "skipped"} if args.no_db else read_db(),
         "monthly_overdue": [] if args.no_db else read_monthly_overdue(),
         "backup": read_backup(),
+        "d3": read_d3(),
         "memory": read_memory(args.memory_dir, args.recent_hours),
         "backlog": {"error": "skipped", "new": [], "since_hours": args.since_hours} if args.no_db else read_backlog(args.since_hours),
         "calc_version": code_calc_version(src.read_text(encoding="utf-8", errors="replace")) if src.exists() else None,
@@ -664,6 +682,12 @@ def render(r: dict) -> str:
     L += ["      " + line for line in binding_lines((b.get("iam") or {}).get("binding_audit"))]
     if "backup" in r:
         L.append("[6] off-box backup: " + ("OVERDUE" if r["backup"] else "a verified copy on D: within the limit"))
+    if "d3" in r:
+        d3 = r["d3"]
+        L.append("[7] D3 seal: " + ("OK" if not d3.get("rc") else f"FAIL ({len(d3.get('problems') or [])} problem(s))")
+                 + f" | digest {str(d3.get('digest'))[:12]} | {d3.get('counts')}")
+        for line in (d3.get("problems") or [])[:6]:
+            L.append(f"      {line[:120]}")
     v = r["verdict"]
     L.append(f"VERDICT: {v['level']}")
     L += [f"  CAUTION: {c}" for c in v["cautions"]] + [f"  note: {n}" for n in v["notes"]]
