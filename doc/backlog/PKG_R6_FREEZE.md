@@ -140,9 +140,27 @@ diff generator and D3 manifest → FND-0507 + D6, one full receipt per slice del
 - **(b) R6 from 2027-01-01:** (a), plus the rebuild by 12-31 [HITL], the owner available for the statistical audit on 12-31 or 01-02, D: connected on 01-02 for the restore test,
   GO / NO-GO by 01-03 and the seal by 01-04. No buffer: any failed gate moves the start to February by itself (the January DRAFT is then `PRE_R6`).
 - **Variant (b+):** if the core lands with its receipts before 12-25 18:00, the scheduled 12-25 cycle performs the P2 recompute and the separate rebuild is not needed. It needs the code go on 12-21.
-- **Seal scoped to model files (proposal, owner decision):** the D3 manifest seals the model files (scoring, selection, construction, metrics, `CALC_VERSION`, switches) instead of whole
-  folders, so operational code (backup status, launchers' scheduling, the backlog client, the exit writer) can still change during R6 without touching the model. Without it,
-  FND-0511, FND-0513 and FND-0500 wait until after R6.
+- **Seal scoped to model files: ADOPTED, conditional (owner, 2026-12-22).** The D3 manifest seals the model files (scoring, selection, construction, metrics, `CALC_VERSION`, switches,
+  and every reader, transform or gate whose edit can change R6 portfolio or metric outputs or what gets promoted) instead of whole folders, so operational code (backup status, the
+  scheduling of the monthly tasks, the backlog client, the exit writer) can still change during R6. **Condition:** D3 is built and verified in the next slice; until it is, section 9's
+  folder hashes stay the seal and FND-0511, FND-0513, FND-0500 wait. Draft boundary: `out/audit/fnd0519_20261222/D3_BOUNDARY_DRAFT.md`. Binding rules:
+  - **Schema:** root `db/pg/` is model-sealed (`00_roles_schemas.sql`, `10_bronze.sql`, `20_silver.sql`, `30_gold.sql`, `35_control.sql`, `40_matviews.sql`, `rename_map.yaml`, which
+    P2 readers, `portfolio_builder` and `schema_checks` read; the FND-0517 views `silver.v_fund_nav_*_valid` read by `shared/nav_valid.py`). `db/pg_backlog/` is operational.
+  - **Promotion and release gates are model-sealed:** `scripts/launch/p3_promote_scenario.py` (hard gates: promotion freeze, data suspects, lineage, duplicates, alarm watch,
+    no-overlay) and `scripts/launch/release_check.py` with its launchers `FND-0246.bat` / `FND-0246_V2.bat` (it refuses a release recompute unless the switches are on).
+  - **Orchestration that can bypass a gate is model-sealed:** `scripts/launch/*.bat` and `lib/*` (they carry the python invocations, their arguments and the handling of gate exit codes),
+    `cycle_sequence.py`, `p1p2_state.py` (resume can skip phases), `p3_monthly_draft.py` (it selects the audit evidence run of the DRAFT). `p1p2_monthly_refresh.py` stays
+    operational: it decides only when a cycle runs, and the P3 freshness and data gates (`p3_freshness_check.py`, `proyecto3/src/data_freshness.py`, `scenario_lifecycle.py`) re-check the inputs in sealed code.
+  - **Audit evidence is model-sealed:** `shared/statistical_audit/*` and `scripts/audit/stat/run_statistical_audit.py`, outside the five folders, because the data gates of
+    `scenario_lifecycle.py` read the latest persisted p2 audit run.
+  - **`shared/owner_vault.py` stays operational** only with an explicit owner review and a `tests/test_owner_vault.py` pass for every new `OWNER_TOOLS` entry (owner scripts can still
+    change tables the model reads).
+  - **`shared/config.py` stays model-sealed.** No FND-0511 or FND-0513 flag or setting may be added to it.
+  - **Auto-trace limit:** recomputing the `shared/` closure from Python imports (AST) catches direct imports only, not subprocess invocations (the `.bat` launchers,
+    `p1_cost_recompute.py`, `p1p2_state.py`, `p3_pit_variants.py`), dynamic imports (`importlib` in `proyecto1/core/pipeline.py`, `proyecto1/blocks/restantes.py`, `__import__` in
+    `cost_arbitration.py`), SQL views and functions, external config files (`proyecto3/config/scorer_params.yaml`, `db/pg/rename_map.yaml`) or environment overlays
+    (`FONDOS_SCORER_PARAMS_OVERLAY`). D3 keeps an explicit static supplement list for those, in addition to the globs and the computed closure.
+  - **FND-0500 scope:** the exit writer is a standalone post-P1 step that compares current membership with the last recorded event per fund; no edit to `proyecto1/core/fund_writer.py`.
 
 ## 4. GO / NO-GO (2027-01-26)
 **Deterministic invariants, zero tolerance, never overridden by a statistical tolerance**, on baseline v2 and the rebuilt DRAFT: 30 funds; no sub-fund twice
