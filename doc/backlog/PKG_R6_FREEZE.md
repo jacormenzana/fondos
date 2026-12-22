@@ -43,6 +43,11 @@ and the `db/pg/00_roles_schemas.sql:92` re-grant that undoes the append-only REV
 a retroactive block that keeps the REVOKEs, a hermetic privilege checker. Code slice 12-28 to 12-31 (sealed-folder commits are allowed then, so its one `OWNER_TOOLS` line in
 `shared/owner_vault.py` needs no seal exception), after FND-0517 S3, so the two do not collide on `OWNER_TOOLS` and section 9.
 
+**Dormant-period flat NAV, investigation and disposition only (owner, 2026-12-23):** FND-0519 (MEDIUM): triage of the 144 ISINs whose >= 3-month identical monthly NAV runs
+(`bronze.fund_nav_monthly`) survive the planned FND-0517 cuts (109 in the current universe, 35 outside), into dormancy, suspended NAV or stale provider pricing, read from the NAV
+series and the source feed, before or with the FND-0438 baseline v2 rebuild. **No code and no metric exclusion rule is pre-committed:** any code change needs the triage findings
+and the owner's go; the outcome may be an owner disposition (flag, exclude or accept) instead of a rule.
+
 **Measured read-only on 2026-12-20:**
 | Item | Result | Verdict |
 |---|---|---|
