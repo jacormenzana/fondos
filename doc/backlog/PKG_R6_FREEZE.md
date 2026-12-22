@@ -232,14 +232,14 @@ slip (R6 03-01 to 08-31) or a documented exception.
 - One full receipt per slice delivery, started in the background on the slice's last commit.
 - The owner handles `.claude/settings.local.json` (modified) and the root `SKILL.md` (untracked): never touch them.
 
-## 9. Sealed folders (reference until the seal; `git rev-parse --short=12 HEAD:<folder>` on 2026-12-20, HEAD `0bfdcf5`, after the core fixes)
-| Folder | Hash | Last change |
-|---|---|---|
-| `proyecto1` | 0ccbeec151c4 | |
-| `proyecto2` | 9a1a07a3a42e | FND-0498 (`325f1da`), owner go 12-21 |
-| `proyecto3` | 16f31227993f | FND-0454 item 6 (`9b4250d`), FND-0434 (`018c1cc`, `7bcee90`) |
-| `shared` | f1479d46bb12 | FND-0434 / FND-0498 switches, `nav_weekend_repeat.py`, test fixture lock (`9e4a9b5`) |
-| `scripts/launch` | 6f089b7dfb37 | |
+## 9. Sealed folders (reference until the seal; `git rev-parse --short=12 HEAD:<folder>`; reference chain `0bfdcf5` (2026-12-20, after the core fixes) -> `eb99eb9` -> `730648f` -> `c759b68`)
+| Folder | 0bfdcf5 | eb99eb9 | 730648f | c759b68 (current) | Last change |
+|---|---|---|---|---|---|
+| `proyecto1` | 0ccbeec151c4 | 0ccbeec151c4 | a8c7700c5958 | a8c7700c5958 | FND-0517 S1 (`730648f`): `core/kiid_class_launch.py`, sentinel |
+| `proyecto2` | 9a1a07a3a42e | 9a1a07a3a42e | 9a1a07a3a42e | 9a1a07a3a42e | FND-0498 (`325f1da`), owner go 12-21 |
+| `proyecto3` | 16f31227993f | 300efe4410a2 | 300efe4410a2 | 300efe4410a2 | credit option (ii) `P3_CREDIT_DEFAULT_AS_HY` (`eb99eb9`); before: FND-0454 item 6 (`9b4250d`), FND-0434 (`018c1cc`, `7bcee90`) |
+| `shared` | f1479d46bb12 | 81e0644b7acf | ffa913925df3 | f3fba5091d98 | `eb99eb9` credit rule + switch; `730648f` `isin_vintage`, `nav_valid`, source policy, `NAV_VALID_FROM_ENABLED` OFF; `c759b68` FND-0517 S2: one `OWNER_TOOLS` line, owner seal exception (FND-0517, log 4161) |
+| `scripts/launch` | 6f089b7dfb37 | 6f089b7dfb37 | 6f089b7dfb37 | 6f089b7dfb37 | |
 
 A hash that changes during a no-commit window (12-25 cycle, 01-01 to the January DRAFT) means a sealed folder changed: stop and report.
 The 12-26 after-cycle steps are listed in `doc/backlog/HANDOFF_R6_1226.md`.
