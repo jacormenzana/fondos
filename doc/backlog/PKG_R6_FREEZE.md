@@ -142,8 +142,8 @@ diff generator and D3 manifest → FND-0507 + D6, one full receipt per slice del
 - **Variant (b+):** if the core lands with its receipts before 12-25 18:00, the scheduled 12-25 cycle performs the P2 recompute and the separate rebuild is not needed. It needs the code go on 12-21.
 - **Seal scoped to model files: ADOPTED, conditional (owner, 2026-12-22).** The D3 manifest seals the model files (scoring, selection, construction, metrics, `CALC_VERSION`, switches,
   and every reader, transform or gate whose edit can change R6 portfolio or metric outputs or what gets promoted) instead of whole folders, so operational code (backup status, the
-  scheduling of the monthly tasks, the backlog client, the exit writer) can still change during R6. **Condition:** D3 is built and verified in the next slice; until it is, section 9's
-  folder hashes stay the seal and FND-0511, FND-0513, FND-0500 wait. Draft boundary: `out/audit/fnd0519_20261222/D3_BOUNDARY_DRAFT.md`. Binding rules:
+  scheduling of the monthly tasks, the backlog client, the exit writer) can still change during R6. **Condition MET 2026-12-23:** D3 built in `1a0d4061` and verified
+  (full receipt PASS); the D3 manifest is the active seal (section 9) and FND-0511, FND-0513, FND-0500 are unblocked. Draft boundary: `out/audit/fnd0519_20261222/D3_BOUNDARY_DRAFT.md`. Binding rules:
   - **Schema:** root `db/pg/` is model-sealed (`00_roles_schemas.sql`, `10_bronze.sql`, `20_silver.sql`, `30_gold.sql`, `35_control.sql`, `40_matviews.sql`, `rename_map.yaml`, which
     P2 readers, `portfolio_builder` and `schema_checks` read; the FND-0517 views `silver.v_fund_nav_*_valid` read by `shared/nav_valid.py`). `db/pg_backlog/` is operational.
   - **Promotion and release gates are model-sealed:** `scripts/launch/p3_promote_scenario.py` (hard gates: promotion freeze, data suspects, lineage, duplicates, alarm watch,
@@ -260,7 +260,17 @@ slip (R6 03-01 to 08-31) or a documented exception.
 - One full receipt per slice delivery, started in the background on the slice's last commit.
 - The owner handles `.claude/settings.local.json` (modified) and the root `SKILL.md` (untracked): never touch them.
 
-## 9. Sealed folders (reference until the seal; `git rev-parse --short=12 HEAD:<folder>`; reference chain `0bfdcf5` (2026-12-20, after the core fixes) -> `eb99eb9` -> `730648f` -> `c759b68`)
+## 9. Seal: the D3 manifest of the R6 model files (active since 2026-12-23); the folder hashes below are history
+**Active seal (section 3b, condition met):** `scripts/gov/repo/d3_manifest.json`, digest `a64d6080b9e38bbbf98670f57ad3cacdaa4eb11051bb8944ed9311c21bbece6a`, built by `1a0d4061`
+(full receipt PASS, 10,181 passed, 0 failed, digest `55bafac5e402`). 190 explicit + 95 import-closure + 1 static-supplement files; 3 operational exclusions, each with
+its guard (`shared/owner_vault.py`, `shared/backlog_client.py`, `shared/backup_status.py`); `shared/env_guard.py` ruled MODEL-SEALED; `scripts/launch/p1p2_monthly_refresh.py`
+sealed (owner, option 1: `build_waits` gates the DRAFT build). Check: `python scripts/gov/repo/d3_manifest.py --verify` (the pre-flight runs it as section `[7]`).
+- **Regenerate** with `python scripts/gov/repo/d3_manifest.py --rebuild` in the commit that changes a sealed file, and right after FND-0517 S3 and FND-0520 land (before 01-01).
+- **Unblocked under section 3b:** FND-0511 (backup scripts and `shared/backup_status.py`), FND-0500 (standalone post-P1 exit writer, no sealed-file edit), FND-0513
+  (its task registration in `scripts/mnt/sched/`; its `pending --notify` edit touches the sealed `p1p2_monthly_refresh.py`, so it lands before the seal or after R6).
+- A D3 `--verify` failure during a no-commit window (12-25 cycle, 01-01 to the January DRAFT) means a sealed file changed: stop and report.
+
+**History, folder hashes** (`git rev-parse --short=12 HEAD:<folder>`; chain `0bfdcf5` (2026-12-20, after the core fixes) -> `eb99eb9` -> `730648f` -> `c759b68`, unchanged at `1a0d4061`; kept for audit, no longer the seal):
 | Folder | 0bfdcf5 | eb99eb9 | 730648f | c759b68 (current) | Last change |
 |---|---|---|---|---|---|
 | `proyecto1` | 0ccbeec151c4 | 0ccbeec151c4 | a8c7700c5958 | a8c7700c5958 | FND-0517 S1 (`730648f`): `core/kiid_class_launch.py`, sentinel |
@@ -269,5 +279,5 @@ slip (R6 03-01 to 08-31) or a documented exception.
 | `shared` | f1479d46bb12 | 81e0644b7acf | ffa913925df3 | f3fba5091d98 | `eb99eb9` credit rule + switch; `730648f` `isin_vintage`, `nav_valid`, source policy, `NAV_VALID_FROM_ENABLED` OFF; `c759b68` FND-0517 S2: one `OWNER_TOOLS` line, owner seal exception (FND-0517, log 4161) |
 | `scripts/launch` | 6f089b7dfb37 | 6f089b7dfb37 | 6f089b7dfb37 | 6f089b7dfb37 | |
 
-A hash that changes during a no-commit window (12-25 cycle, 01-01 to the January DRAFT) means a sealed folder changed: stop and report.
+Under the D3 seal a folder hash may change with an operational edit; only the D3 check decides.
 The 12-26 after-cycle steps are listed in `doc/backlog/HANDOFF_R6_1226.md`.
