@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""FND-0488: shared/backup_status.py, the check that the newest VERIFIED copy of the live database on the external disk D: is at most 8 days old. Pure
+"""FND-0488: shared/backup_status.py, the check that the newest VERIFIED copy of the live database on the external disk is at most 8 days old. Pure
 and file-based: no database, no WSL, no real log (every test writes its own logs in a temporary folder)."""
 from __future__ import annotations
 
@@ -70,6 +70,15 @@ def test_the_log_folder_follows_the_backup_scripts_and_can_be_overridden():
     for name, default in (("backup_offbox.sh", "/mnt/c/data/backups/offbox_copy.log"), ("backup_rotating.sh", "/mnt/c/data/backups/backup_rotating.log")):
         assert default in (ROOT / "scripts" / "mnt" / "backup" / name).read_text(encoding="utf-8"), name
     assert set(bs.LOG_FILES) == {"offbox_copy.log", "backup_rotating.log"}
+
+
+def test_the_message_names_the_disk_the_scripts_copy_to(tmp_path):
+    assert bs.external_disk() == "external disk E:"                                          # read from scripts/mnt/lib/external_disk.sh, not a second copy of the letter
+    late, none = bs.attention_lines(datetime(2026, 12, 25), tmp_path, read=lambda p: OFFBOX_OK), bs.attention_lines(datetime(2026, 12, 25), tmp_path)
+    assert "the external disk " in late[0] and "D:" not in late[0] + none[0]
+    other = tmp_path / "external_disk.sh"
+    other.write_text("EXT_DRIVE_DEFAULT=g\n", encoding="utf-8")
+    assert bs.external_disk(other) == "external disk G:" and bs.external_disk(tmp_path / "absent.sh") == "external disk"
 
 
 def test_the_backup_scripts_still_print_the_two_lines_the_check_reads():

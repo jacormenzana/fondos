@@ -277,7 +277,7 @@ BACKUP_PREFIX = "BACKUP:"                      # shared/backup_status.ATTENTION_
 
 
 def read_backup(now: Optional[datetime] = None) -> list:
-    """FND-0488: is the newest verified copy on the external disk D: overdue? File-based (shared/backup_status.py), so it is read even with --no-db.
+    """FND-0488: is the newest verified copy on the external disk overdue? File-based (shared/backup_status.py), so it is read even with --no-db.
     [] = fresh; otherwise the lines to raise. Never raises."""
     try:
         sys.path.insert(0, str(ROOT))
@@ -285,6 +285,15 @@ def read_backup(now: Optional[datetime] = None) -> list:
         return attention_lines(now or datetime.now(timezone.utc))
     except Exception as exc:                                   # noqa: BLE001 -- report, do not crash the checker
         return [f"{BACKUP_PREFIX} the off-box backup check could not run ({type(exc).__name__})"]
+
+
+def _backup_disk() -> str:
+    """'external disk E:': the disk the backup scripts copy to (shared/backup_status.external_disk). Never raises."""
+    try:
+        from shared.backup_status import external_disk
+        return external_disk()
+    except Exception:                                          # noqa: BLE001 -- a label, never a reason to crash the checker
+        return "external disk"
 
 
 def read_driver(lookback_hours: float = CI_LOOKBACK_HOURS) -> dict:
@@ -681,7 +690,7 @@ def render(r: dict) -> str:
         L.append("      " + iam_line(b["iam"]))
     L += ["      " + line for line in binding_lines((b.get("iam") or {}).get("binding_audit"))]
     if "backup" in r:
-        L.append("[6] off-box backup: " + ("OVERDUE" if r["backup"] else "a verified copy on D: within the limit"))
+        L.append("[6] off-box backup: " + ("OVERDUE" if r["backup"] else f"a verified copy on the {_backup_disk()} within the limit"))
     if "d3" in r:
         d3 = r["d3"]
         L.append("[7] D3 seal: " + ("OK" if not d3.get("rc") else f"FAIL ({len(d3.get('problems') or [])} problem(s))")

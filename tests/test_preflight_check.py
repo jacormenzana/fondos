@@ -404,11 +404,11 @@ def test_a_copy_on_d_older_than_eight_days_shows_in_the_preflight(tmp_path, monk
     assert len(late) == 1 and "9.8 days old" in late[0]
     r = _report(backup=late)
     r["verdict"] = pf.verdict(r)
-    assert r["verdict"]["level"] == "CAUTION" and r["verdict"]["cautions"][0].startswith("BACKUP OVERDUE: the newest verified copy on the external disk D:")
+    assert r["verdict"]["level"] == "CAUTION" and r["verdict"]["cautions"][0].startswith("BACKUP OVERDUE: the newest verified copy on the external disk E:")
     assert "[6] off-box backup: OVERDUE" in pf.render(r)
     fresh = _report(backup=pf.read_backup(datetime(2026, 12, 6, 9, 0)))
     fresh["verdict"] = pf.verdict(fresh)
-    assert fresh["verdict"]["level"] == "CLEAR" and "[6] off-box backup: a verified copy on D: within the limit" in pf.render(fresh)
+    assert fresh["verdict"]["level"] == "CLEAR" and "[6] off-box backup: a verified copy on the external disk E: within the limit" in pf.render(fresh)
 
 
 def test_the_backup_line_is_not_repeated_through_the_monthly_check():
