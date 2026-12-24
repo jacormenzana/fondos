@@ -29,10 +29,11 @@ set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../lib/cycle_guard.sh"
+. "$HERE/../lib/external_disk.sh"
 
 OUT=${BACKUP_OUT:-/mnt/backups/pg_fondos/dump}
-MNT=${OFFBOX_MNT:-/mnt/d}
-EXT=${BACKUP_EXT_DIR:-$MNT/desarrollo/fondos/db/backups/pg_fondos/dump}      # the same folder backup_offbox.sh uses for the dumps on D:
+MNT=$EXT_MNT
+EXT=${BACKUP_EXT_DIR:-$EXT_ROOT/dump}      # the same folder backup_offbox.sh uses for the dumps on D:
 DUMP_SCRIPT=${BACKUP_DUMP_SCRIPT:-$HERE/backup_live_pg.sh}
 LOG=${BACKUP_LOG:-/mnt/c/data/backups/backup_rotating.log}
 LOCKDIR=${BACKUP_LOCKDIR:-/tmp/fondos_backup_rotating.lock}
@@ -120,8 +121,8 @@ ext_ready() {
   [ "$USE_EXT" = 1 ] || { EXT_NOTE="disabled (--no-external)"; return 1; }
   if [ -z "${BACKUP_EXT_DIR:-}" ] && [ -z "${OFFBOX_MNT:-}" ] && ! mountpoint -q "$MNT" 2>/dev/null; then
     mkdir -p "$MNT"
-    mount -t drvfs D: "$MNT" 2>/dev/null || { EXT_NOTE="D: cannot be mounted (is the external disk plugged in?)"; return 1; }
-    echo "[$(ts)] mounted D: at $MNT"
+    mount -t drvfs "$EXT_DRIVE:" "$MNT" 2>/dev/null || { EXT_NOTE="$EXT_DRIVE: cannot be mounted (is the external disk plugged in?)"; return 1; }
+    echo "[$(ts)] mounted $EXT_DRIVE: at $MNT"
   fi
   if [ -z "${BACKUP_EXT_DIR:-}" ]; then [ -d "$MNT/desarrollo" ] || { EXT_NOTE="$MNT/desarrollo is missing (disk absent or the wrong disk)"; return 1; }; fi
   mkdir -p "$EXT" 2>/dev/null && [ -w "$EXT" ] || { EXT_NOTE="cannot write to $EXT"; return 1; }

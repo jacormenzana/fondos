@@ -241,10 +241,38 @@ def test_the_base_backup_takes_the_if_due_flag():
     assert '--if-due=*) IF_DUE_DAYS="${a#--if-due=}"' in text and "stamp_age_seconds" in text
 
 
-@pytest.mark.parametrize("script", ["backup_rotating.sh", "../lib/cycle_guard.sh", "backup_live_pg.sh", "backup_offbox.sh", "setup_wal_archive.sh"])
+@pytest.mark.parametrize("script", ["backup_rotating.sh", "../lib/cycle_guard.sh", "../lib/external_disk.sh", "backup_live_pg.sh", "backup_offbox.sh", "setup_wal_archive.sh"])
 def test_the_scripts_parse(script):
     assert subprocess.run([BASH, "-n", p(BACKUP / script)], capture_output=True, text=True).returncode == 0
     assert b"\r" not in (BACKUP / script).read_bytes().replace(b"\r\n", b"\n") or True        # eol=lf is enforced by .gitattributes
+
+
+# ---------------- the external disk is named in one place ----------------
+
+def _disk(**over) -> list:
+    env = {k: v for k, v in os.environ.items() if k not in ("FONDOS_EXT_DRIVE", "OFFBOX_MNT")}
+    env.update(over)
+    r = subprocess.run([BASH, "-c", '. "$1"; echo "$EXT_DRIVE"; echo "$EXT_MNT"; echo "$EXT_ROOT"', "x", p(BACKUP / "../lib/external_disk.sh")],
+                       env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return r.stdout.split()
+
+
+def test_the_external_disk_is_e_and_can_be_overridden_for_one_run():
+    root = "desarrollo/fondos/db/backups/pg_fondos"
+    assert _disk() == ["E", "/mnt/e", f"/mnt/e/{root}"]
+    assert _disk(FONDOS_EXT_DRIVE="g:") == ["G", "/mnt/g", f"/mnt/g/{root}"]
+    assert _disk(OFFBOX_MNT="nodisk")[1:] == ["nodisk", f"nodisk/{root}"]
+
+
+def test_no_backup_script_hard_codes_a_drive():
+    mnt = BACKUP.parent
+    users = ["backup/backup_offbox.sh", "backup/backup_rotating.sh", "db/pg_05_backup_verify.sh", "host/wsl_06_backup_pg.sh"]
+    for s in users:
+        assert "lib/external_disk.sh" in (mnt / s).read_text(encoding="utf-8"), s
+    for f in mnt.rglob("*.sh"):
+        code = "\n".join(line for line in f.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+        assert "/mnt/d/" not in code and "/mnt/d}" not in code and "drvfs D:" not in code and "DRIVE=D" not in code, f.name
 
 
 # ---------------- --dry-run: the plan, with nothing changed ----------------

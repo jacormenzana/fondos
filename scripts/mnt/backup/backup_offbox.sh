@@ -22,13 +22,13 @@
 # Without --mirror-prune nothing is ever deleted from D:/pitr (rsync runs without --delete) and it only grows.
 set -uo pipefail
 # Paths are overridable so the guards can be rehearsed on a scratch tree (OFFBOX_MNT set => no mount attempt).
-DRIVE=D; MNT=${OFFBOX_MNT:-/mnt/d}
-DEST=${OFFBOX_DEST:-$MNT/desarrollo/fondos/db/backups/pg_fondos}   # root: logical dumps in $DEST/dump, physical (PITR) in $DEST/pitr
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/../lib/external_disk.sh"; DRIVE=$EXT_DRIVE; MNT=$EXT_MNT
+DEST=${OFFBOX_DEST:-$EXT_ROOT}   # root: logical dumps in $DEST/dump, physical (PITR) in $DEST/pitr
 DUMPDEST=$DEST/dump
 LOCAL=${OFFBOX_LOCAL:-/mnt/backups/pg_fondos/dump}
 PITR=${OFFBOX_PITR:-$(readlink -f /opt/docker/db/postgresql17/pitr)}
 LOG=${OFFBOX_LOG:-/mnt/c/data/backups/offbox_copy.log}
-HERE=$(cd "$(dirname "$0")" && pwd)
 KEEP=7; DEEP=0; DUMP=1; MIRROR=0; MIRROR_DRY=0; ALLOW_LARGE=0
 while [ $# -gt 0 ]; do case "$1" in --deep) DEEP=1;; --no-dump) DUMP=0;; --mirror-prune) MIRROR=1;; --mirror-dry-run) MIRROR=1; MIRROR_DRY=1;; --mirror-allow-large) ALLOW_LARGE=1;; --keep) KEEP="$2"; shift;; *) echo "unknown arg $1"; exit 2;; esac; shift; done
 exec > >(tee -a "$LOG") 2>&1
@@ -107,7 +107,7 @@ if [ $MIRROR -eq 1 ]; then
         nd_dst=$(find "$DEST/pitr/$d" -type f | wc -l); cap=$(( nd_dst * 6 / 10 )); [ "$cap" -ge 200 ] || cap=200; [ "$ALLOW_LARGE" -eq 1 ] && cap=$nd_dst
         nd=$(rsync -rtn --no-perms --no-owner --no-group --delete --itemize-changes "$PITR/$d/" "$DEST/pitr/$d/" | grep -c '^\*deleting')
         if [ "$nd" -gt "$cap" ]; then
-          echo "[$(ts)] mirror pitr/$d: REFUSED - $nd deletions exceed the cap $cap (D: holds $nd_dst files, source $d has $(find "$PITR/$d" -type f | wc -l)); nothing deleted"
+          echo "[$(ts)] mirror pitr/$d: REFUSED - $nd deletions exceed the cap $cap ($DRIVE: holds $nd_dst files, source $d has $(find "$PITR/$d" -type f | wc -l)); nothing deleted"
           FAIL=1; break
         fi
         if [ $MIRROR_DRY -eq 1 ]; then

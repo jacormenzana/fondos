@@ -10,7 +10,7 @@
 #   physical  base backup + verify + prune old WAL (PITR)          -> <pitr>/base/<stamp>(.complete); location fixed by the
 #             WAL-archive mount (archive_command writes there), so --dest does NOT apply to it
 #   offbox    copy the EXISTING local dumps + PITR to the external disk D: (never takes a new dump; use `all` or run `logical`
-#             first)                                              -> $OFFBOX_DEST (default root /mnt/d/desarrollo/fondos/db/backups/pg_fondos: dumps in <root>/dump, PITR in <root>/pitr)
+#             first)                                              -> $OFFBOX_DEST (default root <disk>/desarrollo/fondos/db/backups/pg_fondos: dumps in <root>/dump, PITR in <root>/pitr)
 #   all       logical, physical, offbox in that order
 #
 # Options:
@@ -38,7 +38,7 @@
 # Exit: 0 OK, 1 warnings (e.g. COPIED_PRUNE_SKIPPED, stale local dump), 2 critical (backup/copy failed or artifact missing),
 #       3 pre-flight / usage error (lock held, container down, no space, bad argument).
 set -uo pipefail
-. "$(dirname "$0")/../lib/common.sh"; maint_args "$@"
+. "$(dirname "$0")/../lib/external_disk.sh"; . "$(dirname "$0")/../lib/common.sh"; maint_args "$@"
 BACKUP_DIR=$(cd "$(dirname "$0")/../backup" && pwd)
 TYPE=""; DEST=/mnt/backups/pg_fondos/dump; STAMP=$(date +%Y%m%d_%H%M); LABEL=""; KEEP=7; VERIFY=""; SUM=1; OFFKEEP=7; CATCHUP=""
 set -- "${ARGS[@]:-}"
@@ -97,11 +97,11 @@ fi
 
 if [ "$TYPE" = offbox ] || [ "$TYPE" = all ]; then
   # Copy-only: backup_offbox.sh would otherwise take ITS OWN dump (a second, redundant one) before copying.
-  act "off-box mirror (copies the local dumps + PITR; no new dump)"; t0=$(date +%s); OD=${OFFBOX_DEST:-/mnt/d/desarrollo/fondos/db/backups/pg_fondos}
+  act "off-box mirror (copies the local dumps + PITR; no new dump)"; t0=$(date +%s); OD=${OFFBOX_DEST:-$EXT_ROOT}
   newest=$(ls -1t "$DEST"/fondos_2*.dump 2>/dev/null | head -1)
   if [ -z "$newest" ]; then crit "no local dump in $DEST to copy off-box (run: logical)"
   else
-    [ $(( ($(date +%s)-$(stat -c %Y "$newest"))/3600 )) -gt 36 ] && warn "newest local dump is >36h old (${newest##*/}); run 'logical' first if you want a fresh one on D:"
+    [ $(( ($(date +%s)-$(stat -c %Y "$newest"))/3600 )) -gt 36 ] && warn "newest local dump is >36h old (${newest##*/}); run 'logical' first if you want a fresh one on $EXT_DRIVE:"
     OFFLOG=$(mktemp); OFFBOX_LOCAL="$DEST" bash "$BACKUP_DIR/backup_offbox.sh" --no-dump --keep "$OFFKEEP" --mirror-prune $CATCHUP 2>&1 | tee "$OFFLOG"; rc=${PIPESTATUS[0]}
     secs=$(( $(date +%s)-t0 ))
     if [ $rc -eq 0 ]; then record offbox "$OD" OK "$secs"; ok "off-box copy + mirror done"
@@ -109,8 +109,8 @@ if [ "$TYPE" = offbox ] || [ "$TYPE" = all ]; then
       # The copy and its SHA-256 checks passed; only the deletion of old WAL on D: was refused by backup_offbox.sh's
       # safety guards (e.g. "source WAL archive has only N files": < 100 segments right after two base backups
       # close together + prune). Nothing was lost; D: just keeps extra WAL until the source accumulates normally.
-      record offbox "$OD" COPIED_PRUNE_SKIPPED "$secs"; warn "off-box copy OK; D: pruning skipped by a safety guard ($(grep -m1 'mirror.*REFUSED' "$OFFLOG" | sed 's/^\[[^]]*\] //'))"
-    else record offbox "$OD" FAILED "$secs"; crit "off-box copy failed (rc=$rc): see the lines above (is D: attached?)"; fi
+      record offbox "$OD" COPIED_PRUNE_SKIPPED "$secs"; warn "off-box copy OK; $EXT_DRIVE: pruning skipped by a safety guard ($(grep -m1 'mirror.*REFUSED' "$OFFLOG" | sed 's/^\[[^]]*\] //'))"
+    else record offbox "$OD" FAILED "$secs"; crit "off-box copy failed (rc=$rc): see the lines above (is $EXT_DRIVE: attached?)"; fi
     rm -f "$OFFLOG"
   fi
 fi

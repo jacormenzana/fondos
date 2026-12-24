@@ -6,9 +6,9 @@
 # TOC readable. The slow restore test is `backup_live_pg.sh --verify-restore` (monthly, see pg_run_all.sh).
 # Env: BK_LOCAL BK_PITR BK_OFFBOX BK_MAX_AGE_H=36 BK_BASE_MAX_AGE_H=96
 set -uo pipefail
-. "$(dirname "$0")/../lib/common.sh"; maint_args "$@"; maint_start pg_05_backup_verify
+. "$(dirname "$0")/../lib/external_disk.sh"; . "$(dirname "$0")/../lib/common.sh"; maint_args "$@"; maint_start pg_05_backup_verify
 LOCAL=${BK_LOCAL:-/mnt/backups/pg_fondos/dump}; PITR=${BK_PITR:-$(readlink -f /opt/docker/db/postgresql17/pitr 2>/dev/null)}
-OFFBOX=${BK_OFFBOX:-/mnt/d/desarrollo/fondos/db/backups/pg_fondos/dump}; MAXH=${BK_MAX_AGE_H:-36}; BASEH=${BK_BASE_MAX_AGE_H:-96}
+OFFBOX=${BK_OFFBOX:-$EXT_ROOT/dump}; MAXH=${BK_MAX_AGE_H:-36}; BASEH=${BK_BASE_MAX_AGE_H:-96}
 age_h() { echo $(( ($(date +%s)-$(stat -c %Y "$1"))/3600 )); }
 
 for db in fondos gestion; do
@@ -40,5 +40,5 @@ if [ -d "$OFFBOX" ]; then
   n=$(ls -1t "$OFFBOX"/*fondos*.dump 2>/dev/null | head -1)
   if [ -n "$n" ]; then h=$(age_h "$n"); if [ "$h" -gt 48 ]; then warn "off-box copy ${h}h old"; else ok "off-box copy ${h}h old"; fi
   else warn "off-box dir has no fondos dump"; fi
-else warn "off-box mirror not mounted ($OFFBOX) — is D: attached?"; fi
+else warn "off-box mirror not mounted ($OFFBOX) — is $EXT_DRIVE: attached?"; fi
 maint_end

@@ -28,7 +28,7 @@ Tie-breakers: a script that both reads and writes the database is **not** `audit
 | `mnt/db/` | Postgres preventive maintenance (`pg_01..05`, `pg_run_all.sh`), read-only roles, relocation |
 | `mnt/host/` | the WSL2 / Docker host maintenance (`wsl_01..06`, `wsl_run_all.sh`) |
 | `mnt/sched/` | the registrations of the Windows scheduled tasks |
-| `mnt/lib/` | shell helpers shared by `mnt/` (`common.sh`, `cycle_guard.sh`) |
+| `mnt/lib/` | shell helpers shared by `mnt/` (`common.sh`, `cycle_guard.sh`, `external_disk.sh`: the one place that names the backup disk) |
 | `audit/stat/` | the statistical distribution audit, its incidents, accepted residuals and catalog checks |
 | `audit/nav/` | NAV forensics, fund dossiers, data-suspicion report, fault-injection harness |
 | `audit/p1/` | P1 classification and cost audits and release checks |
